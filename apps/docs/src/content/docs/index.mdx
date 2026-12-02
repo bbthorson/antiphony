@@ -32,7 +32,7 @@ import YourTurn from '../../components/homepage/YourTurn.astro';
 	</Turn>
 
 	<Turn eyebrow="03" title="What happens to the audio?" id="pipeline">
-		<p class="answer">Apps send audio in. Antiphony stores it, runs whichever processing the app asked for, and serves the records back out.</p>
+		<p class="answer">Apps send audio in — either hosted by Antiphony, scoped to a private atproto space, or referenced from another repo. Antiphony runs whichever processing the app asked for and serves the records back out over REST and XRPC.</p>
 		<AudioFlow />
 	</Turn>
 
