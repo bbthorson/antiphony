@@ -4,10 +4,14 @@ import { z } from 'zod';
 import { XRPC_NSID } from 'shared/nsid';
 import {
     CreateAudioPostRequestSchema,
+    DeleteSpaceXrpcRequestSchema,
     EraseAuthorXrpcRequestSchema,
     PatchAudioPostRequestSchema,
+    PutSpaceXrpcRequestSchema,
 } from 'shared/api-codecs';
 import { DeletePostRequestSchema } from 'shared/types/deletion';
+import { ScopedSpaceKeySchema } from 'shared/types/spaces';
+import { ServiceError } from 'shared/errors';
 import {
     RecheckRemoteSpaceRequestSchema,
     RegisterRemotePostRequestSchema,
@@ -21,7 +25,7 @@ import { servicesFor } from '../../../composition.js';
 import { getOriginAppId } from '../../../lib/origin-app.js';
 import { runIdempotent } from '../../../lib/idempotent-create.js';
 import { ensureTenantPin, getAppDid, type PinCacheKV } from '../../../lib/app-did.js';
-import { APP_CONFIG } from '../../../lib/app-config.js';
+import { APP_CONFIG, playbackSecret } from '../../../lib/app-config.js';
 import { audioPlaybackUrl, signedAudioPlaybackUrl } from '../../../lib/audio-url.js';
 import { OPENAPI_INFO } from '../../../lib/openapi-info.js';
 import { serviceDidDocument } from '../../../lib/service-did-document.js';
@@ -817,6 +821,84 @@ export function xrpcRoute(): Hono {
                 c.env as Record<string, unknown> | undefined,
             ).postDeletionService.eraseAuthor(getOriginAppId(c), authorId, replies, limit);
             return c.json(result);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Query: dev.antiphony.space.getSpace
+    // -----------------------------------------------------------------------
+    app.get(
+        `/${XRPC_NSID.GetSpace}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.readAggregate),
+        rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
+        async (c) => {
+            const parsed = parseInput(c, ScopedSpaceKeySchema, {
+                type: c.req.query('type'),
+                skey: c.req.query('skey'),
+                authority: c.req.query('authority'),
+            });
+            if (!parsed.ok) return parsed.response;
+
+            const view = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).spaceService.getSpace(getOriginAppId(c), parsed.value);
+            return c.json(view);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Procedure: dev.antiphony.space.putSpace
+    // -----------------------------------------------------------------------
+    app.post(
+        `/${XRPC_NSID.PutSpace}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.writeAggregate),
+        rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
+        xrpcBodyLimit(16 * 1024),
+        async (c) => {
+            if (!playbackSecret()) {
+                throw new ServiceError(
+                    'Spaces are unavailable: this deployment has no ANTIPHONY_PLAYBACK_SECRET',
+                    503,
+                    undefined,
+                    'SPACES_UNAVAILABLE',
+                );
+            }
+            const parsed = parseInput(c, PutSpaceXrpcRequestSchema, await c.req.json());
+            if (!parsed.ok) return parsed.response;
+
+            const { type, skey, authority, readPolicy, writePolicy, managingAppEndpoint } = parsed.value;
+            const view = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).spaceService.putSpace({
+                originAppId: getOriginAppId(c),
+                key: { type, skey, ...(authority !== undefined ? { authority } : {}) },
+                readPolicy,
+                writePolicy,
+                ...(managingAppEndpoint ? { managingAppEndpoint } : {}),
+            });
+            return c.json(view);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Procedure: dev.antiphony.space.deleteSpace
+    // -----------------------------------------------------------------------
+    app.post(
+        `/${XRPC_NSID.DeleteSpace}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.writeAggregate),
+        rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
+        xrpcBodyLimit(4 * 1024),
+        async (c) => {
+            const parsed = parseInput(c, DeleteSpaceXrpcRequestSchema, await c.req.json());
+            if (!parsed.ok) return parsed.response;
+
+            const deleted = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).spaceService.deleteSpace(getOriginAppId(c), parsed.value);
+            return c.json({ deleted });
         },
     );
 

@@ -83,6 +83,10 @@ export const XRPC_NSID = {
     ReprocessRemotePost: 'dev.antiphony.audio.reprocessRemotePost',
     UnregisterPost: 'dev.antiphony.audio.unregisterPost',
     RecheckRemoteSpace: 'dev.antiphony.audio.recheckRemoteSpace',
+    // Spaces (specs/spaces.md). Tenant-level.
+    GetSpace: 'dev.antiphony.space.getSpace',
+    PutSpace: 'dev.antiphony.space.putSpace',
+    DeleteSpace: 'dev.antiphony.space.deleteSpace',
 } as const;
 
 export type XrpcNsidValue = typeof XRPC_NSID[keyof typeof XRPC_NSID];

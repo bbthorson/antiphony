@@ -3,8 +3,10 @@ import type { AudioPostView, PostListView } from '@antiphony/shared/types/audio'
 import type {
     DeletePostRequest,
     DeletePostResult,
+    DeleteSpaceResult,
     EraseAuthorResult,
 } from '@antiphony/shared/types/deletion';
+import type { ScopedSpaceKey, SpaceView } from '@antiphony/shared/types/spaces';
 import type {
     DeleteRemotePostResult,
     RecheckRemoteSpaceRequest,
@@ -20,9 +22,11 @@ import type {
 import type { TenantStats } from '@antiphony/shared/types/stats';
 import type {
     CreateAudioPostRequest,
+    DeleteSpaceXrpcRequest,
     DescribeServerResult,
     EraseAuthorXrpcRequest,
     PatchAudioPostRequest,
+    PutSpaceXrpcRequest,
     UploadAudioResult,
 } from '@antiphony/shared/api-codecs';
 import { SERVICE_AUTH_HEADER, type ServiceAuthSigner } from './service-auth';
@@ -150,6 +154,11 @@ export interface AntiphonyClient {
     reprocessRemotePost(input: ReprocessRemotePostRequest, opts?: CallOptions): Promise<RemotePostView>;
     unregisterPost(input: UnregisterRemotePostRequest, opts?: CallOptions): Promise<DeleteRemotePostResult>;
     recheckRemoteSpace(input: RecheckRemoteSpaceRequest, opts?: CallOptions): Promise<RecheckRemoteSpaceResult>;
+
+    // Spaces
+    getSpace(params: ScopedSpaceKey, opts?: CallOptions): Promise<SpaceView>;
+    putSpace(input: PutSpaceXrpcRequest, opts?: CallOptions): Promise<SpaceView>;
+    deleteSpace(input: DeleteSpaceXrpcRequest, opts?: CallOptions): Promise<DeleteSpaceResult>;
 
     // Tenancy & server
     getStats(opts?: CallOptions): Promise<TenantStats>;
@@ -310,6 +319,11 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
         reprocessRemotePost: (input, opts) => procedure(XRPC_NSID.ReprocessRemotePost, input, opts),
         unregisterPost: (input, opts) => procedure(XRPC_NSID.UnregisterPost, input, opts),
         recheckRemoteSpace: (input, opts) => procedure(XRPC_NSID.RecheckRemoteSpace, input, opts),
+
+        getSpace: (params, opts) =>
+            query(XRPC_NSID.GetSpace, { type: params.type, skey: params.skey, authority: params.authority }, opts),
+        putSpace: (input, opts) => procedure(XRPC_NSID.PutSpace, input, opts),
+        deleteSpace: (input, opts) => procedure(XRPC_NSID.DeleteSpace, input, opts),
 
         getStats: (opts) => query(XRPC_NSID.GetStats, undefined, opts),
         describeServer: (opts) => query(XRPC_NSID.DescribeServer, undefined, opts),
