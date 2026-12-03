@@ -87,12 +87,51 @@ function parseJsonObject(bytes: Uint8Array): Record<string, unknown> | null {
     }
 }
 
+function isDisallowedDidHost(hostname: string): boolean {
+    const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
+        return true;
+    }
+    // IPv4 private / loopback / link-local / CGNAT / unspecified ranges
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) {
+        const [a, b] = h.split('.').map(Number);
+        if (
+            a === 0 ||
+            a === 10 ||
+            a === 127 ||
+            (a === 169 && b === 254) ||
+            (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168) ||
+            (a === 100 && b >= 64 && b <= 127)
+        ) {
+            return true;
+        }
+    }
+    // IPv6 loopback, link-local, unique local, IPv4-mapped
+    if (h.includes(':')) {
+        if (
+            h === '::1' ||
+            h === '::' ||
+            h.startsWith('fe80:') ||
+            h.startsWith('fc') ||
+            h.startsWith('fd') ||
+            h.startsWith('::ffff:')
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** HTTPS-only, no-redirect, timeout-bounded fetch for DID document lookups. */
 function guardedDidFetch(fetchImpl: typeof fetch): typeof fetch {
     return (async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
         if (url.protocol !== 'https:') {
             throw new Error(`refused non-HTTPS DID document fetch: ${url.protocol}`);
+        }
+        if (isDisallowedDidHost(url.hostname)) {
+            throw new Error(`refused DID document fetch to disallowed host: ${url.hostname}`);
         }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), DOC_TIMEOUT_MS);
@@ -221,6 +260,8 @@ export async function verifyAtprotoServiceAuth(
         if (claims.exp - claims.iat > MAX_LIFETIME_SEC) {
             return { ok: false, reason: 'lifetime-too-long' };
         }
+    } else if (claims.exp - nowSec > MAX_LIFETIME_SEC + CLOCK_SKEW_SEC) {
+        return { ok: false, reason: 'lifetime-too-long' };
     }
 
     return { ok: true, iss: claims.iss, claims };

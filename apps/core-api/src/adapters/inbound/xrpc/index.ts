@@ -179,8 +179,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetPost}`,
-        optionalTenantOrServiceAuth(XRPC_NSID.GetPost),
         rateLimit(RATE_LIMITS.readAggregate),
+        optionalTenantOrServiceAuth(XRPC_NSID.GetPost),
         rateLimit(RATE_LIMITS.read, { keyBy: readCallerKey }),
         async (c) => {
             const parsed = parseInput(c, GetPostQuerySchema, { id: c.req.query('id') });
@@ -228,8 +228,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetThread}`,
-        optionalTenantOrServiceAuth(XRPC_NSID.GetThread),
         rateLimit(RATE_LIMITS.readAggregate),
+        optionalTenantOrServiceAuth(XRPC_NSID.GetThread),
         rateLimit(RATE_LIMITS.read, { keyBy: readCallerKey }),
         async (c) => {
             const parsed = parseInput(c, GetThreadQuerySchema, {
@@ -456,6 +456,7 @@ export function xrpcRoute(): Hono {
         requireAuth(),
         rateLimit(RATE_LIMITS.writeAggregate),
         rateLimit(RATE_LIMITS.write, { keyBy: actingActorKey }),
+        xrpcBodyLimit(256 * 1024),
         async (c) => {
             const uid = c.get('viewerUid')!;
 
@@ -531,6 +532,7 @@ export function xrpcRoute(): Hono {
         requireAuth(),
         rateLimit(RATE_LIMITS.writeAggregate),
         rateLimit(RATE_LIMITS.write, { keyBy: actingActorKey }),
+        xrpcBodyLimit(256 * 1024),
         async (c) => {
             const uid = c.get('viewerUid')!;
 

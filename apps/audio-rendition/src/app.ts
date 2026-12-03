@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { logger } from './lib/logger.js';
 import { buildRendition, InvalidRequestError, parseRequest } from './rendition.js';
@@ -187,7 +188,12 @@ export function createApp(): Hono {
      * `processedDurationMs`, which the read view serves as the post's duration,
      * so it is part of the result rather than a diagnostic.
      */
-    app.post('/trim', async (c) => {
+    const audioBodyLimit = bodyLimit({
+        maxSize: 25 * 1024 * 1024,
+        onError: (c) => c.json({ error: 'Payload too large (max 25MB)' }, 413),
+    });
+
+    app.post('/trim', audioBodyLimit, async (c) => {
         const denied = authorise(c);
         if (denied) return denied;
 
@@ -213,7 +219,7 @@ export function createApp(): Hono {
      * The cheap direction: the response is a few hundred numbers, so only the
      * request carries audio.
      */
-    app.post('/waveform', async (c) => {
+    app.post('/waveform', audioBodyLimit, async (c) => {
         const denied = authorise(c);
         if (denied) return denied;
 

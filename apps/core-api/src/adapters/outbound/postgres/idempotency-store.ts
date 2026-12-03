@@ -78,10 +78,18 @@ interface Row {
     response: unknown;
 }
 
+/**
+ * Bound how long an in-flight `'processing'` claim locks a key if the Worker
+ * isolate crashes before `settle()` or `release()` runs. Completed replays
+ * still get the full `ttlMs` (24h) in `settle()`.
+ */
+const PROCESSING_LEASE_MS = 120_000;
+
 export function postgresIdempotencyStore(sql: SqlClient): IdempotencyStore {
     return {
         async claim(id: string, ttlMs: number): Promise<IdempotencyClaim> {
-            const claimed = await sql.query<Row>(CLAIM, [id, ms(ttlMs)]);
+            const leaseMs = Math.min(ttlMs, PROCESSING_LEASE_MS);
+            const claimed = await sql.query<Row>(CLAIM, [id, ms(leaseMs)]);
             // A row back means we own the key — either inserted fresh or
             // reclaimed from expiry. Both are `claimed` per the port contract,
             // which is why `inserted` is not inspected here: it is selected for

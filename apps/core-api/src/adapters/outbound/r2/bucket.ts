@@ -20,6 +20,8 @@ export interface R2PutOptions {
     httpMetadata?: { contentType?: string };
     /** Arbitrary string metadata stored with the object; returned on get and head. */
     customMetadata?: Record<string, string>;
+    /** Conditional put: `{ etagDoesNotMatch: '*' }` makes `put` create-only. */
+    onlyIf?: { etagDoesNotMatch?: string };
 }
 
 export interface R2GetOptions {

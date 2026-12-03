@@ -112,24 +112,61 @@ export function renditionPath(req: RenditionRequest): string {
     return `renditions/${req.originAppId}/${req.cid}.${req.format}`;
 }
 
-/** Run ffmpeg over a local file. */
+const FFMPEG_TIMEOUT_MS = 120_000;
+const FFMPEG_MAX_OUTPUT_BYTES = '50M';
+const FFMPEG_MAX_DURATION_SEC = '7200';
+
+/** Run ffmpeg over a local file with bounded runtime, duration, and output size. */
 function runFfmpeg(inputPath: string, outputPath: string, args: readonly string[]): Promise<void> {
     return new Promise((resolve, reject) => {
         // `spawn` with an argument ARRAY, never a shell string. There is no
         // shell in the loop, so nothing in these arguments can be interpreted
         // as one — which matters less than the fixed vector above but is the
         // other half of the same guarantee.
-        const proc = spawn('ffmpeg', ['-y', '-i', inputPath, ...args, outputPath]);
+        const proc = spawn('ffmpeg', [
+            '-y',
+            '-i',
+            inputPath,
+            '-t',
+            FFMPEG_MAX_DURATION_SEC,
+            '-fs',
+            FFMPEG_MAX_OUTPUT_BYTES,
+            ...args,
+            outputPath,
+        ]);
 
+        let settled = false;
         let stderr = '';
+        let killTimer: ReturnType<typeof setTimeout> | undefined;
+        const timeoutTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            proc.kill('SIGTERM');
+            killTimer = setTimeout(() => proc.kill('SIGKILL'), 2_000);
+            reject(new Error(`ffmpeg timed out after ${FFMPEG_TIMEOUT_MS}ms`));
+        }, FFMPEG_TIMEOUT_MS);
+
+        const cleanupTimers = () => {
+            clearTimeout(timeoutTimer);
+            if (killTimer) clearTimeout(killTimer);
+        };
+
         proc.stderr.on('data', (chunk: Buffer) => {
             // Bounded: ffmpeg is chatty and a pathological input could produce
             // a great deal of it, and this only ever reaches a log line.
             if (stderr.length < 8192) stderr += chunk.toString();
         });
 
-        proc.on('error', (err) => reject(err));
+        proc.on('error', (err) => {
+            if (settled) return;
+            settled = true;
+            cleanupTimers();
+            reject(err);
+        });
         proc.on('close', (code) => {
+            cleanupTimers();
+            if (settled) return;
+            settled = true;
             if (code !== 0) {
                 reject(new Error(`ffmpeg exited with code ${code}: ${stderr}`));
                 return;

@@ -119,7 +119,12 @@ describe('RateLimiter — counting', () => {
         const resetAt = (state.store.get('bucket') as { resetAt: number }).resetAt;
         expect(state.alarms[0]).toBe(resetAt);
 
-        // When alarm fires, it cleans up bucket storage
+        // An early alarm must not clear an active window
+        await limiter.alarm();
+        expect(state.store.has('bucket')).toBe(true);
+
+        // Once the window has elapsed, alarm cleans up bucket storage
+        vi.spyOn(Date, 'now').mockReturnValue(resetAt + 1);
         await limiter.alarm();
         expect(state.store.has('bucket')).toBe(false);
     });
