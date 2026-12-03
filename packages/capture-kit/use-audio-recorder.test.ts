@@ -699,4 +699,36 @@ describe('useAudioRecorder — screen wake lock', () => {
         expect(result.current.status).toBe('recording');
         expect(result.current.errorKind).toBeNull();
     });
+
+    it('stops tracks immediately if unmounted while getUserMedia is still pending', async () => {
+        stubMediaStack();
+        let resolveStream!: (s: MediaStream) => void;
+        const deferredStream = new Promise<MediaStream>((resolve) => {
+            resolveStream = resolve;
+        });
+        const stopSpy = vi.fn();
+        const pendingStream = {
+            getTracks: () => [{ stop: stopSpy }],
+            getAudioTracks: () => [{ stop: stopSpy }],
+        } as unknown as MediaStream;
+
+        vi.spyOn(navigator.mediaDevices, 'getUserMedia').mockReturnValueOnce(deferredStream);
+
+        const { result, unmount } = renderHook(() => useAudioRecorder());
+
+        let startPromise!: Promise<void>;
+        act(() => {
+            startPromise = result.current.start();
+        });
+
+        unmount();
+
+        await act(async () => {
+            resolveStream(pendingStream);
+            await startPromise;
+        });
+
+        expect(stopSpy).toHaveBeenCalledTimes(1);
+    });
 });
+
