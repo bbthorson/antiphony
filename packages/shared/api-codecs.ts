@@ -109,6 +109,14 @@ export const PutSpaceRequestSchema = z.object({
 });
 export type PutSpaceRequest = z.infer<typeof PutSpaceRequestSchema>;
 
+/** `dev.antiphony.space.putSpace`: XRPC procedure input (carries space key in body). */
+export const PutSpaceXrpcRequestSchema = PutSpaceRequestSchema.extend(ScopedSpaceKeySchema.shape);
+export type PutSpaceXrpcRequest = z.infer<typeof PutSpaceXrpcRequestSchema>;
+
+/** `dev.antiphony.space.deleteSpace`: XRPC procedure input (carries space key in body). */
+export const DeleteSpaceXrpcRequestSchema = ScopedSpaceKeySchema;
+export type DeleteSpaceXrpcRequest = z.infer<typeof DeleteSpaceXrpcRequestSchema>;
+
 /**
  * `POST /api/v1/authors/{authorId}/erase` — account erasure. Deletes every post
  * the author wrote, applying `replies` to the subtrees below them, up to `limit`

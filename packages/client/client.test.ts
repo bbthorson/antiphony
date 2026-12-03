@@ -164,4 +164,31 @@ describe('createAntiphonyClient', () => {
             '/xrpc/dev.antiphony.audio.unregisterPost',
         ]);
     });
+
+    it('covers getSpace, putSpace, and deleteSpace', async () => {
+        const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ deleted: true })));
+        const client = createAntiphonyClient({
+            baseUrl: 'https://api.antiphony.dev',
+            serviceToken: 'svc-tok',
+            fetch: fetchMock,
+        });
+
+        await client.getSpace({ type: 'audio.voxpop.space.replies', skey: 'p1' });
+        await client.putSpace({
+            type: 'audio.voxpop.space.replies',
+            skey: 'p1',
+            readPolicy: 'managing-app',
+            writePolicy: 'managing-app',
+        });
+        await client.deleteSpace({ type: 'audio.voxpop.space.replies', skey: 'p1' });
+
+        const urls = fetchMock.mock.calls.map((c) => new URL(c[0] as string));
+        expect(urls.map((u) => u.pathname)).toEqual([
+            '/xrpc/dev.antiphony.space.getSpace',
+            '/xrpc/dev.antiphony.space.putSpace',
+            '/xrpc/dev.antiphony.space.deleteSpace',
+        ]);
+        expect(urls[0].searchParams.get('type')).toBe('audio.voxpop.space.replies');
+        expect(urls[0].searchParams.get('skey')).toBe('p1');
+    });
 });
