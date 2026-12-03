@@ -146,6 +146,9 @@ export class RateLimiter {
      * rate limiter instances do not consume persistent SQLite storage indefinitely.
      */
     async alarm(): Promise<void> {
+        if (this.bucket && this.bucket.resetAt > Date.now()) {
+            return;
+        }
         this.bucket = undefined;
         if (this.state.storage.delete) {
             await this.state.storage.delete(BUCKET_KEY);

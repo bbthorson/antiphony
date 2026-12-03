@@ -295,7 +295,10 @@ export async function validateAppDid(
     try {
         // Time-box the resolve so a hanging DID host can't block a
         // caller; a timeout throws and is caught below as `unreachable`.
-        const res = await doFetch(url, { signal: AbortSignal.timeout(DID_FETCH_TIMEOUT_MS) });
+        const res = await doFetch(url, {
+            redirect: 'manual',
+            signal: AbortSignal.timeout(DID_FETCH_TIMEOUT_MS),
+        });
         if (!res.ok) {
             return {
                 ok: false,

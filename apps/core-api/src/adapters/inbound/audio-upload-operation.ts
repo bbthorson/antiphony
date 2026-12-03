@@ -64,11 +64,17 @@ async function isHostedAuthority(
 }
 
 export async function storeUploadedAudio(input: StoreUploadedAudioInput): Promise<UploadAudioResult> {
-    const { originAppId, bytes, mimeType, services } = input;
+    const { originAppId, bytes, services } = input;
     const spaceType = input.spaceType ?? null;
     const skey = input.skey ?? null;
     const spaceAuthority = input.spaceAuthority ?? null;
     const remoteSpace = input.remoteSpace ?? null;
+
+    const mimeType = normalizeAudioMimeType(input.mimeType);
+
+    if (bytes.byteLength === 0) {
+        throw new ServiceError('Audio file is empty', 400);
+    }
 
     if (bytes.byteLength > MAX_AUDIO_UPLOAD_SIZE) {
         throw new ServiceError('File too large (max 25MB)', 400);
@@ -135,7 +141,8 @@ export async function storeUploadedAudio(input: StoreUploadedAudioInput): Promis
             mimeType,
             requested ? { metadata: blobSpaceMetadata(requested) } : undefined,
         );
-        space = requested ?? null;
+        const after = await services.storage.stat(path);
+        space = after ? blobSpaceOf(after.metadata) : (requested ?? null);
     }
 
     return {

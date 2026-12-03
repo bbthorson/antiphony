@@ -46,6 +46,9 @@ export function createFakeBucket(): FakeBucket {
         objects,
 
         async put(key: string, value: unknown, options?: R2PutOptions): Promise<unknown> {
+            if (options?.onlyIf?.etagDoesNotMatch === '*' && objects.has(key)) {
+                return null;
+            }
             objects.set(key, {
                 bytes: toBytes(value),
                 contentType: options?.httpMetadata?.contentType,

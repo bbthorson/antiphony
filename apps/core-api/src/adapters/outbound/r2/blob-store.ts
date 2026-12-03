@@ -61,6 +61,10 @@ export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
             await bucket.put(destinationPath, toArrayBuffer(bytes), {
                 httpMetadata: { contentType: mimeType },
                 ...(options?.metadata ? { customMetadata: options.metadata } : {}),
+                // Content-addressed blobs are immutable once written; create-only
+                // prevents a concurrent public upload from stripping a private
+                // space's customMetadata.
+                onlyIf: { etagDoesNotMatch: '*' },
             });
             return `r2://${bucketName}/${destinationPath}`;
         },
@@ -122,14 +126,18 @@ export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
         },
 
         extractObjectPath(url: string): string | null {
-            const r2 = R2_URL.exec(url);
-            if (r2) return decodeURIComponent(r2[2]);
+            try {
+                const r2 = R2_URL.exec(url);
+                if (r2) return decodeURIComponent(r2[2]);
 
-            const gcs = LEGACY_GCS.exec(url);
-            if (gcs) return decodeURIComponent(gcs[1]);
+                const gcs = LEGACY_GCS.exec(url);
+                if (gcs) return decodeURIComponent(gcs[1]);
 
-            const firebase = LEGACY_FIREBASE.exec(url);
-            if (firebase) return decodeURIComponent(firebase[1]);
+                const firebase = LEGACY_FIREBASE.exec(url);
+                if (firebase) return decodeURIComponent(firebase[1]);
+            } catch {
+                return null;
+            }
 
             return null;
         },
