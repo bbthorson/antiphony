@@ -139,7 +139,10 @@ export async function storeUploadedAudio(input: StoreUploadedAudioInput): Promis
             bytes,
             path,
             mimeType,
-            requested ? { metadata: blobSpaceMetadata(requested) } : undefined,
+            {
+                ifNotExists: true,
+                ...(requested ? { metadata: blobSpaceMetadata(requested) } : {}),
+            },
         );
         const after = await services.storage.stat(path);
         space = after ? blobSpaceOf(after.metadata) : (requested ?? null);

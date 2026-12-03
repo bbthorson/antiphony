@@ -61,10 +61,7 @@ export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
             await bucket.put(destinationPath, toArrayBuffer(bytes), {
                 httpMetadata: { contentType: mimeType },
                 ...(options?.metadata ? { customMetadata: options.metadata } : {}),
-                // Content-addressed blobs are immutable once written; create-only
-                // prevents a concurrent public upload from stripping a private
-                // space's customMetadata.
-                onlyIf: { etagDoesNotMatch: '*' },
+                ...(options?.ifNotExists ? { onlyIf: { etagDoesNotMatch: '*' } } : {}),
             });
             return `r2://${bucketName}/${destinationPath}`;
         },

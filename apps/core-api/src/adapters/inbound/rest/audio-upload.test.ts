@@ -169,6 +169,7 @@ describe('POST /api/v1/audio/upload', () => {
             expect((await res.json()).data.space).toEqual(SPACE);
             expect(getSpace).toHaveBeenCalledWith('antiphony', SPACE);
             expect(uploadFile.mock.calls[0][3]).toEqual({
+                ifNotExists: true,
                 metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' },
             });
         });
@@ -183,12 +184,16 @@ describe('POST /api/v1/audio/upload', () => {
             expect((await res.json()).data.space).toEqual({ ...SPACE, authority: TABLE });
             expect(getSpace).toHaveBeenCalledWith('antiphony', { ...SPACE, authority: TABLE });
             expect(uploadFile.mock.calls[0][3]).toEqual({
+                ifNotExists: true,
                 metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood', 'antiphony-space-authority': TABLE },
             });
 
             uploadFile.mockClear();
             await post(spaced({ spaceType: SPACE.type, skey: SPACE.skey, spaceAuthority: 'did:web:antiphony.example' }, new Uint8Array([8])));
-            expect(uploadFile.mock.calls[0][3]).toEqual({ metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' } });
+            expect(uploadFile.mock.calls[0][3]).toEqual({
+                ifNotExists: true,
+                metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' },
+            });
         });
 
         it('400s an authority that is not a DID, or one with no space', async () => {
@@ -261,6 +266,7 @@ describe('POST /api/v1/audio/upload', () => {
             });
             expect(getSpace).not.toHaveBeenCalled();
             expect(uploadFile.mock.calls[0][3]).toEqual({
+                ifNotExists: true,
                 metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood', 'antiphony-space-authority': GROUP },
             });
         });

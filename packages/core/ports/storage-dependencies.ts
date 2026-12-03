@@ -67,6 +67,13 @@ export interface BlobUploadOptions {
      * whether a request must be signed (specs/spaces.md, Phase 2).
      */
     metadata?: Record<string, string>;
+    /**
+     * Create-only semantics: do not overwrite an object that already exists at
+     * `destinationPath`. Used by first-upload-wins audio ingestion so concurrent
+     * public uploads cannot strip a private space's metadata, while intentional
+     * metadata rewrites (e.g., remote-post public promotion) omit this flag.
+     */
+    ifNotExists?: boolean;
 }
 
 export interface BlobStore {
