@@ -234,6 +234,8 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
     const streamRef = useRef<MediaStream | null>(null);
     const audioContextRef = useRef<AudioContext | null>(null);
     const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+    /** Tracks whether the hook is mounted so in-flight async setup (getUserMedia, WakeLock) can abort cleanly on unmount. */
+    const mountedRef = useRef(true);
     /** Removes the track and document listeners a take attached. */
     const detachRef = useRef<(() => void) | null>(null);
     /**
@@ -257,8 +259,8 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         if (!wantWakeLock || !api || wakeLockRef.current || !pageIsVisible()) return;
         try {
             const sentinel = await api.request('screen');
-            // The take may have ended while the request was pending.
-            if (!recorderRef.current) {
+            // The take may have ended or the component may have unmounted while the request was pending.
+            if (!mountedRef.current || !recorderRef.current) {
                 void sentinel.release().catch(() => {});
                 return;
             }
@@ -332,7 +334,25 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
      * with nothing listening. Runs on unmount only — `stopTracks` is stable, so
      * this does not re-fire on re-render.
      */
-    useEffect(() => stopTracks, [stopTracks]);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+            const recorder = recorderRef.current;
+            recorderRef.current = null;
+            if (recorder && recorder.state !== 'inactive') {
+                recorder.onstop = null;
+                recorder.onerror = null;
+                recorder.ondataavailable = null;
+                try {
+                    recorder.stop();
+                } catch {
+                    // Best-effort teardown on unmount.
+                }
+            }
+            stopTracks();
+        };
+    }, [stopTracks]);
 
     /**
      * The elapsed-time ticker, and the `maxDurationMs` enforcement that rides
@@ -356,6 +376,10 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         setErrorKind(null);
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (!mountedRef.current) {
+                stream.getTracks().forEach((t) => t.stop());
+                return;
+            }
             streamRef.current = stream;
             const mimeType = pickMimeType();
             const recorder = new MediaRecorder(stream, { mimeType });
@@ -482,6 +506,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
             void acquireWakeLock();
         } catch (e) {
             stopTracks();
+            if (!mountedRef.current) return;
             setError(e instanceof Error ? e.message : 'Could not access microphone');
             setErrorKind(classifyError(e));
             setStatus('error');
