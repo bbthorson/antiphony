@@ -23,37 +23,36 @@ const audioPostService = {
     setProcessing: vi.fn(),
 };
 
+const TENANT_DID = 'did:web:test-app.example';
+const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+
+vi.mock('../../../lib/atproto-service-auth.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../lib/atproto-service-auth.js')>()),
+    verifyAtprotoServiceAuth: async (token: string) =>
+        token === SERVICE_TOKEN
+            ? { ok: true as const, iss: TENANT_DID, claims: { iss: TENANT_DID, aud: 'did:web:api.antiphony.dev', exp: 9999999999 } }
+            : { ok: false as const, reason: 'malformed-token' as const },
+}));
+
 vi.mock('../../../composition.js', () => ({
     servicesFor: () => ({
         audioPostService,
-        // A missing post asks the deletion ledger whether it was deleted (410)
-        // before answering 404; none of these posts was. `deletion.test.ts`
-        // covers the 410.
         postDeletionService: { getDeletedPost: async () => null },
-    // The rate-limit middleware resolves its store from here. Under limit on every hit:
-    // these suites assert route behaviour, not rate-limit policy (that is
-    // middleware/rate-limit.test.ts).
-    //
-    // The keys ARE recorded, though. Which bucket a write lands in is route
-    // wiring — a `keyBy` this file's routes either pass or do not — and the
-    // 2026-08-21 incident was entirely a wrong key with a 200-shaped cause:
-    // every user of a connecting app sharing one write allowance because the
-    // limit was keyed by the app's address. `middleware/rate-limit-keying.test.ts`
-    // pins what the middleware does with a key; this pins that these routes ask
-    // for the right one.
-    rateLimitStore: {
-        hit: async (key: string) => {
-            rateLimitKeys.push(key);
-            return rateLimitVerdict;
+        tenantService: {
+            find: async (did: string) =>
+                did === TENANT_DID
+                    ? { did, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }
+                    : null,
         },
-    },
+        rateLimitStore: {
+            hit: async (key: string) => {
+                rateLimitKeys.push(key);
+                return rateLimitVerdict;
+            },
+        },
     }),
 }));
 
-// Every export the route imports must be here: a missing one throws on first
-// use, and `releaseIdempotencyClaim` is used on every failure path of a create
-// — so leaving it out turned each domain error into a 500 in this file, which
-// is why no case below could assert one.
 vi.mock('../../../lib/idempotency.js', () => ({
     checkIdempotency: vi.fn(async () => null),
     saveIdempotencyResult: vi.fn(async () => undefined),
@@ -61,18 +60,10 @@ vi.mock('../../../lib/idempotency.js', () => ({
     IdempotencyInProgressError: class extends Error {},
 }));
 
-// The caller authenticates as the application `test-app` via a service token;
-// the acting end user arrives via the X-Antiphony-Acting-Actor header.
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
+process.env.ANTIPHONY_ALLOWED_APP_DIDS = TENANT_DID;
 
 const { app } = await import('../../../app.js');
-// Every gated route now proves its tenant's app-DID custody in the auth
-// middleware — the Workers replacement for the boot gate. Seed the snapshot
-// so these cases keep testing their own subject rather than a missing pin.
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example' });
 
 const { ForbiddenError, NotFoundError, ServiceError } = await import('shared/errors');
 const { REPLY_CID_MISMATCH } = await import('@antiphony/core/services/audio-posts');
@@ -142,7 +133,7 @@ describe('/api/v1/posts', () => {
             const body = await res.json();
             expect(body).toEqual({ success: true, data: { postId: 'p1' } });
             expect(audioPostService.createPost).toHaveBeenCalledWith(
-                expect.objectContaining({ originAppId: 'test-app', authorId: 'u1', text: 'a question', title: 'Headline' }),
+                expect.objectContaining({ originAppId: TENANT_DID, authorId: 'u1', text: 'a question', title: 'Headline' }),
             );
         });
 
@@ -178,7 +169,7 @@ describe('/api/v1/posts', () => {
             expect(body.data.uri).toBe(VIEW.uri);
             expect(body.data.embed.url).toContain('signed');
             // Tenancy comes from the service credential; no acting actor ⇒ null viewer.
-            expect(audioPostService.getPostView).toHaveBeenCalledWith('test-app', 'p1', null);
+            expect(audioPostService.getPostView).toHaveBeenCalledWith(TENANT_DID, 'p1', null);
         });
 
         it('401s without a service token (reads are gated)', async () => {
@@ -204,7 +195,7 @@ describe('/api/v1/posts', () => {
             expect(body.data.items).toHaveLength(1);
             expect(body.data.nextCursor).toBe('p1'); // full page (1 of 1) → cursor = trailing id
             expect(audioPostService.getPostsForAuthor).toHaveBeenCalledWith(
-                'test-app', 'u1', 'u1', expect.objectContaining({ limit: 1 }),
+                TENANT_DID, 'u1', 'u1', expect.objectContaining({ limit: 1 }),
             );
         });
 
@@ -226,7 +217,7 @@ describe('/api/v1/posts', () => {
             // Queries the rootAuthorId facet with the explicit author; the viewer
             // (acting actor) is passed through for viewer state, NOT as the author.
             expect(audioPostService.getRepliesByRootAuthor).toHaveBeenCalledWith(
-                'test-app', 'creator', 'viewer', expect.objectContaining({ limit: 1 }),
+                TENANT_DID, 'creator', 'viewer', expect.objectContaining({ limit: 1 }),
             );
             // The default viewer-authored query is NOT used in this mode.
             expect(audioPostService.getPostsForAuthor).not.toHaveBeenCalled();
@@ -252,7 +243,7 @@ describe('/api/v1/posts', () => {
             vi.mocked(audioPostService.getReplies).mockResolvedValue([]);
             const res = await app().request('/api/v1/posts/p1/replies', READ_AUTH);
             expect(res.status).toBe(200);
-            expect(audioPostService.getReplies).toHaveBeenCalledWith('test-app', VIEW.uri, null, expect.objectContaining({ limit: 50 }));
+            expect(audioPostService.getReplies).toHaveBeenCalledWith(TENANT_DID, VIEW.uri, null, expect.objectContaining({ limit: 50 }));
         });
     });
 
@@ -285,7 +276,7 @@ describe('/api/v1/posts', () => {
             expect(body.data.uri).toBe(VIEW.uri);
             // Author is the acting actor; the resolved per-stage state is passed through.
             expect(audioPostService.setProcessing).toHaveBeenCalledWith(
-                'test-app', 'p1', 'u1', expect.objectContaining({ transcribe: expect.any(String) }),
+                TENANT_DID, 'p1', 'u1', expect.objectContaining({ transcribe: expect.any(String) }),
             );
         });
 
@@ -350,8 +341,8 @@ describe('/api/v1/posts — rate-limit bucketing', () => {
 
         const writeKeys = rateLimitKeys.filter((k) => k.startsWith('ratelimit_write_'));
         expect(writeKeys).toEqual([
-            'ratelimit_write_test-app:alice',
-            'ratelimit_write_test-app:bob',
+            'ratelimit_write_did:web:test-app.example:alice',
+            'ratelimit_write_did:web:test-app.example:bob',
         ]);
     });
 

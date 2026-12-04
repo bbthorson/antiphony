@@ -1,6 +1,9 @@
 import type { MiddlewareHandler } from 'hono';
 import { extractClientIp } from '../lib/client-ip.js';
-import { serviceCallerFrom } from './service-auth.js';
+import { requestOperation, verifyAtprotoServiceAuth } from '../lib/atproto-service-auth.js';
+import { isAllowedAppDid } from '../lib/allowed-apps.js';
+import { serviceDid } from '../lib/app-config.js';
+import type { PinCacheKV } from '../lib/app-did.js';
 import { ServiceError } from 'shared/errors';
 import { logger } from '../lib/logger.js';
 import { servicesFor } from '../composition.js';
@@ -293,8 +296,24 @@ export const rateLimit = (
         // rate-limit exemption as well as tenancy, which is one more reason the
         // 32-character minimum in service-auth.ts is enforced rather than
         // advisory.
-        if (exemptServiceCallers && serviceCallerFrom(c.req.header('authorization'))) {
-            return next();
+        if (exemptServiceCallers) {
+            if (c.get('originAppId')) return next();
+            const authHeader = c.req.header('authorization');
+            if (authHeader?.startsWith('Bearer ')) {
+                const token = authHeader.slice('Bearer '.length).trim();
+                if (token) {
+                    const op = requestOperation(c.req.method, c.req.path);
+                    const env = c.env as Record<string, unknown> | undefined;
+                    const verified = await verifyAtprotoServiceAuth(token, {
+                        expectedAudience: serviceDid(),
+                        ...(op.kind === 'xrpc' ? { expectedLxm: op.lxm } : { expectedOp: op.op }),
+                        kv: env?.PIN_CACHE as PinCacheKV | undefined,
+                    });
+                    if (verified.ok && isAllowedAppDid(verified.iss)) {
+                        return next();
+                    }
+                }
+            }
         }
         const ip = extractClientIp(c.req.raw);
         // The detector for "the edge in front of this service changed and the

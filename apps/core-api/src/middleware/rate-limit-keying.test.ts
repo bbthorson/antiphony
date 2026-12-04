@@ -66,16 +66,23 @@ afterEach(() => {
  * in `auth.test.ts`; the stub mirrors exactly that assignment, so the two halves
  * meet at a shape both files pin.
  */
+function stubMatchToken(token: string): string | null {
+    for (const entry of (process.env.ANTIPHONY_APP_TOKENS ?? '').split(',')) {
+        const sep = entry.indexOf(':');
+        if (sep > 0 && entry.slice(sep + 1).trim() === token) return entry.slice(0, sep).trim();
+    }
+    return null;
+}
+
 async function writeApp() {
     const { rateLimit, RATE_LIMITS } = await import('./rate-limit.js');
     const { ACTING_ACTOR_HEADER } = await import('./auth.js');
-    const { matchServiceToken } = await import('./service-auth.js');
     const a = new Hono();
     a.post(
         '/posts',
         async (c, next) => {
             const token = (c.req.header('authorization') ?? '').replace(/^Bearer /, '');
-            c.set('originAppId', matchServiceToken(token));
+            c.set('originAppId', stubMatchToken(token));
             c.set('viewerUid', c.req.header(ACTING_ACTOR_HEADER)?.trim() || null);
             await next();
         },
@@ -154,13 +161,12 @@ describe('rate-limit keying — per acting actor on writes', () => {
 async function readApp() {
     const { rateLimit, RATE_LIMITS, actingActorKey } = await import('./rate-limit.js');
     const { ACTING_ACTOR_HEADER } = await import('./auth.js');
-    const { matchServiceToken } = await import('./service-auth.js');
     const a = new Hono();
     a.get(
         '/posts',
         async (c, next) => {
             const token = (c.req.header('authorization') ?? '').replace(/^Bearer /, '');
-            c.set('originAppId', matchServiceToken(token));
+            c.set('originAppId', stubMatchToken(token));
             c.set('viewerUid', c.req.header(ACTING_ACTOR_HEADER)?.trim() || null);
             await next();
         },

@@ -1,12 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { TenantStats } from 'shared/types/stats';
 
-/**
- * Route test for the XRPC query `dev.antiphony.tenant.getStats`. The service is
- * mocked; this covers the adapter's part: the credential, no acting actor, the
- * bare body, and the XRPC error dialect. Counting is in the Postgres suite.
- */
-
 const zero = { posts: 0, prompts: 0, replies: 0 };
 const STATS: TenantStats = {
     posts: {
@@ -29,17 +23,17 @@ vi.mock('../../../composition.js', () => ({
     }),
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+const TENANT_DID = 'did:web:test-app.example';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
 
 const { app } = await import('../../../app.js');
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example' });
+const { seedTestTenant, testAuthHeader } = await import('../../../lib/testing/test-auth.js');
+await seedTestTenant(TENANT_DID);
 
-const auth = { authorization: `Bearer ${SERVICE_TOKEN}` };
 const STATS_PATH = '/xrpc/dev.antiphony.tenant.getStats';
-const get = (headers: Record<string, string> = auth) => app().request(STATS_PATH, { headers });
+const auth = async () => ({ authorization: await testAuthHeader(TENANT_DID, 'GET', STATS_PATH) });
+const get = async (headers?: Record<string, string>) =>
+    app().request(STATS_PATH, { headers: headers ?? (await auth()) });
 
 beforeEach(() => {
     tenantStatsService.getStats.mockReset();
@@ -47,7 +41,7 @@ beforeEach(() => {
 });
 
 describe('dev.antiphony.tenant.getStats', () => {
-    it('needs a service token, and answers in the XRPC dialect without one', async () => {
+    it('needs a service JWT, and answers in the XRPC dialect without one', async () => {
         const res = await get({});
         expect(res.status).toBe(401);
         expect(await res.json()).toMatchObject({ error: 'AuthenticationRequired' });
@@ -60,20 +54,21 @@ describe('dev.antiphony.tenant.getStats', () => {
         expect(res.status).toBe(200);
         const body = await res.json();
         expect(body).toEqual(STATS);
-        // Not the REST envelope.
         expect(body).not.toHaveProperty('success');
-        expect(tenantStatsService.getStats).toHaveBeenCalledWith('test-app');
+        expect(tenantStatsService.getStats).toHaveBeenCalledWith(TENANT_DID);
     });
 
     it('ignores an acting actor rather than refusing it', async () => {
-        const res = await get({ ...auth, 'x-antiphony-acting-actor': 'someone' });
+        const res = await get({ ...(await auth()), 'x-antiphony-acting-actor': 'someone' });
         expect(res.status).toBe(200);
-        expect(tenantStatsService.getStats).toHaveBeenCalledWith('test-app');
+        expect(tenantStatsService.getStats).toHaveBeenCalledWith(TENANT_DID);
     });
 
     it('takes no parameters: anything in the query string is not passed on', async () => {
-        const res = await app().request(`${STATS_PATH}?originAppId=another-app&from=2026-01-01`, { headers: auth });
+        const res = await app().request(`${STATS_PATH}?originAppId=another-app&from=2026-01-01`, {
+            headers: await auth(),
+        });
         expect(res.status).toBe(200);
-        expect(tenantStatsService.getStats).toHaveBeenCalledWith('test-app');
+        expect(tenantStatsService.getStats).toHaveBeenCalledWith(TENANT_DID);
     });
 });

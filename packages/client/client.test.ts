@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createAntiphonyClient, AntiphonyClientError } from './client';
-import { SERVICE_AUTH_HEADER } from './service-auth';
 
 function jsonRes(body: unknown, status = 200, headers: Record<string, string> = {}) {
     return new Response(JSON.stringify(body), {
@@ -10,12 +9,11 @@ function jsonRes(body: unknown, status = 200, headers: Record<string, string> = 
 }
 
 describe('createAntiphonyClient', () => {
-    it('wires service token, acting actor, actor DID, requestId, and signed service-auth headers', async () => {
+    it('wires ATProto service-auth JWT in Authorization Bearer, acting actor, actor DID, and requestId headers', async () => {
         const fetchMock = vi.fn().mockResolvedValue(jsonRes({ uri: 'at://x/y/1', cid: 'bafy1' }));
         const signer = vi.fn().mockResolvedValue('signed.jwt.token');
         const client = createAntiphonyClient({
             baseUrl: 'https://api.antiphony.dev/',
-            serviceToken: 'svc-tok',
             defaultActor: 'user-1',
             defaultActorDid: 'did:plc:user1',
             signServiceAuth: signer,
@@ -34,12 +32,11 @@ describe('createAntiphonyClient', () => {
             expect.objectContaining({
                 method: 'POST',
                 headers: expect.objectContaining({
-                    authorization: 'Bearer svc-tok',
+                    authorization: 'Bearer signed.jwt.token',
                     'x-antiphony-acting-actor': 'user-1',
                     'x-antiphony-acting-actor-did': 'did:plc:user1',
                     'idempotency-key': 'idem-1',
                     'x-request-id': 'req-9',
-                    [SERVICE_AUTH_HEADER]: 'signed.jwt.token',
                     'content-type': 'application/json',
                 }),
                 body: JSON.stringify({ text: 'hello' }),
@@ -51,7 +48,7 @@ describe('createAntiphonyClient', () => {
         const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ posts: [] })));
         const client = createAntiphonyClient({
             baseUrl: 'https://api.antiphony.dev',
-            serviceToken: 'svc-tok',
+            signServiceAuth: async () => 'jwt',
             fetch: fetchMock,
         });
 
@@ -77,7 +74,7 @@ describe('createAntiphonyClient', () => {
         );
         const client = createAntiphonyClient({
             baseUrl: 'https://api.antiphony.dev',
-            serviceToken: 'svc-tok',
+            signServiceAuth: async () => 'jwt',
             fetch: fetchMock,
         });
 
@@ -101,7 +98,7 @@ describe('createAntiphonyClient', () => {
         expect((init.headers as Record<string, string>)['idempotency-key']).toBe('up-1');
     });
 
-    it('supports public calls without a serviceToken (describeServer, getPost)', async () => {
+    it('supports public calls without a signer (describeServer, getPost)', async () => {
         const fetchMock = vi.fn().mockResolvedValue(
             jsonRes({ service: 'antiphony-core-api', version: '0.10.9', status: 'ok' }),
         );
@@ -126,7 +123,7 @@ describe('createAntiphonyClient', () => {
         );
         const client = createAntiphonyClient({
             baseUrl: 'https://api.antiphony.dev',
-            serviceToken: 'svc-tok',
+            signServiceAuth: async () => 'jwt',
             fetch: fetchMock,
         });
 
@@ -141,14 +138,16 @@ describe('createAntiphonyClient', () => {
         });
     });
 
-    it('covers deletePost, eraseAuthor, getStats, and remote-post procedures', async () => {
+    it('covers registerTenant, getTenantRegistration, deletePost, eraseAuthor, getStats, and remote-post procedures', async () => {
         const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ ok: true })));
         const client = createAntiphonyClient({
             baseUrl: 'https://api.antiphony.dev',
-            serviceToken: 'svc-tok',
+            signServiceAuth: async () => 'jwt',
             fetch: fetchMock,
         });
 
+        await client.registerTenant({ displayName: 'VoxPop', webhookUrl: 'https://api.voxpop.audio/hooks' });
+        await client.getTenantRegistration();
         await client.deletePost({ id: 'p1', replies: 'delete' });
         await client.eraseAuthor({ authorId: 'u1', replies: 'keep', limit: 50 });
         await client.getStats();
@@ -157,6 +156,8 @@ describe('createAntiphonyClient', () => {
 
         const paths = fetchMock.mock.calls.map((c) => new URL(c[0] as string).pathname);
         expect(paths).toEqual([
+            '/xrpc/dev.antiphony.tenant.register',
+            '/xrpc/dev.antiphony.tenant.getRegistration',
             '/xrpc/dev.antiphony.audio.deletePost',
             '/xrpc/dev.antiphony.audio.eraseAuthor',
             '/xrpc/dev.antiphony.tenant.getStats',
@@ -169,7 +170,7 @@ describe('createAntiphonyClient', () => {
         const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ deleted: true })));
         const client = createAntiphonyClient({
             baseUrl: 'https://api.antiphony.dev',
-            serviceToken: 'svc-tok',
+            signServiceAuth: async () => 'jwt',
             fetch: fetchMock,
         });
 

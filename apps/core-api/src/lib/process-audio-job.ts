@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { AudioProcessingService } from '@antiphony/core/services/audio-processing';
 import { servicesFor } from '../composition.js';
-import { resolveProviders, resolveNotifier } from './audio-processing.js';
-import { ensureTenantPin, type PinCacheKV } from './app-did.js';
-import { APP_CONFIG } from './app-config.js';
+import { resolveProviders } from './audio-processing.js';
 import { logger } from './logger.js';
 
 /**
@@ -105,49 +103,12 @@ export async function runProcessingJob(
     const subject = 'remoteUri' in job ? { remoteUri: job.remoteUri } : { postId: job.postId };
     const key = 'remoteUri' in job ? job.remoteUri : job.postId;
 
-    // Prove custody before doing any work. A processing pass mints `at://` uris
-    // — `AudioProcessingService.process` reaches `getAppDid` through
-    // `buildPostUri` — and both consume paths run outside any request, so no
-    // auth middleware has populated the snapshot for this tenant. Under Node
-    // the boot gate already did, and this is a map lookup.
-    //
-    // Failure is classified as `threw`, i.e. RETRYABLE, including for a
-    // positive disproof that a retry cannot fix. That is deliberate: three
-    // attempts and then the dead letter queue puts the job somewhere visible,
-    // where acking it would silently drop a post's processing over a
-    // configuration error. Losing work is the worse failure.
-    //
-    // A remote post's URI was minted elsewhere: a pass over it builds no URI
-    // under the app DID, so there is no custody to prove first.
-    if (!('remoteUri' in job)) {
-        try {
-            await ensureTenantPin(originAppId, {
-                expectedPdsHost: APP_CONFIG.PDS_HOST,
-                kv: env?.PIN_CACHE as PinCacheKV | undefined,
-            });
-        } catch (err) {
-            logger.error(
-                { ...context, err, ...subject, originAppId },
-                '[audio-processing] worker: app-DID custody unproven; asking for redelivery',
-            );
-            return { outcome: 'threw', err };
-        }
-    }
-
-    // Built per job, not per module, for the same reason `resolveProviders` is
-    // read per request: a module-load singleton would freeze the provider set
-    // at import time and make env-driven config in tests inert.
-    //
-    // Providers resolve for the JOB's tenant, not the caller's. The caller is
-    // the queue, so the tenancy is the one named in the payload — wiring
-    // anything else here would run one tenant's post through another tenant's
-    // pinned provider.
     const services = servicesFor(env);
     const service = new AudioProcessingService(
         'remoteUri' in job ? services.remoteProcessingDeps : services.audioProcessingDeps,
         resolveProviders(originAppId),
         logger,
-        resolveNotifier(),
+        services.notifier,
     );
 
     try {

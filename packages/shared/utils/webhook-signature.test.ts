@@ -1,79 +1,154 @@
-import { describe, it, expect } from 'vitest';
-import { createHmac } from 'node:crypto';
-import { verifyWebhookSignature } from './webhook-signature';
+import { describe, it, expect, beforeAll } from 'vitest';
+import {
+    extractAtprotoMultikey,
+    importP256Multikey,
+    verifyWebhookSignature,
+} from './webhook-signature';
 
-const SECRET = `whsec_test_${'a'.repeat(32)}`;
-const BODY = JSON.stringify({ type: 'remote.gone', originAppId: 'vox-pop', uri: 'at://did:plc:x/y/z', occurredAt: '2026-11-12T10:00:00.000Z' });
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
-/** Computed with node:crypto, independently of the WebCrypto code under test. */
-const sign = (body: string | Uint8Array, secret = SECRET) => createHmac('sha256', secret).update(body).digest('hex');
-const GOOD = `sha256=${sign(BODY)}`;
+function encodeBase58Btc(bytes: Uint8Array): string {
+    const digits = [0];
+    for (const byte of bytes) {
+        let carry = byte;
+        for (let j = 0; j < digits.length; j++) {
+            carry += digits[j] << 8;
+            digits[j] = carry % 58;
+            carry = (carry / 58) | 0;
+        }
+        while (carry > 0) {
+            digits.push(carry % 58);
+            carry = (carry / 58) | 0;
+        }
+    }
+    let out = 'z';
+    for (let i = 0; i < bytes.length && bytes[i] === 0; i++) out += '1';
+    for (let i = digits.length - 1; i >= 0; i--) out += BASE58_ALPHABET[digits[i]];
+    return out;
+}
 
-describe('verifyWebhookSignature', () => {
-    it('accepts the signature an independent HMAC produces, for a string body', async () => {
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: BODY, signatureHeader: GOOD })).toBe(true);
+function bytesToBase64Url(bytes: Uint8Array): string {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function multikeyFromPublicKey(publicKey: CryptoKey): Promise<string> {
+    const raw = new Uint8Array(await crypto.subtle.exportKey('raw', publicKey));
+    // Uncompressed point is 0x04 || x (32 bytes) || y (32 bytes).
+    const x = raw.subarray(1, 33);
+    const yParity = (raw[64] & 1) === 0 ? 0x02 : 0x03;
+    const multicodec = new Uint8Array(35);
+    multicodec[0] = 0x80;
+    multicodec[1] = 0x24;
+    multicodec[2] = yParity;
+    multicodec.set(x, 3);
+    return encodeBase58Btc(multicodec);
+}
+
+async function signBody(privateKey: CryptoKey, body: string | Uint8Array): Promise<string> {
+    const data = typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(body);
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privateKey, data);
+    return `es256=${bytesToBase64Url(new Uint8Array(sig))}`;
+}
+
+const BODY =
+    '{"type":"stage.settled","postId":"p1","uri":"at://did:web:did.voxpop.audio/dev.antiphony.audio.post/p1","originAppId":"did:web:did.voxpop.audio","stage":"transcribe","status":"ready","occurredAt":"2026-08-19T12:00:00.000Z"}';
+
+describe('verifyWebhookSignature (ES256)', () => {
+    let keypair: CryptoKeyPair;
+    let otherKeypair: CryptoKeyPair;
+    let multikey: string;
+    let goodHeader: string;
+
+    beforeAll(async () => {
+        keypair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+        otherKeypair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+        multikey = await multikeyFromPublicKey(keypair.publicKey);
+        goodHeader = await signBody(keypair.privateKey, BODY);
     });
 
-    it('accepts byte inputs: a Uint8Array and an ArrayBuffer', async () => {
+    it('accepts a valid ES256 signature with a multibase Multikey string', async () => {
+        expect(await verifyWebhookSignature({ publicKey: multikey, rawBody: BODY, signatureHeader: goodHeader })).toBe(
+            true,
+        );
+    });
+
+    it('accepts a did:key:z... publicKey string and a pre-imported CryptoKey', async () => {
+        expect(
+            await verifyWebhookSignature({
+                publicKey: `did:key:${multikey}`,
+                rawBody: BODY,
+                signatureHeader: goodHeader,
+            }),
+        ).toBe(true);
+        const imported = await importP256Multikey(multikey);
+        expect(imported).not.toBeNull();
+        expect(await verifyWebhookSignature({ publicKey: imported!, rawBody: BODY, signatureHeader: goodHeader })).toBe(
+            true,
+        );
+    });
+
+    it('accepts Uint8Array and ArrayBuffer rawBody inputs', async () => {
         const bytes = new TextEncoder().encode(BODY);
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: bytes, signatureHeader: GOOD })).toBe(true);
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: bytes.buffer, signatureHeader: GOOD })).toBe(true);
+        expect(await verifyWebhookSignature({ publicKey: multikey, rawBody: bytes, signatureHeader: goodHeader })).toBe(
+            true,
+        );
+        expect(
+            await verifyWebhookSignature({ publicKey: multikey, rawBody: bytes.buffer, signatureHeader: goodHeader }),
+        ).toBe(true);
     });
 
-    it('signs only the bytes a view addresses, not the buffer behind it', async () => {
-        const bytes = new TextEncoder().encode(BODY);
-        const padded = new Uint8Array(bytes.length + 10);
-        padded.set(bytes, 4);
-        const view = padded.subarray(4, 4 + bytes.length);
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: view, signatureHeader: GOOD })).toBe(true);
+    it('respects byteOffset and byteLength on a sliced Uint8Array view', async () => {
+        const bytes = new TextEncoder().encode(`xx${BODY}yy`);
+        const view = bytes.subarray(2, bytes.byteLength - 2);
+        expect(await verifyWebhookSignature({ publicKey: multikey, rawBody: view, signatureHeader: goodHeader })).toBe(
+            true,
+        );
     });
 
-    it('verifies non-ASCII bodies over their UTF-8 bytes', async () => {
-        const body = JSON.stringify({ note: 'café \u{1F3A4}' });
-        const header = `sha256=${sign(body)}`;
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: body, signatureHeader: header })).toBe(true);
+    it('rejects tampered body or wrong key', async () => {
+        expect(
+            await verifyWebhookSignature({
+                publicKey: multikey,
+                rawBody: BODY.replace('voxpop', 'voxpap'),
+                signatureHeader: goodHeader,
+            }),
+        ).toBe(false);
+        const otherMultikey = await multikeyFromPublicKey(otherKeypair.publicKey);
+        expect(
+            await verifyWebhookSignature({
+                publicKey: otherMultikey,
+                rawBody: BODY,
+                signatureHeader: goodHeader,
+            }),
+        ).toBe(false);
     });
 
-    it('accepts upper-case hex, which is the same MAC spelled differently', async () => {
-        const header = `sha256=${sign(BODY).toUpperCase()}`;
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: BODY, signatureHeader: header })).toBe(true);
+    it.each([undefined, null, '', 'sha256=deadbeef', 'es256=not-64-bytes', 'es256=!!!'])(
+        'rejects malformed signature header %j',
+        async (signatureHeader) => {
+            expect(await verifyWebhookSignature({ publicKey: multikey, rawBody: BODY, signatureHeader })).toBe(false);
+        },
+    );
+
+    it('rejects malformed public keys cleanly', async () => {
+        expect(await verifyWebhookSignature({ publicKey: '', rawBody: BODY, signatureHeader: goodHeader })).toBe(false);
+        expect(await verifyWebhookSignature({ publicKey: 'zinvalid', rawBody: BODY, signatureHeader: goodHeader })).toBe(
+            false,
+        );
     });
 
-    it('rejects a body changed by one byte', async () => {
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: BODY.replace('vox-pop', 'vox-pap'), signatureHeader: GOOD })).toBe(false);
-    });
-
-    it('rejects a re-serialized body: same data, different bytes', async () => {
-        const reserialized = JSON.stringify(JSON.parse(BODY), null, 2);
-        expect(await verifyWebhookSignature({ secret: SECRET, rawBody: reserialized, signatureHeader: GOOD })).toBe(false);
-    });
-
-    it('rejects the wrong secret', async () => {
-        expect(await verifyWebhookSignature({ secret: `${SECRET}x`, rawBody: BODY, signatureHeader: GOOD })).toBe(false);
-    });
-
-    it('rejects an empty secret instead of throwing', async () => {
-        const header = `sha256=${sign(BODY, '')}`;
-        expect(await verifyWebhookSignature({ secret: '', rawBody: BODY, signatureHeader: header })).toBe(false);
-    });
-
-    const hex = sign(BODY);
-    it.each([
-        ['undefined', undefined],
-        ['null', null],
-        ['empty', ''],
-        ['no prefix', hex],
-        ['wrong algorithm prefix', `sha1=${hex}`],
-        ['upper-case prefix', `SHA256=${hex}`],
-        ['prefix only', 'sha256='],
-        ['non-hex', `sha256=${'z'.repeat(64)}`],
-        ['one non-hex character', `sha256=${hex.slice(0, 63)}g`],
-        ['too short', `sha256=${hex.slice(0, 62)}`],
-        ['too long', `sha256=${hex}00`],
-        ['odd length', `sha256=${hex.slice(0, 63)}`],
-        ['leading space', ` sha256=${hex}`],
-        ['trailing newline', `sha256=${hex}\n`],
-    ])('returns false, without throwing, for a header that is %s', async (_name, signatureHeader) => {
-        await expect(verifyWebhookSignature({ secret: SECRET, rawBody: BODY, signatureHeader })).resolves.toBe(false);
+    it('extracts #atproto publicKeyMultibase from a DID document', () => {
+        expect(
+            extractAtprotoMultikey({
+                id: 'did:web:api.antiphony.dev',
+                verificationMethod: [
+                    { id: 'did:web:api.antiphony.dev#atproto', type: 'Multikey', publicKeyMultibase: multikey },
+                ],
+            }),
+        ).toBe(multikey);
+        expect(extractAtprotoMultikey({ verificationMethod: [] })).toBeNull();
+        expect(extractAtprotoMultikey(null)).toBeNull();
     });
 });

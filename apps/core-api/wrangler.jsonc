@@ -268,21 +268,10 @@
 		"ANTIPHONY_PUBLIC_BASE_URL": "https://api.antiphony.dev",
 		"ANTIPHONY_R2_BUCKET": "antiphony-r2-bucket",
 		"ANTIPHONY_PDS_HOST": "api.antiphony.dev",
-		"ANTIPHONY_APP_DIDS": "voxpop:did:web:did.voxpop.audio",
-		// The acknowledged hash of each tenant's DID document (`appId:sha256:<hex>`,
-		// JCS-canonical, see src/lib/did-document-hash.ts) — drift detection,
-		// #117. `npm run validate:pins` fails the deploy when a resolved document
-		// does not match, and prints the canonical document it saw. Updating a
-		// hash here IS the acknowledgment of a re-keying event: read the printed
-		// document before changing it, because for did:web a changed document is
-		// indistinguishable from a hijack until a person has looked.
-		//
-		// voxpop acknowledged 2026-10-26 (#211), re-acknowledged for the
-		// #atproto_space_host cutover: vox-pop #917 swapped the legacy #atproto_pds
-		// entry for #atproto_space_host, and nothing else changed — the signing key
-		// is still zDnaeUpy…WERffV. Merge this only right after the new document is
-		// live: until then validate-pins sees the old one and fails the deploy.
-		"ANTIPHONY_APP_DID_DOC_HASHES": "voxpop:sha256:854dfcf0c507f6b7c73aee0cd8d066a9fa5c27276fcd72b9ecad3f92f83edfbb",
+		// Allowlisted application DIDs permitted to self-register via
+		// POST /xrpc/dev.antiphony.tenant.register and authenticate with
+		// AT Protocol inter-service JWTs signed by their #atproto key.
+		"ANTIPHONY_ALLOWED_APP_DIDS": "did:web:did.voxpop.audio,did:web:did.bardcast.app",
 		// The transcode backend for on-demand renditions (apps/audio-rendition).
 		// Set 2026-08-18, when that service first deployed successfully — before
 		// then this was deliberately ABSENT, which is a supported state: the audio

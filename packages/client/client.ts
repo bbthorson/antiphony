@@ -20,6 +20,7 @@ import type {
     UnregisterRemotePostRequest,
 } from '@antiphony/shared/types/remote-posts';
 import type { TenantStats } from '@antiphony/shared/types/stats';
+import type { RegisterTenantRequest, TenantView } from '@antiphony/shared/types/tenants';
 import type {
     CreateAudioPostRequest,
     DeleteSpaceXrpcRequest,
@@ -29,13 +30,13 @@ import type {
     PutSpaceXrpcRequest,
     UploadAudioResult,
 } from '@antiphony/shared/api-codecs';
-import { SERVICE_AUTH_HEADER, type ServiceAuthSigner } from './service-auth';
+import type { ServiceAuthSigner } from './service-auth';
 
 /**
  * Typed, framework-free XRPC client for Antiphony (`specs/xrpc-surface.md`
- * Phase C). Speaks all 19 `/xrpc/*` methods over standard `fetch`, carrying
- * the service token, acting-actor headers, `Idempotency-Key`, and optional
- * `X-Antiphony-Service-Auth` signatures.
+ * Phase C). Speaks all `/xrpc/*` methods over standard `fetch`, authenticating
+ * with AT Protocol inter-service JWTs (`Authorization: Bearer <jwt>`),
+ * acting-actor headers, and `Idempotency-Key`.
  */
 
 export class AntiphonyClientError extends Error {
@@ -55,13 +56,11 @@ export class AntiphonyClientError extends Error {
 export interface AntiphonyClientConfig {
     /** Base URL of the Antiphony API (e.g. `https://api.antiphony.dev`). */
     baseUrl: string;
-    /** Tenant service token (`Authorization: Bearer <token>`). Omit for public-only reads. */
-    serviceToken?: string;
     /** Default acting actor id (`X-Antiphony-Acting-Actor`). */
     defaultActor?: string;
     /** Default acting actor DID (`X-Antiphony-Acting-Actor-Did`). */
     defaultActorDid?: string;
-    /** Optional ES256 signer for `X-Antiphony-Service-Auth` (`createServiceAuthSigner`). */
+    /** ES256 signer for `Authorization: Bearer <jwt>` (`createServiceAuthSigner`). Omit for public-only reads. */
     signServiceAuth?: ServiceAuthSigner;
     /** Custom `fetch` implementation (defaults to global `fetch`). */
     fetch?: typeof fetch;
@@ -161,6 +160,8 @@ export interface AntiphonyClient {
     deleteSpace(input: DeleteSpaceXrpcRequest, opts?: CallOptions): Promise<DeleteSpaceResult>;
 
     // Tenancy & server
+    registerTenant(input?: RegisterTenantRequest, opts?: CallOptions): Promise<TenantView>;
+    getTenantRegistration(opts?: CallOptions): Promise<TenantView>;
     getStats(opts?: CallOptions): Promise<TenantStats>;
     describeServer(opts?: CallOptions): Promise<DescribeServerResult>;
 }
@@ -194,8 +195,9 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
         extra?: Record<string, string>,
     ): Promise<Record<string, string>> {
         const headers: Record<string, string> = { ...extra };
-        if (config.serviceToken) {
-            headers['authorization'] = `Bearer ${config.serviceToken}`;
+        if (config.signServiceAuth) {
+            const jwt = await config.signServiceAuth({ kind: 'xrpc', lxm: nsid });
+            headers['authorization'] = `Bearer ${jwt}`;
         }
         const actor = opts?.actor ?? config.defaultActor;
         const actorDid = opts?.actorDid ?? config.defaultActorDid;
@@ -208,9 +210,6 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
         }
         if (opts?.requestId) {
             headers['x-request-id'] = opts.requestId;
-        }
-        if (config.signServiceAuth) {
-            headers[SERVICE_AUTH_HEADER] = await config.signServiceAuth({ kind: 'xrpc', lxm: nsid });
         }
         return headers;
     }
@@ -325,6 +324,8 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
         putSpace: (input, opts) => procedure(XRPC_NSID.PutSpace, input, opts),
         deleteSpace: (input, opts) => procedure(XRPC_NSID.DeleteSpace, input, opts),
 
+        registerTenant: (input, opts) => procedure(XRPC_NSID.RegisterTenant, input ?? {}, opts),
+        getTenantRegistration: (opts) => query(XRPC_NSID.GetTenantRegistration, undefined, opts),
         getStats: (opts) => query(XRPC_NSID.GetStats, undefined, opts),
         describeServer: (opts) => query(XRPC_NSID.DescribeServer, undefined, opts),
     };

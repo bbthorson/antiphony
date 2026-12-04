@@ -14,7 +14,6 @@ export {
     type UploadAudioInput,
 } from './client';
 export {
-    SERVICE_AUTH_HEADER,
     createServiceAuthSigner,
     importPrivateKeyJwk,
     importPrivateKeyPkcs8,

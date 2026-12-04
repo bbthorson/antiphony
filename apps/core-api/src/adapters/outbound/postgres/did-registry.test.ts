@@ -2,10 +2,11 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
 import { postgresDidRegistryDependencies } from './did-registry-dependencies.js';
 
+process.env.ANTIPHONY_ALLOWED_APP_DIDS = 'did:web:bardcast.example,did:web:did.voxpop.audio';
+
 vi.mock('../../../lib/app-did.js', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../lib/app-did.js')>()),
     getAppDid: () => 'did:web:bardcast.example',
-    parseAppDids: () => new Map([['bardcast', 'did:web:bardcast.example'], ['voxpop', 'did:web:did.voxpop.audio']]),
 }));
 
 /**

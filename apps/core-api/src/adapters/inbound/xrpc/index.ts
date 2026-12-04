@@ -18,14 +18,21 @@ import {
     ReprocessRemotePostRequestSchema,
     UnregisterRemotePostRequestSchema,
 } from 'shared/types/remote-posts';
+import { RegisterTenantRequestSchema } from 'shared/types/tenants';
 import { postUriOf } from '@antiphony/core/services/audio-posts';
 import { rateLimit, RATE_LIMITS, actingActorKey, readCallerKey } from '../../../middleware/rate-limit.js';
-import { optionalTenantOrServiceAuth, requireAuth, requireServiceToken } from '../../../middleware/auth.js';
+import {
+    markTenantRegistered,
+    optionalTenantOrServiceAuth,
+    requireAllowedDid,
+    requireAuth,
+    requireServiceToken,
+} from '../../../middleware/auth.js';
 import { servicesFor } from '../../../composition.js';
 import { getOriginAppId } from '../../../lib/origin-app.js';
 import { runIdempotent } from '../../../lib/idempotent-create.js';
-import { ensureTenantPin, getAppDid, type PinCacheKV } from '../../../lib/app-did.js';
-import { APP_CONFIG, playbackSecret } from '../../../lib/app-config.js';
+import { getAppDid } from '../../../lib/app-did.js';
+import { playbackSecret } from '../../../lib/app-config.js';
 import { audioPlaybackUrl, signedAudioPlaybackUrl } from '../../../lib/audio-url.js';
 import { OPENAPI_INFO } from '../../../lib/openapi-info.js';
 import { serviceDidDocument } from '../../../lib/service-did-document.js';
@@ -215,10 +222,6 @@ export function xrpcRoute(): Hono {
             if (!record) {
                 return c.json(xrpcError('RecordNotFound', `Post not found: ${parsed.value.id}`), 404);
             }
-            await ensureTenantPin(record.originAppId, {
-                expectedPdsHost: APP_CONFIG.PDS_HOST,
-                kv: env?.PIN_CACHE as PinCacheKV | undefined,
-            });
             const view = await services.audioPostService.hydratePublicPost(record);
             if (!view) {
                 return c.json(xrpcError('RecordNotFound', `Post not found: ${parsed.value.id}`), 404);
@@ -283,10 +286,6 @@ export function xrpcRoute(): Hono {
             if (!parentRecord) {
                 return c.json(xrpcError('RecordNotFound', `Post not found: ${id}`), 404);
             }
-            await ensureTenantPin(parentRecord.originAppId, {
-                expectedPdsHost: APP_CONFIG.PDS_HOST,
-                kv: env?.PIN_CACHE as PinCacheKV | undefined,
-            });
             const parent = await services.audioPostService.hydratePublicPost(parentRecord);
             if (!parent) {
                 return c.json(xrpcError('RecordNotFound', `Post not found: ${id}`), 404);
@@ -899,6 +898,57 @@ export function xrpcRoute(): Hono {
                 c.env as Record<string, unknown> | undefined,
             ).spaceService.deleteSpace(getOriginAppId(c), parsed.value);
             return c.json({ deleted });
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Procedure: dev.antiphony.tenant.register
+    // -----------------------------------------------------------------------
+    app.post(
+        `/${XRPC_NSID.RegisterTenant}`,
+        requireAllowedDid(),
+        rateLimit(RATE_LIMITS.writeAggregate),
+        rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
+        xrpcBodyLimit(4 * 1024),
+        async (c) => {
+            const rawBody = await c.req.text();
+            let body: unknown = {};
+            if (rawBody.trim().length > 0) {
+                try {
+                    body = JSON.parse(rawBody);
+                } catch {
+                    return c.json(xrpcError('InvalidRequest', 'Request body must be valid JSON'), 400);
+                }
+            }
+            const parsed = parseInput(c, RegisterTenantRequestSchema, body);
+            if (!parsed.ok) return parsed.response;
+
+            const did = getOriginAppId(c);
+            const view = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).tenantService.register({
+                did,
+                ...(parsed.value.displayName !== undefined ? { displayName: parsed.value.displayName } : {}),
+                ...(parsed.value.webhookUrl !== undefined ? { webhookUrl: parsed.value.webhookUrl } : {}),
+            });
+            markTenantRegistered(did);
+            return c.json(view);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Query: dev.antiphony.tenant.getRegistration
+    // -----------------------------------------------------------------------
+    app.get(
+        `/${XRPC_NSID.GetTenantRegistration}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.readAggregate),
+        rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
+        async (c) => {
+            const view = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).tenantService.get(getOriginAppId(c));
+            return c.json(view);
         },
     );
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { generateServiceKey, derivePublicKeyMultibase } from './service-key.js';
-import { importMultikeyP256 } from './signed-service-auth.js';
+import { importP256Multikey } from 'shared/utils';
 
 describe('service key', () => {
     it('derives from a generated private key the public key it was generated with', async () => {
@@ -15,9 +15,9 @@ describe('service key', () => {
         expect(a.privateKeyHex).not.toBe(b.privateKeyHex);
     });
 
-    it('produces a public key that signed-service-auth decodes, and that verifies a signature from the private key', async () => {
+    it('produces a public key that importP256Multikey decodes, and that verifies a signature from the private key', async () => {
         const key = await generateServiceKey();
-        const verifyKey = await importMultikeyP256(key.publicKeyMultibase);
+        const verifyKey = await importP256Multikey(key.publicKeyMultibase);
         expect(verifyKey).not.toBeNull();
 
         // The round trip that matters is the whole one: sign with the exported

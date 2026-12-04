@@ -32,26 +32,21 @@ vi.mock('../composition.js', () => ({
     }),
 }));
 
-vi.mock('../lib/app-did.js', () => ({
-    ensureTenantPin: vi.fn(async () => undefined),
-    parseAppDids: vi.fn(() => new Map()),
-    getValidatedPin: vi.fn(() => null),
-    getAppDid: vi.fn(() => 'did:web:voxpop.audio'),
-}));
-
 vi.mock('../lib/logger.js', () => ({
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     correlationId: () => 'req-123',
 }));
 
-const VALID_TOKEN = 'a'.repeat(40);
+const TENANT_DID = 'did:web:did.voxpop.audio';
 const CLIENT_IP = '203.0.113.42';
 
 describe('rate limit policy audit — authenticated routes must not key on bare IP', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
         keys.length = 0;
-        process.env.ANTIPHONY_APP_TOKENS = `voxpop:${VALID_TOKEN}`;
+        const { resetTestTenants, seedTestTenant } = await import('../lib/testing/test-auth.js');
+        resetTestTenants();
+        await seedTestTenant(TENANT_DID);
         process.env.CLIENT_IP_SOURCE = 'cf';
         const { resetRateLimitCircuitForTest } = await import('./rate-limit.js');
         resetRateLimitCircuitForTest();
@@ -59,74 +54,78 @@ describe('rate limit policy audit — authenticated routes must not key on bare 
 
     afterEach(() => {
         delete process.env.CLIENT_IP_SOURCE;
-        delete process.env.ANTIPHONY_APP_TOKENS;
     });
 
     it('asserts GET /api/v1/posts keys with actor and aggregate, never bare IP', async () => {
+        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
         await a.request('/api/v1/posts', {
             headers: {
-                authorization: `Bearer ${VALID_TOKEN}`,
+                authorization: await testAuthHeader(TENANT_DID, 'GET', '/api/v1/posts'),
                 'x-antiphony-acting-actor': 'user-alice',
                 'cf-connecting-ip': CLIENT_IP,
             },
         });
 
-        expect(keys).toContain('ratelimit_read_voxpop:user-alice');
+        expect(keys).toContain(`ratelimit_read_${TENANT_DID}:user-alice`);
         expect(keys).toContain(`ratelimit_readAggregate_${CLIENT_IP}`);
         expect(keys).not.toContain(`ratelimit_read_${CLIENT_IP}`);
     });
 
     it('asserts GET /api/v1/posts/:id keys with actor and aggregate, never bare IP', async () => {
+        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
         await a.request('/api/v1/posts/p1', {
             headers: {
-                authorization: `Bearer ${VALID_TOKEN}`,
+                authorization: await testAuthHeader(TENANT_DID, 'GET', '/api/v1/posts/p1'),
                 'x-antiphony-acting-actor': 'user-alice',
                 'cf-connecting-ip': CLIENT_IP,
             },
         });
 
-        expect(keys).toContain('ratelimit_read_voxpop:user-alice');
+        expect(keys).toContain(`ratelimit_read_${TENANT_DID}:user-alice`);
         expect(keys).toContain(`ratelimit_readAggregate_${CLIENT_IP}`);
         expect(keys).not.toContain(`ratelimit_read_${CLIENT_IP}`);
     });
 
     it('asserts viewer-less GET /api/v1/posts/:id keys on originAppId, never bare IP', async () => {
+        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
         await a.request('/api/v1/posts/p1', {
             headers: {
-                authorization: `Bearer ${VALID_TOKEN}`,
+                authorization: await testAuthHeader(TENANT_DID, 'GET', '/api/v1/posts/p1'),
                 'cf-connecting-ip': CLIENT_IP,
             },
         });
 
-        expect(keys).toContain('ratelimit_read_voxpop');
+        expect(keys).toContain(`ratelimit_read_${TENANT_DID}`);
         expect(keys).toContain(`ratelimit_readAggregate_${CLIENT_IP}`);
         expect(keys).not.toContain(`ratelimit_read_${CLIENT_IP}`);
     });
 
     it('asserts XRPC query routes key with actor and aggregate, never bare IP', async () => {
+        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
         await a.request('/xrpc/dev.antiphony.audio.getPost?id=p1', {
             headers: {
-                authorization: `Bearer ${VALID_TOKEN}`,
+                authorization: await testAuthHeader(TENANT_DID, 'GET', '/xrpc/dev.antiphony.audio.getPost'),
                 'x-antiphony-acting-actor': 'user-alice',
                 'cf-connecting-ip': CLIENT_IP,
             },
         });
 
-        expect(keys).toContain('ratelimit_read_voxpop:user-alice');
+        expect(keys).toContain(`ratelimit_read_${TENANT_DID}:user-alice`);
         expect(keys).toContain(`ratelimit_readAggregate_${CLIENT_IP}`);
         expect(keys).not.toContain(`ratelimit_read_${CLIENT_IP}`);
     });
 
     it('asserts XRPC procedure routes key with actor and aggregate, never bare IP', async () => {
+        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
         await a.request('/xrpc/dev.antiphony.audio.createPost', {
             method: 'POST',
             headers: {
-                authorization: `Bearer ${VALID_TOKEN}`,
+                authorization: await testAuthHeader(TENANT_DID, 'POST', '/xrpc/dev.antiphony.audio.createPost'),
                 'x-antiphony-acting-actor': 'user-alice',
                 'cf-connecting-ip': CLIENT_IP,
                 'content-type': 'application/json',
@@ -145,12 +144,13 @@ describe('rate limit policy audit — authenticated routes must not key on bare 
             }),
         });
 
-        expect(keys).toContain('ratelimit_write_voxpop:user-alice');
+        expect(keys).toContain(`ratelimit_write_${TENANT_DID}:user-alice`);
         expect(keys).toContain(`ratelimit_writeAggregate_${CLIENT_IP}`);
         expect(keys).not.toContain(`ratelimit_write_${CLIENT_IP}`);
     });
 
     it('asserts audio upload keys with actor, never bare IP', async () => {
+        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
         const formData = new FormData();
         formData.append('file', new Blob([new Uint8Array(100)], { type: 'audio/mp4' }), 'audio.mp4');
@@ -158,14 +158,14 @@ describe('rate limit policy audit — authenticated routes must not key on bare 
         await a.request('/api/v1/audio/upload', {
             method: 'POST',
             headers: {
-                authorization: `Bearer ${VALID_TOKEN}`,
+                authorization: await testAuthHeader(TENANT_DID, 'POST', '/api/v1/audio/upload'),
                 'x-antiphony-acting-actor': 'user-alice',
                 'cf-connecting-ip': CLIENT_IP,
             },
             body: formData,
         });
 
-        expect(keys).toContain('ratelimit_hourly_voxpop:user-alice');
+        expect(keys).toContain(`ratelimit_hourly_${TENANT_DID}:user-alice`);
         expect(keys).toContain(`ratelimit_writeAggregate_${CLIENT_IP}`);
         expect(keys).not.toContain(`ratelimit_hourly_${CLIENT_IP}`);
     });

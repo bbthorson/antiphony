@@ -1,13 +1,13 @@
 import { TenantDidRecordSchema, type TenantDidRecord } from 'shared/types/dids';
 import type { CustodyProof, DidRegistryDependencies } from '@antiphony/core/ports/did-registry-dependencies';
 import type { SqlClient } from '../../../ports/sql-client.js';
-import { getAppDid as resolveAppDid, parseAppDids, validateAppDid, type ValidateAppDidOptions } from '../../../lib/app-did.js';
+import { getAppDid as resolveAppDid, validateAppDid, type ValidateAppDidOptions } from '../../../lib/app-did.js';
+import { isAllowedAppDid } from '../../../lib/allowed-apps.js';
 
 /**
  * Postgres `DidRegistryDependencies` over `tenant_dids`
  * (migrations/0004_tenant_dids.sql), with custody proven by the same validator
- * the app DID passes (`validateAppDid`): the document must name this deployment
- * as its space host. Unlike the app DID, an expected host is required.
+ * (`validateAppDid`): the document must name this deployment as its space host.
  */
 
 interface TenantDidRow {
@@ -40,8 +40,7 @@ export function postgresDidRegistryDependencies(
         },
 
         isPinnedAppDid(did) {
-            for (const pinned of parseAppDids().values()) if (pinned === did) return true;
-            return false;
+            return isAllowedAppDid(did);
         },
 
         async proveCustody(did): Promise<CustodyProof> {

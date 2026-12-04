@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { app as createApp } from './app.js';
-import { revalidateAllPins, type PinCacheKV } from './lib/app-did.js';
+import { type PinCacheKV } from './lib/app-did.js';
 import { APP_CONFIG, assertRequiredConfig } from './lib/app-config.js';
 import { logger } from './lib/logger.js';
 import { dataPresence, isAudioBlackout, type R2ListLike } from './lib/data-presence.js';
@@ -141,45 +141,6 @@ export default {
     async scheduled(_event: ScheduledController, env: unknown, _ctx: ExecutionContext): Promise<void> {
         bindWorkersAi(env);
         const bindings = env as Record<string, unknown>;
-
-        // Mechanism 4 of the boot-gate replacement: revalidate every pin off
-        // the request path, purely to report. This is the piece that actually
-        // delivers ONGOING custody — the property today's design checks only
-        // when a process happens to restart. It also matters precisely because
-        // this service is low-traffic: lazy validation alone might not
-        // re-check a quiet tenant for a long time, and revocation is what you
-        // want to notice quickly. See specs/archive/cloudflare-migration.md § The boot
-        // gate.
-        //
-        // Reports rather than throws, and runs BEFORE the sweep so a drift
-        // report is not lost to a database problem.
-        const { failures, changes } = await revalidateAllPins({
-            expectedPdsHost: APP_CONFIG.PDS_HOST,
-            kv: bindings?.PIN_CACHE as PinCacheKV | undefined,
-        });
-        if (failures.length > 0) {
-            logger.error(
-                { drift: failures },
-                '[app-did] pin drift detected — a tenant DID no longer proves custody',
-            );
-        }
-        // A changed document still proves custody, so nothing fails closed on
-        // it (#117) — but for `did:web` it is indistinguishable from a hijack
-        // until someone acknowledges it, so it is an error, not a warning.
-        // A tenant with no baseline at all is a config gap, and a warning.
-        for (const change of changes) {
-            if (change.acknowledgement.status === 'changed') {
-                logger.error(
-                    change,
-                    '[app-did] DID document CHANGED since it was acknowledged — re-keying event or hijack; review it and update ANTIPHONY_APP_DID_DOC_HASHES',
-                );
-            } else {
-                logger.warn(
-                    change,
-                    '[app-did] DID document has no acknowledged baseline in ANTIPHONY_APP_DID_DOC_HASHES',
-                );
-            }
-        }
 
         // Mechanism 5: the reading `/health` can only report when someone
         // looks. The cutover incident lasted ~20 minutes because every surface

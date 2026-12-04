@@ -53,16 +53,9 @@ vi.mock('../../../middleware/rate-limit.js', () => ({
     readCallerKey: () => 'actor',
 }));
 
-// The caller authenticates as the application `test-app` via a service token;
-// the acting end user (`u1`) is asserted with X-Antiphony-Acting-Actor.
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+const TENANT_DID = 'did:web:test-app.example';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
 process.env.ANTIPHONY_PROCESSING_INLINE = 'true';
-// Post views carry a playback URL pointing at this deployment's own audio proxy
-// (the proxy streams bytes now instead of redirecting to a signed storage URL),
-// so hydrating an embed needs a public base URL. Without it `audioPlaybackUrl`
-// returns null and the whole embed is omitted.
 process.env.ANTIPHONY_PUBLIC_BASE_URL = 'https://api.test';
 
 const BUCKET_NAME = 'antiphony-r2-bucket';
@@ -76,28 +69,13 @@ const bindings = () => ({
 
 /** The proxy URL a hydrated embed should carry for a blob under this tenant. */
 const proxyUrl = (cid: string) =>
-    `https://api.test/api/v1/audio?url=${encodeURIComponent(`blobs/test-app/${cid}`)}`;
+    `https://api.test/api/v1/audio?url=${encodeURIComponent(`blobs/${TENANT_DID}/${cid}`)}`;
 
 const { app } = await import('../../../app.js');
 const { cidForBytes } = await import('../../../lib/cid.js');
+const { seedTestTenant, testAuthHeader } = await import('../../../lib/testing/test-auth.js');
 
-// Seed the boot-validated app-DID snapshot the way index.ts does at startup —
-// app() doesn't run the boot gate, so the test populates it directly with a
-// fake did:web document (no network I/O). Without this, hydration's getAppDid
-// throws for the 'test-app' tenant.
-const { validateAllPins } = await import('../../../lib/app-did.js');
-await validateAllPins({
-    raw: 'test-app:did:web:test-app.example',
-    fetchImpl: (async () => ({
-        ok: true,
-        json: async () => ({
-            id: 'did:web:test-app.example',
-            service: [
-                { id: '#atproto_pds', type: 'AtprotoPersonalDataServer', serviceEndpoint: 'https://api.antiphony.dev' },
-            ],
-        }),
-    })) as unknown as typeof fetch,
-});
+await seedTestTenant(TENANT_DID);
 
 /** The original audio, seeded into the bucket and read by the denoise stage. */
 const BLOB_BYTES = new Uint8Array([1, 2, 3, 4]);
@@ -108,18 +86,21 @@ const EMBED = {
     audio: { $type: 'blob', ref: { $link: ORIGINAL_LINK }, mimeType: 'audio/webm', size: 2048 },
     durationMs: 4200,
 };
-const AUTH = {
-    Authorization: `Bearer ${SERVICE_TOKEN}`,
-    'x-antiphony-acting-actor': 'u1',
-    'Content-Type': 'application/json',
-};
+
+async function authHeaders(method: string, path: string): Promise<Record<string, string>> {
+    return {
+        Authorization: await testAuthHeader(TENANT_DID, method, path, { aud: 'did:web:api.test' }),
+        'x-antiphony-acting-actor': 'u1',
+        'Content-Type': 'application/json',
+    };
+}
 
 // The bindings go in as the request env, the way a Worker delivers them —
 // `app()` is the same factory production uses and holds no store of its own.
 async function createPost(body: Record<string, unknown>): Promise<string> {
     const res = await app().request(
         '/api/v1/posts',
-        { method: 'POST', headers: AUTH, body: JSON.stringify(body) },
+        { method: 'POST', headers: await authHeaders('POST', '/api/v1/posts'), body: JSON.stringify(body) },
         bindings(),
     );
     expect(res.status).toBe(200);
@@ -127,9 +108,10 @@ async function createPost(body: Record<string, unknown>): Promise<string> {
 }
 
 async function getPost(postId: string) {
+    const path = `/api/v1/posts/${postId}`;
     const res = await app().request(
-        `/api/v1/posts/${postId}`,
-        { headers: AUTH },
+        path,
+        { headers: await authHeaders('GET', path) },
         bindings(),
     );
     expect(res.status).toBe(200);
@@ -153,12 +135,8 @@ describe('POST /api/v1/posts — audio processing', () => {
 
     beforeEach(async () => {
         await db.truncate();
-        // A fresh bucket per test, seeded with the original audio at the
-        // tenancy-scoped path the embed's blob ref resolves to
-        // (`blobs/{originAppId}/{cid}` — lib/blob-path.ts). The denoise stage
-        // reads these bytes and writes its variant back alongside them.
         bucket = createFakeBucket();
-        await bucket.put(`blobs/test-app/${ORIGINAL_LINK}`, BLOB_BYTES, {
+        await bucket.put(`blobs/${TENANT_DID}/${ORIGINAL_LINK}`, BLOB_BYTES, {
             httpMetadata: { contentType: 'audio/webm' },
         });
         for (const key of providerEnv) {
