@@ -201,27 +201,44 @@ describe('verifyAtprotoServiceAuth', () => {
             });
         }
 
-        it('resolves a did:web key under the Workers fetch, which refuses redirect "error"', async () => {
+        it('resolves a did:web key under the Workers fetch and Request constructor, which refuse redirect "error"', async () => {
             const iss = 'did:web:tenant-ok.example.com';
             const signer = await P256Keypair.create();
             const token = await signJwt(signer, 'ES256', { iss, aud: AUD, lxm: LXM, iat: NOW, exp: NOW + 60 });
             const requested: string[] = [];
 
-            const res = await verifyAtprotoServiceAuth(token, {
-                expectedAudience: AUD,
-                expectedLxm: LXM,
-                nowSec: NOW,
-                fetchImpl: workersFetch((url) => {
-                    requested.push(url);
-                    return new Response(didDocument(iss, signer.did()), {
-                        status: 200,
-                        headers: { 'content-type': 'application/json; charset=utf-8' },
-                    });
-                }),
-            });
+            const OrigRequest = globalThis.Request;
+            class WorkersRequest extends OrigRequest {
+                constructor(input: RequestInfo | URL, init?: RequestInit) {
+                    if (init?.redirect === 'error') {
+                        throw new TypeError(
+                            'Invalid redirect value, must be one of "follow" or "manual".',
+                        );
+                    }
+                    super(input, init);
+                }
+            }
+            globalThis.Request = WorkersRequest as unknown as typeof Request;
 
-            expect(res.ok).toBe(true);
-            expect(requested).toEqual(['https://tenant-ok.example.com/.well-known/did.json']);
+            try {
+                const res = await verifyAtprotoServiceAuth(token, {
+                    expectedAudience: AUD,
+                    expectedLxm: LXM,
+                    nowSec: NOW,
+                    fetchImpl: workersFetch((url) => {
+                        requested.push(url);
+                        return new Response(didDocument(iss, signer.did()), {
+                            status: 200,
+                            headers: { 'content-type': 'application/json; charset=utf-8' },
+                        });
+                    }),
+                });
+
+                expect(res.ok).toBe(true);
+                expect(requested).toEqual(['https://tenant-ok.example.com/.well-known/did.json']);
+            } finally {
+                globalThis.Request = OrigRequest;
+            }
         });
 
         it('refuses a DID document served through a redirect', async () => {

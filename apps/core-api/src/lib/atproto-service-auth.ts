@@ -1,7 +1,6 @@
-import { createDidResolver } from '@atproto-labs/did-resolver';
 import { verifySignature } from '@atproto/crypto';
-import { isValidDid, type DidString } from '@atproto/syntax';
-import type { PinCacheKV } from './app-did.js';
+import { isValidDid } from '@atproto/syntax';
+import { didPlcToUrl, didWebToUrl, type PinCacheKV } from './app-did.js';
 import { logger } from './logger.js';
 
 /**
@@ -206,12 +205,44 @@ function guardedDidFetch(fetchImpl: typeof fetch): typeof fetch {
     }) as typeof fetch;
 }
 
-/** Resolve an issuer's `#atproto` verification method to a `did:key:...` string. */
+/**
+ * Resolve an issuer's `#atproto` verification method to a `did:key:...` string.
+ *
+ * Fetches the DID document directly via `didWebToUrl` / `didPlcToUrl` instead
+ * of `@atproto-labs/did-resolver`: the library wraps `fetch` in
+ * `@atproto-labs/fetch`'s `toRequestTransformer`, which constructs
+ * `new Request(url, { redirect: 'error' })` BEFORE calling our custom `fetch`.
+ * `workerd` throws a `TypeError` inside `new Request(...)` for `redirect: 'error'`,
+ * breaking every production DID lookup before `guardedDidFetch` can override it.
+ */
 async function defaultResolveDidKey(iss: string, fetchImpl: typeof fetch): Promise<string | null> {
-    const resolver = createDidResolver({ allowHttp: false, fetch: guardedDidFetch(fetchImpl) });
-    const doc = await resolver.resolve(iss as DidString);
-    const methods = doc.verificationMethod ?? [];
+    const url = iss.startsWith('did:web:')
+        ? didWebToUrl(iss)
+        : iss.startsWith('did:plc:')
+          ? didPlcToUrl(iss)
+          : null;
+    if (!url) {
+        throw new Error(`unsupported DID method: ${iss}`);
+    }
+
+    const res = await guardedDidFetch(fetchImpl)(url, {
+        headers: { accept: 'application/did+ld+json,application/json' },
+    });
+    if (!res.ok) {
+        throw new Error(`DID document fetch returned HTTP ${res.status} for ${iss}`);
+    }
+
+    const doc = (await res.json()) as {
+        id?: unknown;
+        verificationMethod?: Array<{ id?: unknown; publicKeyMultibase?: unknown }>;
+    };
+    if (!doc || typeof doc !== 'object' || doc.id !== iss) {
+        throw new Error(`DID document id mismatch for ${iss}`);
+    }
+
+    const methods = Array.isArray(doc.verificationMethod) ? doc.verificationMethod : [];
     for (const vm of methods) {
+        if (!vm || typeof vm !== 'object' || typeof vm.id !== 'string') continue;
         const id = vm.id;
         const isAtprotoKey = id === '#atproto' || id === `${iss}#atproto` || id.endsWith('#atproto');
         if (!isAtprotoKey) continue;
