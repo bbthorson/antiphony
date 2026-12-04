@@ -163,4 +163,82 @@ describe('verifyAtprotoServiceAuth', () => {
             }),
         ).toEqual({ ok: false, reason: 'no-atproto-key' });
     });
+
+    describe('resolving the issuer through its did:web document', () => {
+        // Every test above injects `resolveDidKey`, so none of them ran the real
+        // resolver or `guardedDidFetch`, which is how the bug below shipped.
+        // These go through `fetchImpl` instead. Each uses its own issuer: the key
+        // cache is module-level and keyed by DID.
+
+        /**
+         * Stands in for the Workers runtime's `fetch`, which refuses
+         * `redirect: 'error'` before sending anything. Node accepts it, so a
+         * plain stub would pass the bug. The message is workerd's own.
+         */
+        function workersFetch(respond: (url: string) => Response): typeof fetch {
+            return (async (input: string | URL | Request, init?: RequestInit) => {
+                if (init?.redirect === 'error') {
+                    throw new TypeError(
+                        'Invalid redirect value, must be one of "follow" or "manual" ("error" won\'t be implemented since it does not make sense at the edge; use "manual" and check the response status code).',
+                    );
+                }
+                return respond(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+            }) as typeof fetch;
+        }
+
+        function didDocument(did: string, didKey: string): string {
+            return JSON.stringify({
+                '@context': ['https://www.w3.org/ns/did/v1', 'https://w3id.org/security/multikey/v1'],
+                id: did,
+                verificationMethod: [
+                    {
+                        id: `${did}#atproto`,
+                        type: 'Multikey',
+                        controller: did,
+                        publicKeyMultibase: didKey.slice('did:key:'.length),
+                    },
+                ],
+            });
+        }
+
+        it('resolves a did:web key under the Workers fetch, which refuses redirect "error"', async () => {
+            const iss = 'did:web:tenant-ok.example.com';
+            const signer = await P256Keypair.create();
+            const token = await signJwt(signer, 'ES256', { iss, aud: AUD, lxm: LXM, iat: NOW, exp: NOW + 60 });
+            const requested: string[] = [];
+
+            const res = await verifyAtprotoServiceAuth(token, {
+                expectedAudience: AUD,
+                expectedLxm: LXM,
+                nowSec: NOW,
+                fetchImpl: workersFetch((url) => {
+                    requested.push(url);
+                    return new Response(didDocument(iss, signer.did()), {
+                        status: 200,
+                        headers: { 'content-type': 'application/json; charset=utf-8' },
+                    });
+                }),
+            });
+
+            expect(res.ok).toBe(true);
+            expect(requested).toEqual(['https://tenant-ok.example.com/.well-known/did.json']);
+        });
+
+        it('refuses a DID document served through a redirect', async () => {
+            const iss = 'did:web:tenant-redirects.example.com';
+            const signer = await P256Keypair.create();
+            const token = await signJwt(signer, 'ES256', { iss, aud: AUD, lxm: LXM, iat: NOW, exp: NOW + 60 });
+
+            const res = await verifyAtprotoServiceAuth(token, {
+                expectedAudience: AUD,
+                expectedLxm: LXM,
+                nowSec: NOW,
+                fetchImpl: workersFetch(
+                    () => new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/did.json' } }),
+                ),
+            });
+
+            expect(res).toEqual({ ok: false, reason: 'did-resolution-failed' });
+        });
+    });
 });

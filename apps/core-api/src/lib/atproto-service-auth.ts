@@ -166,7 +166,17 @@ function isDisallowedDidHost(hostname: string): boolean {
     return false;
 }
 
-/** HTTPS-only, no-redirect, timeout-bounded fetch for DID document lookups. */
+/**
+ * HTTPS-only, no-redirect, timeout-bounded fetch for DID document lookups.
+ *
+ * Redirects are refused by hand, with `redirect: 'manual'` and a status check,
+ * NOT with `redirect: 'error'`. The Workers runtime does not implement `'error'`:
+ * it throws `TypeError: Invalid redirect value, must be one of "follow" or
+ * "manual"` before any request is sent. Node accepts it, so tests passed while
+ * every production DID lookup failed as `did-resolution-failed`. The library
+ * resolver passes `'error'` itself; this wrapper overwrites `redirect`, so the
+ * library's value never reaches the runtime.
+ */
 function guardedDidFetch(fetchImpl: typeof fetch): typeof fetch {
     return (async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
@@ -179,11 +189,17 @@ function guardedDidFetch(fetchImpl: typeof fetch): typeof fetch {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), DOC_TIMEOUT_MS);
         try {
-            return await fetchImpl(input, {
+            const res = await fetchImpl(input, {
                 ...init,
-                redirect: 'error',
+                redirect: 'manual',
                 signal: controller.signal,
             });
+            // A 3xx where the runtime hands the redirect back, an
+            // `opaqueredirect` where it hides it (browsers). Either way, refused.
+            if ((res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect') {
+                throw new Error(`refused DID document redirect (${res.status}) from ${url.hostname}`);
+            }
+            return res;
         } finally {
             clearTimeout(timer);
         }
@@ -258,7 +274,11 @@ async function resolveDidKeyCached(
             if (opts.kv) await writeKvDidKey(opts.kv, iss, entry);
         }
         return { ok: true, didKey };
-    } catch {
+    } catch (err) {
+        // The verifier reports only `did-resolution-failed`, so this is the one
+        // place the actual cause is visible. Without it, a runtime refusing the
+        // fetch looked exactly like the tenant's DID host being down.
+        logger.warn({ err, did: iss }, '[atproto-service-auth] DID document resolution failed');
         const lastGood = local ?? (opts.kv ? await readKvDidKey(opts.kv, iss) : null);
         if (lastGood && opts.nowMs - lastGood.resolvedAt < KEY_STALE_TOLERANCE_MS) {
             didKeyCache.set(iss, { ...lastGood, retryNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
