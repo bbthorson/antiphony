@@ -22,8 +22,25 @@ import { blobStore, type BlobStore } from './lib/blob-store.js';
  * things that got deleted.
  */
 
-/** Safe path segments. Mirrors core-api's `lib/blob-path.ts`, deliberately. */
-const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/;
+/** Safe CID segment. Mirrors core-api's `lib/blob-path.ts`, deliberately. */
+const SAFE_CID_SEGMENT = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Safe tenant segment (`originAppId`, which is an AT Protocol DID such as
+ * `did:web:did.voxpop.audio` or `did:plc:...`, or a slug in tests). Allows
+ * `:`, `.`, and `%` while blocking path separators and traversal (`..`).
+ * Mirrors core-api's `isSafeTenantSegment` in `lib/blob-path.ts`.
+ */
+const SAFE_TENANT_SEGMENT = /^[A-Za-z0-9._:%-]+$/;
+
+function isSafeTenantSegment(segment: string): boolean {
+    return (
+        SAFE_TENANT_SEGMENT.test(segment) &&
+        !segment.includes('..') &&
+        !segment.startsWith('.') &&
+        !segment.endsWith('.')
+    );
+}
 
 /**
  * The formats this service can produce, each mapped to a FIXED argument vector.
@@ -81,15 +98,15 @@ export interface RenditionRequest {
  * These are the only caller input that reaches a storage key, so this is the
  * whole input boundary — and it is a shape check rather than an allowlist,
  * because the caller is system-authed and the path it composes is tenant-scoped
- * either way. A `/` or a `.` here is what would let a key escape its namespace.
+ * either way. A `/` or `..` here is what would let a key escape its namespace.
  */
 export function parseRequest(body: unknown): RenditionRequest {
     const { originAppId, cid, format } = (body ?? {}) as Record<string, unknown>;
 
-    if (typeof originAppId !== 'string' || !SAFE_SEGMENT.test(originAppId)) {
+    if (typeof originAppId !== 'string' || !isSafeTenantSegment(originAppId)) {
         throw new InvalidRequestError('originAppId must be a safe path segment');
     }
-    if (typeof cid !== 'string' || !SAFE_SEGMENT.test(cid)) {
+    if (typeof cid !== 'string' || !SAFE_CID_SEGMENT.test(cid)) {
         throw new InvalidRequestError('cid must be a safe path segment');
     }
     const parsed = asRenditionFormat(format);

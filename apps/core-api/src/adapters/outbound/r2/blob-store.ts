@@ -53,6 +53,29 @@ const R2_URL = /^r2:\/\/([^/]+)\/(.+)$/;
 const LEGACY_GCS = /^https:\/\/storage\.googleapis\.com\/[^/]+\/(.+)$/;
 const LEGACY_FIREBASE = /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/([^?]+)/;
 
+/**
+ * Pre-#279 tenant slug → app DID pairs whose existing R2 objects still live
+ * under the legacy slug prefix (`blobs/voxpop/...`, `renditions/voxpop/...`).
+ * On a miss at the DID key, reads/stats/downloads fall back to the legacy key
+ * and deletes remove both keys so pre-#279 audio continues to play and still
+ * gets erased on deletion.
+ */
+const LEGACY_TENANT_PREFIXES: ReadonlyArray<readonly [did: string, slug: string]> = [
+    ['did:web:did.voxpop.audio', 'voxpop'],
+];
+
+function legacyObjectPath(objectPath: string): string | null {
+    for (const [did, slug] of LEGACY_TENANT_PREFIXES) {
+        if (objectPath.startsWith(`blobs/${did}/`)) {
+            return `blobs/${slug}/${objectPath.slice(`blobs/${did}/`.length)}`;
+        }
+        if (objectPath.startsWith(`renditions/${did}/`)) {
+            return `renditions/${slug}/${objectPath.slice(`renditions/${did}/`.length)}`;
+        }
+    }
+    return null;
+}
+
 export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
     const { bucket, bucketName } = config;
 
@@ -67,10 +90,12 @@ export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
         },
 
         async openStream(objectPath: string, range?: BlobRange): Promise<BlobRead | null> {
-            const object = await bucket.get(
-                objectPath,
-                range ? { range: { offset: range.offset, length: range.length } } : undefined,
-            );
+            const getOpts = range ? { range: { offset: range.offset, length: range.length } } : undefined;
+            let object = await bucket.get(objectPath, getOpts);
+            if (!object) {
+                const legacy = legacyObjectPath(objectPath);
+                if (legacy) object = await bucket.get(legacy, getOpts);
+            }
             if (!object) return null;
             if (!object.body) {
                 // R2 returns a bodyless object for a HEAD-like get, and for a
@@ -99,7 +124,11 @@ export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
         },
 
         async stat(objectPath: string): Promise<BlobStat | null> {
-            const meta = await bucket.head(objectPath);
+            let meta = await bucket.head(objectPath);
+            if (!meta) {
+                const legacy = legacyObjectPath(objectPath);
+                if (legacy) meta = await bucket.head(legacy);
+            }
             if (!meta) return null;
             return {
                 size: meta.size,
@@ -109,16 +138,26 @@ export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
         },
 
         async download(objectPath: string): Promise<Uint8Array | null> {
-            const object = await bucket.get(objectPath);
+            let object = await bucket.get(objectPath);
+            if (!object) {
+                const legacy = legacyObjectPath(objectPath);
+                if (legacy) object = await bucket.get(legacy);
+            }
             if (!object) return null;
             return new Uint8Array(await object.arrayBuffer());
         },
 
         async delete(objectPaths: string[]): Promise<void> {
+            const expanded: string[] = [];
+            for (const p of objectPaths) {
+                expanded.push(p);
+                const legacy = legacyObjectPath(p);
+                if (legacy) expanded.push(legacy);
+            }
             // R2's limit per call. A post's blobs and renditions are a handful of
             // keys, so a page of deletions is one or two calls.
-            for (let i = 0; i < objectPaths.length; i += R2_DELETE_BATCH) {
-                await bucket.delete(objectPaths.slice(i, i + R2_DELETE_BATCH));
+            for (let i = 0; i < expanded.length; i += R2_DELETE_BATCH) {
+                await bucket.delete(expanded.slice(i, i + R2_DELETE_BATCH));
             }
         },
 
