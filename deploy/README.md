@@ -196,9 +196,8 @@ a green health check proves nothing about the credentials.
 
 ## 6. Deploy core-api
 
-Push to `master`, or run the workflow by hand. It proves every app-DID pin (`validate:pins`),
-checks the Worker bundle has no Node-only dependency, applies pending migrations, deploys,
-and smoke-tests `/health`.
+Push to `master`, or run the workflow by hand. It checks the Worker bundle has no Node-only
+dependency, applies pending migrations, deploys, and smoke-tests `/health`.
 
 **The smoke test matches `/health`'s `sha` against `GITHUB_SHA`,** not `"ok": true`. Any healthy
 deployment at that hostname says `ok`, including a stale one. The one gap: a manual re-run of

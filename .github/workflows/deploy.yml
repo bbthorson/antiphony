@@ -13,9 +13,9 @@ name: Deploy core-api
 # do with the commit, and the apparatus was there to contain that.
 #
 # Workers have no boot phase, and the replacement gate is per-tenant and on the
-# request path (middleware/auth.ts). What is left of the deploy-time half is the
-# `validate:pins` step below, which proves the same thing BEFORE anything ships
-# rather than after. So the sequence collapses to: prove the pins, deploy.
+# request path (middleware/auth.ts). There is no deploy-time half any more:
+# the `validate:pins` step went with pinning itself (#279, tenant
+# self-registration). So the sequence collapses to: deploy, then smoke-test.
 #
 # See specs/archive/cloudflare-migration.md § The boot gate.
 #
@@ -150,17 +150,11 @@ jobs:
 
             - run: npm ci
 
-            # Mechanism 1 of the boot-gate replacement (specs/cloudflare-
-            # migration.md § The boot gate). Proves every app-DID pin in
-            # apps/core-api/wrangler.jsonc — the same file this deploy applies —
-            # before anything ships.
-            #
-            # It does NOT replace the runtime check. Deploy-time correctness and
-            # ongoing custody are different properties: this one is about the
-            # pins in this commit, and ongoing custody is the per-request gate
-            # plus the hourly drift cron.
-            - name: Prove app-DID pins
-              run: npm run validate:pins -w @antiphony/core-api
+            # No app-DID pin step. `validate:pins` proved the ANTIPHONY_APP_DIDS
+            # pins before each deploy; #279 replaced pinning with tenant
+            # self-registration (`dev.antiphony.tenant.register`) behind the
+            # ANTIPHONY_ALLOWED_APP_DIDS allowlist, and removed the script but
+            # not this step, so every deploy from #279 on failed here.
 
             # The Worker bundle is decided by the whole transitive import graph
             # of the app, not by anything visible in worker.ts, so a Node-only
