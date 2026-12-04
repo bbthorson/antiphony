@@ -61,24 +61,30 @@ vi.mock('../../../lib/audio-processing.js', async (importOriginal) => ({
             : undefined,
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+const TENANT_DID = 'did:web:test-app.example';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
 
 const { app } = await import('../../../app.js');
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example' });
+const { seedTestTenant, testAuthHeader } = await import('../../../lib/testing/test-auth.js');
+await seedTestTenant(TENANT_DID);
 
-const auth = { authorization: `Bearer ${SERVICE_TOKEN}` };
 const LIST = '/xrpc/dev.antiphony.audio.listRemotePosts';
 const GET = '/xrpc/dev.antiphony.audio.getRemotePosts';
-const get = (path: string, headers: Record<string, string> = auth) => app().request(path, { headers });
-const post = (nsid: string, body: unknown, headers: Record<string, string> = auth) =>
-    app().request(`/xrpc/${nsid}`, {
+const get = async (path: string, headers?: Record<string, string>) =>
+    app().request(path, {
+        headers: headers ?? { authorization: await testAuthHeader(TENANT_DID, 'GET', path) },
+    });
+const post = async (nsid: string, body: unknown, headers?: Record<string, string>) => {
+    const path = `/xrpc/${nsid}`;
+    return app().request(path, {
         method: 'POST',
-        headers: { ...headers, 'content-type': 'application/json' },
+        headers: {
+            ...(headers ?? { authorization: await testAuthHeader(TENANT_DID, 'POST', path) }),
+            'content-type': 'application/json',
+        },
         body: typeof body === 'string' ? body : JSON.stringify(body),
     });
+};
 const TOKEN = 'eyJhbGciOiJFUzI1NiJ9.e30.c2ln';
 const ATTESTATION = 'eyJhbGciOiJFUzI1NiJ9.e30.YXR0';
 
@@ -111,7 +117,7 @@ describe('dev.antiphony.audio.listRemotePosts', () => {
         expect(body).toMatchObject({ posts: [{ uri: URI }, { uri: URI_2 }], cursor: 'next' });
         // The bare XRPC body, not the REST envelope.
         expect(body).not.toHaveProperty('success');
-        expect(remotePostService.list).toHaveBeenCalledWith('test-app', {}, { limit: 50 });
+        expect(remotePostService.list).toHaveBeenCalledWith(TENANT_DID, {}, { limit: 50 });
     });
 
     it('leaves `cursor` out on the last page rather than sending null', async () => {
@@ -128,7 +134,7 @@ describe('dev.antiphony.audio.listRemotePosts', () => {
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ posts: [] });
         expect(remotePostService.list).toHaveBeenCalledWith(
-            'test-app',
+            TENANT_DID,
             { repoDid: DID, space: SPACE, kind: 'reply' },
             { limit: 10, cursor: 'abc' },
         );
@@ -164,11 +170,11 @@ describe('dev.antiphony.audio.getRemotePosts', () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toMatchObject({ posts: [{ uri: URI_2 }, { uri: URI }] });
-        expect(remotePostService.getMany).toHaveBeenCalledWith('test-app', [URI_2, URI]);
+        expect(remotePostService.getMany).toHaveBeenCalledWith(TENANT_DID, [URI_2, URI]);
 
         remotePostService.getMany.mockResolvedValue([row(URI)]);
         await get(`${GET}?${uris(URI)}`);
-        expect(remotePostService.getMany).toHaveBeenLastCalledWith('test-app', [URI]);
+        expect(remotePostService.getMany).toHaveBeenLastCalledWith(TENANT_DID, [URI]);
     });
 
     it('answers an empty list, not an error, when none is registered', async () => {
@@ -207,7 +213,7 @@ describe('dev.antiphony.audio.getRemotePost', () => {
         const body = await res.json();
         expectBare(body);
         expect(body).toMatchObject({ uri: URI, available: true, verified: 'fetched' });
-        expect(remotePostService.get).toHaveBeenCalledWith('test-app', URI);
+        expect(remotePostService.get).toHaveBeenCalledWith(TENANT_DID, URI);
     });
 
     it('refuses a missing uri, or one that is not at://', async () => {
@@ -249,7 +255,7 @@ describe('dev.antiphony.audio.getRemoteThread', () => {
         expectBare(body);
         expect(body).toMatchObject({ root: { uri: URI }, replies: [{ uri: URI_2 }], cursor: URI_2 });
         expect(body).not.toHaveProperty('nextCursor');
-        expect(remotePostService.thread).toHaveBeenCalledWith('test-app', URI, { limit: 50 });
+        expect(remotePostService.thread).toHaveBeenCalledWith(TENANT_DID, URI, { limit: 50 });
     });
 
     it('leaves out `root` and `cursor` rather than sending null', async () => {
@@ -259,7 +265,7 @@ describe('dev.antiphony.audio.getRemoteThread', () => {
         const body = await (await get(root('&cursor=abc&limit=10'))).json();
 
         expect(body).toEqual({ replies: [expect.objectContaining({ uri: URI_2 })] });
-        expect(remotePostService.thread).toHaveBeenCalledWith('test-app', URI, { limit: 10, cursor: 'abc' });
+        expect(remotePostService.thread).toHaveBeenCalledWith(TENANT_DID, URI, { limit: 10, cursor: 'abc' });
     });
 
     it('answers an empty page, not an error, for a root with no registered replies', async () => {
@@ -303,7 +309,7 @@ describe('dev.antiphony.audio.registerPost', () => {
         const body = await res.json();
         expectBare(body);
         expect(body).toMatchObject({ uri: URI, available: true });
-        expect(remotePostService.register).toHaveBeenCalledWith('test-app', { uri: URI, cid: 'bafyreirecord' });
+        expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, { uri: URI, cid: 'bafyreirecord' });
         expect(dispatchRemoteProcessing).not.toHaveBeenCalled();
         // The registered row is the view's source; nothing is re-read.
         expect(remotePostService.get).not.toHaveBeenCalled();
@@ -322,15 +328,15 @@ describe('dev.antiphony.audio.registerPost', () => {
         const res = await post(NSID, { uri: URI, cid: 'bafyreirecord', processing: { transcribe: true } });
 
         expect(res.status).toBe(200);
-        expect(remotePostService.register).toHaveBeenCalledWith('test-app', {
+        expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, {
             uri: URI,
             cid: 'bafyreirecord',
             processing: { transcribe: 'pending' },
         });
-        expect(dispatchRemoteProcessing).toHaveBeenCalledWith('test-app', URI, undefined);
+        expect(dispatchRemoteProcessing).toHaveBeenCalledWith(TENANT_DID, URI, undefined);
         // The view comes from the row read after dispatch, so it carries any
         // processing that ran inline.
-        expect(remotePostService.get).toHaveBeenCalledWith('test-app', URI);
+        expect(remotePostService.get).toHaveBeenCalledWith(TENANT_DID, URI);
         expect(await res.json()).toMatchObject({ uri: URI_2 });
     });
 
@@ -340,7 +346,7 @@ describe('dev.antiphony.audio.registerPost', () => {
         const res = await post(NSID, { uri: SPACED, cid: 'bafyreirecord', bytesFrom: 'upload', record });
 
         expect(res.status).toBe(200);
-        expect(remotePostService.register).toHaveBeenCalledWith('test-app', {
+        expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, {
             uri: SPACED,
             cid: 'bafyreirecord',
             bytesFrom: 'upload',
@@ -351,7 +357,7 @@ describe('dev.antiphony.audio.registerPost', () => {
     it('passes a delegation and attestation on for a space record', async () => {
         remotePostService.register.mockResolvedValue({ row: row(SPACED), outcome: 'created', dispatch: false });
         await post(NSID, { uri: SPACED, cid: 'bafyreirecord', delegationToken: TOKEN, clientAttestation: ATTESTATION });
-        expect(remotePostService.register).toHaveBeenCalledWith('test-app', {
+        expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, {
             uri: SPACED,
             cid: 'bafyreirecord',
             delegationToken: TOKEN,
@@ -422,8 +428,8 @@ describe('dev.antiphony.audio.reprocessRemotePost', () => {
         const body = await res.json();
         expectBare(body);
         expect(body).toMatchObject({ uri: URI });
-        expect(remotePostService.requestProcessing).toHaveBeenCalledWith('test-app', URI, { waveform: 'pending' });
-        expect(dispatchRemoteProcessing).toHaveBeenCalledWith('test-app', URI, undefined);
+        expect(remotePostService.requestProcessing).toHaveBeenCalledWith(TENANT_DID, URI, { waveform: 'pending' });
+        expect(dispatchRemoteProcessing).toHaveBeenCalledWith(TENANT_DID, URI, undefined);
     });
 
     it('does not dispatch when nothing is left pending', async () => {
@@ -486,7 +492,7 @@ describe('dev.antiphony.audio.unregisterPost', () => {
         const res = await post(NSID, { uri: URI });
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ uri: URI, deleted: true });
-        expect(remotePostService.delete).toHaveBeenCalledWith('test-app', URI);
+        expect(remotePostService.delete).toHaveBeenCalledWith(TENANT_DID, URI);
 
         // Idempotent: nothing to remove is still a 200.
         remotePostService.delete.mockResolvedValue(false);
@@ -527,21 +533,21 @@ describe('dev.antiphony.audio.recheckRemoteSpace', () => {
             changed: 2,
             remaining: true,
             toDispatch: [
-                { originAppId: 'test-app', uri: URI },
-                { originAppId: 'test-app', uri: URI_2 },
+                { originAppId: TENANT_DID, uri: URI },
+                { originAppId: TENANT_DID, uri: URI_2 },
             ],
         });
         const res = await post(NSID, { space: SPACE_URI, delegationToken: TOKEN, clientAttestation: ATTESTATION });
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ space: SPACE_URI, checked: 3, removed: 1, changed: 2, remaining: true });
-        expect(remotePostService.recheckSpace).toHaveBeenCalledWith('test-app', SPACE_URI, {
+        expect(remotePostService.recheckSpace).toHaveBeenCalledWith(TENANT_DID, SPACE_URI, {
             delegationToken: TOKEN,
             clientAttestation: ATTESTATION,
         });
         expect(dispatchRemoteProcessing).toHaveBeenCalledTimes(2);
-        expect(dispatchRemoteProcessing).toHaveBeenCalledWith('test-app', URI, undefined);
-        expect(dispatchRemoteProcessing).toHaveBeenCalledWith('test-app', URI_2, undefined);
+        expect(dispatchRemoteProcessing).toHaveBeenCalledWith(TENANT_DID, URI, undefined);
+        expect(dispatchRemoteProcessing).toHaveBeenCalledWith(TENANT_DID, URI_2, undefined);
     });
 
     it.each([

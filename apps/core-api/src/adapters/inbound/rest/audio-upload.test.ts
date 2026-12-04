@@ -24,23 +24,15 @@ vi.mock('../../../composition.js', () => ({
     }),
 }));
 
-// The uploader authenticates as the application `antiphony` (the default
-// tenancy — these tests assert the `blobs/antiphony/...` storage path) via a
-// service token, asserting an acting actor with X-Antiphony-Acting-Actor.
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+const TENANT_DID = 'did:web:antiphony.example';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `antiphony:${SERVICE_TOKEN}`;
 
 const { app } = await import('../../../app.js');
-// Every gated route now proves its tenant's app-DID custody in the auth
-// middleware — the Workers replacement for the boot gate. Seed the snapshot
-// so these cases keep testing their own subject rather than a missing pin.
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'antiphony': 'did:web:antiphony.example' });
-
+const { seedTestTenant, testAuthHeader } = await import('../../../lib/testing/test-auth.js');
+await seedTestTenant(TENANT_DID);
 
 const AUTH = {
-    authorization: `Bearer ${SERVICE_TOKEN}`,
+    authorization: await testAuthHeader(TENANT_DID, 'POST', '/api/v1/audio/upload'),
     'x-antiphony-acting-actor': 'uploader',
 };
 
@@ -129,7 +121,7 @@ describe('POST /api/v1/audio/upload', () => {
         const [bufferArg, pathArg, mimeArg] = vi.mocked(uploadFile).mock.calls[0];
         expect(Buffer.isBuffer(bufferArg)).toBe(true);
         // Path is derived from tenancy + CID, never stored on the record.
-        expect(pathArg).toBe(`blobs/antiphony/${blob.ref.$link}`);
+        expect(pathArg).toBe(`blobs/did:web:antiphony.example/${blob.ref.$link}`);
         expect(mimeArg).toBe('audio/m4a');
     });
 
@@ -167,7 +159,7 @@ describe('POST /api/v1/audio/upload', () => {
 
             expect(res.status).toBe(200);
             expect((await res.json()).data.space).toEqual(SPACE);
-            expect(getSpace).toHaveBeenCalledWith('antiphony', SPACE);
+            expect(getSpace).toHaveBeenCalledWith(TENANT_DID, SPACE);
             expect(uploadFile.mock.calls[0][3]).toEqual({
                 ifNotExists: true,
                 metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' },
@@ -182,7 +174,7 @@ describe('POST /api/v1/audio/upload', () => {
             const res = await post(spaced({ spaceType: SPACE.type, skey: SPACE.skey, spaceAuthority: TABLE }));
             expect(res.status).toBe(200);
             expect((await res.json()).data.space).toEqual({ ...SPACE, authority: TABLE });
-            expect(getSpace).toHaveBeenCalledWith('antiphony', { ...SPACE, authority: TABLE });
+            expect(getSpace).toHaveBeenCalledWith(TENANT_DID, { ...SPACE, authority: TABLE });
             expect(uploadFile.mock.calls[0][3]).toEqual({
                 ifNotExists: true,
                 metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood', 'antiphony-space-authority': TABLE },

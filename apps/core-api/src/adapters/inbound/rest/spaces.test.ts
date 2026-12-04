@@ -43,24 +43,27 @@ vi.mock('../../../composition.js', () => ({
     }),
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
-const OTHER_TOKEN = 'svc-tok-zyxwvutsrqponmlkjihgfedcba543210';
+const TENANT_DID = 'did:web:test-app.example';
+const OTHER_DID = 'did:web:other-app.example';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN},other-app:${OTHER_TOKEN}`;
 
 const { app } = await import('../../../app.js');
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example', 'other-app': 'did:web:other-app.example' });
+const { seedTestTenant, testAuthHeader } = await import('../../../lib/testing/test-auth.js');
+await seedTestTenant(TENANT_DID);
+await seedTestTenant(OTHER_DID);
 
 const PATH = '/api/v1/spaces/game.bardcast.space.campaign/thornwood';
-const put = (body: unknown, token = SERVICE_TOKEN, path = PATH) =>
+const put = async (body: unknown, did = TENANT_DID, path = PATH) =>
     app().request(path, {
         method: 'PUT',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: {
+            authorization: await testAuthHeader(did, 'PUT', path),
+            'content-type': 'application/json',
+        },
         body: JSON.stringify(body),
     });
-const get = (token = SERVICE_TOKEN, path = PATH) =>
-    app().request(path, { headers: { authorization: `Bearer ${token}` } });
+const get = async (did = TENANT_DID, path = PATH) =>
+    app().request(path, { headers: { authorization: await testAuthHeader(did, 'GET', path) } });
 
 describe('/api/v1/spaces', () => {
     beforeEach(() => {
@@ -96,41 +99,44 @@ describe('/api/v1/spaces', () => {
     });
 
     it('takes a DID as the space key, as a per-player space does', async () => {
-        const res = await put({}, SERVICE_TOKEN, '/api/v1/spaces/game.bardcast.space.player/did:plc:alice');
+        const res = await put({}, TENANT_DID, '/api/v1/spaces/game.bardcast.space.player/did:plc:alice');
         expect(res.status).toBe(200);
         expect((await res.json()).data.uri).toBe('at:space/did:web:test-app.example/game.bardcast.space.player/did:plc:alice');
     });
 
     it('400s a type that is not an NSID, or an unknown policy', async () => {
-        expect((await put({}, SERVICE_TOKEN, '/api/v1/spaces/not-an-nsid/thornwood')).status).toBe(400);
+        expect((await put({}, TENANT_DID, '/api/v1/spaces/not-an-nsid/thornwood')).status).toBe(400);
         expect((await put({ readPolicy: 'everyone' })).status).toBe(400);
     });
 
     it("404s a space the tenant doesn't have, including another tenant's", async () => {
         expect((await get()).status).toBe(404);
         await put({});
-        expect((await get(OTHER_TOKEN)).status).toBe(404);
+        expect((await get(OTHER_DID)).status).toBe(404);
     });
 
     it("puts, reads and deletes a space under ?authority=, apart from the app DID's", async () => {
         const q = `${PATH}?authority=${TABLE}`;
-        const res = await put({ readPolicy: 'managing-app' }, SERVICE_TOKEN, q);
+        const res = await put({ readPolicy: 'managing-app' }, TENANT_DID, q);
         expect(res.status).toBe(200);
         expect((await res.json()).data).toMatchObject({
             authority: TABLE,
             uri: `at:space/${TABLE}/game.bardcast.space.campaign/thornwood`,
         });
         expect((await get()).status).toBe(404); // not the app DID's
-        expect((await get(SERVICE_TOKEN, q)).status).toBe(200);
-        const del = await app().request(q, { method: 'DELETE', headers: { authorization: `Bearer ${SERVICE_TOKEN}` } });
+        expect((await get(TENANT_DID, q)).status).toBe(200);
+        const del = await app().request(q, {
+            method: 'DELETE',
+            headers: { authorization: await testAuthHeader(TENANT_DID, 'DELETE', q) },
+        });
         expect((await del.json()).data).toEqual({ deleted: true });
     });
 
     it('400s an unregistered authority, and one that is not a DID', async () => {
-        const unregistered = await put({}, SERVICE_TOKEN, `${PATH}?authority=did:plc:zyxwvutsrqponmlkjihgfedc`);
+        const unregistered = await put({}, TENANT_DID, `${PATH}?authority=did:plc:zyxwvutsrqponmlkjihgfedc`);
         expect(unregistered.status).toBe(400);
         expect((await unregistered.json()).error.code).toBe('AUTHORITY_NOT_REGISTERED');
-        expect((await put({}, SERVICE_TOKEN, `${PATH}?authority=nope`)).status).toBe(400);
+        expect((await put({}, TENANT_DID, `${PATH}?authority=nope`)).status).toBe(400);
         expect(rows.size).toBe(0);
     });
 

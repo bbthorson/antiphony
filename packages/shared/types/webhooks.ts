@@ -22,8 +22,11 @@ import { RemoteSpaceUriSchema } from './remote-posts';
  * trustworthy until it checks out.
  */
 
-/** Request header carrying `sha256=<hex>`, the HMAC-SHA256 of the raw body. Signed material is the body only. */
+/** Request header carrying `es256=<base64url>`, the ES256 (P-256) signature of the raw body signed by Antiphony's `#atproto` key. */
 export const WEBHOOK_SIGNATURE_HEADER = 'X-Antiphony-Signature';
+
+/** Request header carrying Antiphony's service DID (e.g. `did:web:api.antiphony.dev`). NOT signed: receivers should match against their configured Antiphony DID. */
+export const WEBHOOK_ISSUER_HEADER = 'X-Antiphony-Issuer';
 
 /**
  * Request header carrying the event's `occurredAt`. NOT signed: judge

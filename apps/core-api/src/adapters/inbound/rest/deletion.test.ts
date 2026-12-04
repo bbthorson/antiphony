@@ -18,11 +18,28 @@ const postDeletionService = {
 const audioPostService = { getPostView: vi.fn() };
 const spaceService = { deleteSpace: vi.fn() };
 
+const TENANT_DID = 'did:web:test-app.example';
+const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+
+vi.mock('../../../lib/atproto-service-auth.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../lib/atproto-service-auth.js')>()),
+    verifyAtprotoServiceAuth: async (token: string) =>
+        token === SERVICE_TOKEN
+            ? { ok: true as const, iss: TENANT_DID, claims: { iss: TENANT_DID, aud: 'did:web:api.antiphony.dev', exp: 9999999999 } }
+            : { ok: false as const, reason: 'malformed-token' as const },
+}));
+
 vi.mock('../../../composition.js', () => ({
     servicesFor: () => ({
         postDeletionService,
         audioPostService,
         spaceService,
+        tenantService: {
+            find: async (did: string) =>
+                did === TENANT_DID
+                    ? { did, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }
+                    : null,
+        },
         rateLimitStore: {
             hit: async (key: string) => {
                 rateLimitKeys.push(key);
@@ -32,13 +49,10 @@ vi.mock('../../../composition.js', () => ({
     }),
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
+process.env.ANTIPHONY_ALLOWED_APP_DIDS = TENANT_DID;
 
 const { app } = await import('../../../app.js');
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example' });
 
 const auth = (actor?: string): Record<string, string> => ({
     Authorization: `Bearer ${SERVICE_TOKEN}`,
@@ -65,7 +79,7 @@ describe('DELETE /api/v1/posts/:postId', () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ success: true, data: RESULT });
-        expect(postDeletionService.deletePost).toHaveBeenCalledWith('test-app', 'p1', 'delete');
+        expect(postDeletionService.deletePost).toHaveBeenCalledWith(TENANT_DID, 'p1', 'delete');
     });
 
     it('passes `replies` through', async () => {
@@ -74,7 +88,7 @@ describe('DELETE /api/v1/posts/:postId', () => {
         const res = await app().request('/api/v1/posts/p1?replies=keep-with-did', { method: 'DELETE', headers: auth('u1') });
 
         expect(res.status).toBe(200);
-        expect(postDeletionService.deletePost).toHaveBeenCalledWith('test-app', 'p1', 'keep-with-did');
+        expect(postDeletionService.deletePost).toHaveBeenCalledWith(TENANT_DID, 'p1', 'keep-with-did');
     });
 
     it('rejects an unknown `replies`', async () => {
@@ -104,7 +118,7 @@ describe('DELETE /api/v1/posts/:postId', () => {
 
         await app().request('/api/v1/posts/p1', { method: 'DELETE', headers: auth('listener-1') });
 
-        expect(rateLimitKeys).toContain('ratelimit_burst_test-app:listener-1');
+        expect(rateLimitKeys).toContain('ratelimit_burst_did:web:test-app.example:listener-1');
     });
 });
 
@@ -117,7 +131,7 @@ describe('GET /api/v1/posts/:postId after a delete', () => {
 
         expect(res.status).toBe(410);
         expect(await res.json()).toMatchObject({ success: false, error: { code: 'POST_DELETED' } });
-        expect(postDeletionService.getDeletedPost).toHaveBeenCalledWith('test-app', 'p1');
+        expect(postDeletionService.getDeletedPost).toHaveBeenCalledWith(TENANT_DID, 'p1');
     });
 
     it('still answers 404 for a post never seen', async () => {
@@ -139,7 +153,7 @@ describe('POST /api/v1/authors/:authorId/erase', () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ success: true, data: PAGE });
-        expect(postDeletionService.eraseAuthor).toHaveBeenCalledWith('test-app', 'creator-1', 'delete', 100);
+        expect(postDeletionService.eraseAuthor).toHaveBeenCalledWith(TENANT_DID, 'creator-1', 'delete', 100);
     });
 
     it('takes `replies` and `limit`', async () => {
@@ -152,7 +166,7 @@ describe('POST /api/v1/authors/:authorId/erase', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(postDeletionService.eraseAuthor).toHaveBeenCalledWith('test-app', 'creator-1', 'keep-with-did', 25);
+        expect(postDeletionService.eraseAuthor).toHaveBeenCalledWith(TENANT_DID, 'creator-1', 'keep-with-did', 25);
     });
 
     it('rejects a limit above 200 and malformed JSON', async () => {
@@ -177,7 +191,7 @@ describe('POST /api/v1/authors/:authorId/erase', () => {
 
         await app().request('/api/v1/authors/creator-1/erase', { method: 'POST', headers: auth('operator') });
 
-        expect(rateLimitKeys).toContain('ratelimit_burst_test-app');
+        expect(rateLimitKeys).toContain('ratelimit_burst_did:web:test-app.example');
     });
 });
 
@@ -192,7 +206,7 @@ describe('DELETE /api/v1/spaces/:spaceType/:skey', () => {
 
         expect(await first.json()).toEqual({ success: true, data: { deleted: true } });
         expect(await second.json()).toEqual({ success: true, data: { deleted: false } });
-        expect(spaceService.deleteSpace).toHaveBeenCalledWith('test-app', {
+        expect(spaceService.deleteSpace).toHaveBeenCalledWith(TENANT_DID, {
             type: 'audio.voxpop.space.replies',
             skey: '3kprompt00000a',
         });

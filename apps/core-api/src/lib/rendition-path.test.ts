@@ -73,12 +73,19 @@ describe('renditionObjectPath', () => {
         expect(renditionObjectPath('vox-pop', 'bafkreiabc', 'mp3')).not.toMatch(/^blobs\//);
     });
 
+    it('derives the path for DID tenant segments', () => {
+        expect(renditionObjectPath('did:web:did.voxpop.audio', 'bafkreiabc', 'mp3')).toBe(
+            'renditions/did:web:did.voxpop.audio/bafkreiabc.mp3',
+        );
+    });
+
     it.each([
         ['vox/pop', 'bafkreiabc', 'a slash in the tenant'],
         ['vox-pop', 'baf/kreiabc', 'a slash in the CID'],
         ['..', 'bafkreiabc', 'traversal as the tenant'],
         ['vox-pop', '..', 'traversal as the CID'],
-        ['vox.pop', 'bafkreiabc', 'a dot in the tenant'],
+        ['.voxpop', 'bafkreiabc', 'a leading dot in the tenant'],
+        ['vox..pop', 'bafkreiabc', 'embedded traversal in the tenant'],
         ['vox-pop', 'bafkrei.abc', 'a dot in the CID — it would forge the extension boundary'],
         ['', 'bafkreiabc', 'an empty tenant'],
     ])('refuses %s / %s (%s)', (app, cid) => {

@@ -72,8 +72,23 @@ const getBlobSpace = vi.fn();
 let rateLimitVerdict: 'under' | 'over' = 'under';
 const rateLimitKeys: string[] = [];
 
-const verifyAtprotoServiceAuthMock = vi.fn();
-vi.mock('../../../lib/atproto-service-auth.js', () => ({
+import type { AtprotoServiceAuthResult } from '../../../lib/atproto-service-auth.js';
+
+const TENANT_DID = 'did:web:test-app.example';
+const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+
+const verifyAtprotoServiceAuthMock = vi.fn(async (token: string): Promise<AtprotoServiceAuthResult> => {
+    if (token === SERVICE_TOKEN) {
+        return {
+            ok: true,
+            iss: TENANT_DID,
+            claims: { iss: TENANT_DID, aud: 'did:web:api.antiphony.test', exp: 9999999999 },
+        };
+    }
+    return { ok: false, reason: 'malformed-token' };
+});
+vi.mock('../../../lib/atproto-service-auth.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../lib/atproto-service-auth.js')>()),
     verifyAtprotoServiceAuth: verifyAtprotoServiceAuthMock,
 }));
 
@@ -86,31 +101,27 @@ vi.mock('../../../composition.js', () => ({
         storage,
         idempotencyStore,
         audioPostDeps: { getBlobSpace },
-    // The rate-limit middleware resolves its store from here. Under limit except
-    // in "over the rate limit" below: these suites assert route behaviour, not
-    // rate-limit policy (that is middleware/rate-limit-policy.test.ts).
-    rateLimitStore: {
-        hit: async (key: string) => {
-            rateLimitKeys.push(key);
-            return rateLimitVerdict;
+        tenantService: {
+            find: async (did: string) =>
+                did === TENANT_DID
+                    ? { did, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }
+                    : null,
         },
-    },
+        rateLimitStore: {
+            hit: async (key: string) => {
+                rateLimitKeys.push(key);
+                return rateLimitVerdict;
+            },
+        },
     }),
 }));
 
-// `getAppDid` reads the boot-time validated-pin snapshot and throws without it.
-// The uri it feeds is a fixed string here; `app-did.test.ts` covers resolution.
 vi.mock('../../../lib/app-did.js', () => ({
-    getAppDid: () => 'did:web:test-app.example',
-    // Both auth middlewares now await this — the Workers replacement for the
-    // boot gate. Its own behaviour is `app-did.test.ts`'s subject; here it just
-    // has to not refuse, or every gated XRPC method below answers 503.
-    ensureTenantPin: async () => undefined,
+    getAppDid: () => TENANT_DID,
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
+process.env.ANTIPHONY_ALLOWED_APP_DIDS = TENANT_DID;
 // Needed by `audioPlaybackUrl`; without it the helper returns null by design.
 process.env.ANTIPHONY_PUBLIC_BASE_URL = 'https://api.antiphony.test';
 
@@ -276,7 +287,7 @@ describe('dev.antiphony.audio.getPost', () => {
         expect(res.status).toBe(200);
         expect((await res.json()).uri).toBe(VIEW.uri);
         // Tenancy comes from the credential; the viewer is null with no actor.
-        expect(audioPostService.getPostView).toHaveBeenCalledWith('test-app', 'p1', null);
+        expect(audioPostService.getPostView).toHaveBeenCalledWith(TENANT_DID, 'p1', null);
     });
 
     it('passes the acting actor through as the viewer', async () => {
@@ -284,7 +295,7 @@ describe('dev.antiphony.audio.getPost', () => {
 
         await app().request('/xrpc/dev.antiphony.audio.getPost?id=p1', { headers: authHeaders() });
 
-        expect(audioPostService.getPostView).toHaveBeenCalledWith('test-app', 'p1', 'u1');
+        expect(audioPostService.getPostView).toHaveBeenCalledWith(TENANT_DID, 'p1', 'u1');
     });
 
     it('404s as RecordNotFound when the post is absent or cross-tenant', async () => {
@@ -326,7 +337,7 @@ describe('dev.antiphony.audio.getThread', () => {
         expect(body.parent.uri).toBe(VIEW.uri);
         expect(body.replies).toHaveLength(1);
         // The thread query keys on the parent's uri, not its id.
-        expect(audioPostService.getReplies).toHaveBeenCalledWith('test-app', VIEW.uri, null, {
+        expect(audioPostService.getReplies).toHaveBeenCalledWith(TENANT_DID, VIEW.uri, null, {
             limit: 50,
             cursorId: undefined,
         });
@@ -386,7 +397,7 @@ describe('dev.antiphony.audio.getPlaybackUrl', () => {
         expect(res.status).toBe(200);
         const { url } = await res.json();
         // The blob path is built from the credential's tenancy, never a param.
-        expect(url).toContain(encodeURIComponent('blobs/test-app/bafyaudio'));
+        expect(url).toContain(encodeURIComponent('blobs/did:web:test-app.example/bafyaudio'));
     });
 
     it('404s when the cid cannot form a safe object path', async () => {
@@ -470,7 +481,7 @@ describe('dev.antiphony.audio.createPost', () => {
         });
 
         expect(audioPostService.createPost).toHaveBeenCalledWith(
-            expect.objectContaining({ originAppId: 'test-app', authorId: 'u1' }),
+            expect.objectContaining({ originAppId: TENANT_DID, authorId: 'u1' }),
         );
     });
 
@@ -536,7 +547,7 @@ describe('dev.antiphony.audio.createPost', () => {
         vi.mocked(audioPostService.createPost).mockResolvedValueOnce({
             id: 'p3',
             cid: 'bafyp3',
-            originAppId: 'test-app',
+            originAppId: TENANT_DID,
             authority: TABLE,
         } as Awaited<ReturnType<typeof audioPostService.createPost>>);
         const res = await app().request('/xrpc/dev.antiphony.audio.createPost', {
@@ -792,7 +803,7 @@ describe('dev.antiphony.audio.reprocessPost', () => {
         expect(res.status).toBe(200);
         expect((await res.json()).uri).toBe(VIEW.uri);
         expect(audioPostService.setProcessing).toHaveBeenCalledWith(
-            'test-app',
+            TENANT_DID,
             'p1',
             'u1',
             expect.anything(),
@@ -890,7 +901,7 @@ describe('GET /xrpc/dev.antiphony.audio.listPosts', () => {
         const fullBody = await fullRes.json();
         expect(fullBody.posts).toHaveLength(2);
         expect(fullBody.cursor).toBe('p2');
-        expect(audioPostService.getPostsForAuthor).toHaveBeenCalledWith('test-app', 'u1', 'u1', {
+        expect(audioPostService.getPostsForAuthor).toHaveBeenCalledWith(TENANT_DID, 'u1', 'u1', {
             limit: 2,
             cursorId: undefined,
             kind: 'prompt',
@@ -915,7 +926,7 @@ describe('GET /xrpc/dev.antiphony.audio.listPosts', () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ posts: [] });
-        expect(audioPostService.getRepliesByRootAuthor).toHaveBeenCalledWith('test-app', 'creator-1', 'u1', {
+        expect(audioPostService.getRepliesByRootAuthor).toHaveBeenCalledWith(TENANT_DID, 'creator-1', 'u1', {
             limit: 10,
             cursorId: undefined,
         });
@@ -942,7 +953,7 @@ describe('POST /xrpc/dev.antiphony.audio.deletePost', () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual(result);
-        expect(postDeletionService.deletePost).toHaveBeenCalledWith('test-app', 'p1', 'keep-with-did');
+        expect(postDeletionService.deletePost).toHaveBeenCalledWith(TENANT_DID, 'p1', 'keep-with-did');
 
         postDeletionService.deletePost.mockResolvedValueOnce(null);
         const missing = await app().request('/xrpc/dev.antiphony.audio.deletePost', {
@@ -974,7 +985,7 @@ describe('POST /xrpc/dev.antiphony.audio.eraseAuthor', () => {
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual(result);
-        expect(postDeletionService.eraseAuthor).toHaveBeenCalledWith('test-app', 'user-9', 'keep', 25);
+        expect(postDeletionService.eraseAuthor).toHaveBeenCalledWith(TENANT_DID, 'user-9', 'keep', 25);
     });
 
     it('400s when authorId is missing', async () => {
@@ -1039,7 +1050,7 @@ describe('POST /xrpc/dev.antiphony.audio.uploadAudio', () => {
 
     it('stores raw audio bytes (normalising codecs parameter) and returns the blob ref', async () => {
         storage.stat.mockResolvedValueOnce(null);
-        storage.uploadFile.mockResolvedValueOnce('r2://bucket/blobs/test-app/cid');
+        storage.uploadFile.mockResolvedValueOnce('r2://bucket/blobs/did:web:test-app.example/cid');
 
         const res = await app().request('/xrpc/dev.antiphony.audio.uploadAudio', {
             method: 'POST',
@@ -1062,7 +1073,7 @@ describe('POST /xrpc/dev.antiphony.audio.uploadAudio', () => {
     it('stores private audio in a hosted space named by query params and replays on Idempotency-Key', async () => {
         spaceService.getSpace.mockResolvedValueOnce({ type: 'game.bardcast.space.campaign', skey: 'c1' });
         storage.stat.mockResolvedValueOnce(null);
-        storage.uploadFile.mockResolvedValueOnce('r2://bucket/blobs/test-app/cid');
+        storage.uploadFile.mockResolvedValueOnce('r2://bucket/blobs/did:web:test-app.example/cid');
 
         const url = '/xrpc/dev.antiphony.audio.uploadAudio?spaceType=game.bardcast.space.campaign&skey=c1';
         const headers = authHeaders({
@@ -1120,7 +1131,7 @@ describe('POST /xrpc/dev.antiphony.audio.uploadAudio', () => {
         const { NotFoundError } = await import('shared/errors');
         didRegistryService.get.mockRejectedValueOnce(new NotFoundError('Not registered'));
         storage.stat.mockResolvedValueOnce(null);
-        storage.uploadFile.mockResolvedValueOnce('r2://bucket/blobs/test-app/cid');
+        storage.uploadFile.mockResolvedValueOnce('r2://bucket/blobs/did:web:test-app.example/cid');
 
         const remoteSpace = 'at:space/did:plc:group0000000000000000000/game.bardcast.space.campaign/c1';
         const ok = await app().request(
@@ -1174,7 +1185,7 @@ describe('surface wiring', () => {
 
 describe('public and ATProto inter-service reads (D-2, D-13)', () => {
     it('serves a flat post anonymously on getPost and 404s when absent or in a space', async () => {
-        const flatRecord = { id: 'p1', originAppId: 'test-app', kind: 'prompt' as const };
+        const flatRecord = { id: 'p1', originAppId: TENANT_DID, kind: 'prompt' as const };
         audioPostService.getPublicPostRecord.mockResolvedValueOnce(flatRecord);
         audioPostService.hydratePublicPost.mockResolvedValueOnce(VIEW);
 
@@ -1191,7 +1202,7 @@ describe('public and ATProto inter-service reads (D-2, D-13)', () => {
     });
 
     it('serves a flat thread anonymously on getThread using only flat replies', async () => {
-        const flatRecord = { id: 'p1', originAppId: 'test-app', kind: 'prompt' as const };
+        const flatRecord = { id: 'p1', originAppId: TENANT_DID, kind: 'prompt' as const };
         audioPostService.getPublicPostRecord.mockResolvedValueOnce(flatRecord);
         audioPostService.hydratePublicPost.mockResolvedValueOnce(VIEW);
         audioPostService.getPublicReplies.mockResolvedValueOnce([REPLY]);
@@ -1201,7 +1212,7 @@ describe('public and ATProto inter-service reads (D-2, D-13)', () => {
         const body = await res.json();
         expect(body.parent.uri).toBe(VIEW.uri);
         expect(body.replies).toHaveLength(1);
-        expect(audioPostService.getPublicReplies).toHaveBeenCalledWith('test-app', VIEW.uri, {
+        expect(audioPostService.getPublicReplies).toHaveBeenCalledWith(TENANT_DID, VIEW.uri, {
             limit: 10,
             cursorId: undefined,
         });
@@ -1218,7 +1229,7 @@ describe('public and ATProto inter-service reads (D-2, D-13)', () => {
                 exp: Math.floor(Date.now() / 1000) + 60,
             },
         });
-        audioPostService.getPublicPostRecord.mockResolvedValueOnce({ id: 'p1', originAppId: 'test-app' });
+        audioPostService.getPublicPostRecord.mockResolvedValueOnce({ id: 'p1', originAppId: TENANT_DID });
         audioPostService.hydratePublicPost.mockResolvedValueOnce(VIEW);
 
         const res = await app().request('/xrpc/dev.antiphony.audio.getPost?id=p1', {

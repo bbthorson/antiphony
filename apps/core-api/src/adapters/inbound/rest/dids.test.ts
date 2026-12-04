@@ -12,7 +12,7 @@ const { DidRegistryService } = await import('@antiphony/core/services/did-regist
 const rows = new Map<string, TenantDidRecord>();
 let custody: CustodyProof = { ok: true };
 const didRegistryService = new DidRegistryService({
-    getAppDid: (originAppId) => `did:web:${originAppId}.example`,
+    getAppDid: (originAppId) => originAppId,
     isPinnedAppDid: (did) => did === 'did:web:test-app.example' || did === 'did:web:other-app.example',
     proveCustody: async () => custody,
     getTenantDid: async (did) => rows.get(did) ?? null,
@@ -40,23 +40,29 @@ vi.mock('../../../composition.js', () => ({
     }),
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
-const OTHER_TOKEN = 'svc-tok-zyxwvutsrqponmlkjihgfedcba543210';
+const TENANT_DID = 'did:web:test-app.example';
+const OTHER_DID = 'did:web:other-app.example';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN},other-app:${OTHER_TOKEN}`;
 
 const { app } = await import('../../../app.js');
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example', 'other-app': 'did:web:other-app.example' });
+const { seedTestTenant, testAuthHeader } = await import('../../../lib/testing/test-auth.js');
+await seedTestTenant(TENANT_DID);
+await seedTestTenant(OTHER_DID);
 
 const TABLE = 'did:plc:abcdefghijklmnopqrstuvwx';
-const put = (did: string, body: unknown, token = SERVICE_TOKEN) =>
-    app().request(`/api/v1/dids/${encodeURIComponent(did)}`, {
+const put = async (did: string, body: unknown, tenantDid = TENANT_DID) => {
+    const path = `/api/v1/dids/${encodeURIComponent(did)}`;
+    return app().request(path, {
         method: 'PUT',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: {
+            authorization: await testAuthHeader(tenantDid, 'PUT', path),
+            'content-type': 'application/json',
+        },
         body: JSON.stringify(body),
     });
-const get = (path: string, token = SERVICE_TOKEN) => app().request(path, { headers: { authorization: `Bearer ${token}` } });
+};
+const get = async (path: string, tenantDid = TENANT_DID) =>
+    app().request(path, { headers: { authorization: await testAuthHeader(tenantDid, 'GET', path) } });
 
 describe('/api/v1/dids', () => {
     beforeEach(() => {
@@ -77,9 +83,13 @@ describe('/api/v1/dids', () => {
     });
 
     it('accepts the DID with its colons unencoded in the path', async () => {
-        const res = await app().request(`/api/v1/dids/${TABLE}`, {
+        const path = `/api/v1/dids/${TABLE}`;
+        const res = await app().request(path, {
             method: 'PUT',
-            headers: { authorization: `Bearer ${SERVICE_TOKEN}`, 'content-type': 'application/json' },
+            headers: {
+                authorization: await testAuthHeader(TENANT_DID, 'PUT', path),
+                'content-type': 'application/json',
+            },
             body: JSON.stringify({ role: 'group' }),
         });
         expect(res.status).toBe(201);
@@ -87,11 +97,11 @@ describe('/api/v1/dids', () => {
 
     it("refuses another tenant's DID with 409 DID_TAKEN, and hides it from their reads", async () => {
         await put(TABLE, { role: 'group' });
-        const res = await put(TABLE, { role: 'group' }, OTHER_TOKEN);
+        const res = await put(TABLE, { role: 'group' }, OTHER_DID);
         expect(res.status).toBe(409);
         expect((await res.json()).error.code).toBe('DID_TAKEN');
-        expect((await get(`/api/v1/dids/${TABLE}`, OTHER_TOKEN)).status).toBe(404);
-        expect((await (await get('/api/v1/dids', OTHER_TOKEN)).json()).data.items).toEqual([]);
+        expect((await get(`/api/v1/dids/${TABLE}`, OTHER_DID)).status).toBe(404);
+        expect((await (await get('/api/v1/dids', OTHER_DID)).json()).data.items).toEqual([]);
     });
 
     it('answers a disproved custody claim with 400 and an unreachable document with 503', async () => {
@@ -120,12 +130,17 @@ describe('/api/v1/dids', () => {
 
     it('unregisters a DID, and answers a repeat with deleted: false', async () => {
         await put(TABLE, { role: 'group' });
-        const del = () => app().request(`/api/v1/dids/${TABLE}`, { method: 'DELETE', headers: { authorization: `Bearer ${SERVICE_TOKEN}` } });
+        const path = `/api/v1/dids/${TABLE}`;
+        const del = async () =>
+            app().request(path, {
+                method: 'DELETE',
+                headers: { authorization: await testAuthHeader(TENANT_DID, 'DELETE', path) },
+            });
         expect((await (await del()).json()).data).toEqual({ deleted: true });
         expect((await (await del()).json()).data).toEqual({ deleted: false });
     });
 
     it('needs a service token', async () => {
-        expect((await get('/api/v1/dids', 'nope')).status).toBe(401);
+        expect((await app().request('/api/v1/dids', { headers: { authorization: 'Bearer nope' } })).status).toBe(401);
     });
 });

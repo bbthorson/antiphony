@@ -1,5 +1,6 @@
-import { createHmac } from 'node:crypto';
+import { P256Keypair } from '@atproto/crypto';
 import type { Logger } from '@antiphony/core/ports/logger';
+import type { TenantDependencies } from '@antiphony/core/ports/tenant-dependencies';
 import type {
     ProcessingNotifierPort,
     StageSettledEvent,
@@ -8,6 +9,7 @@ import type { DeletionNotifierPort, PostDeletedEvent } from '@antiphony/core/por
 import type { RemoteNotifierPort, RemotePostEvent } from '@antiphony/core/ports/remote-notifier';
 import {
     WEBHOOK_EVENT_ID_HEADER,
+    WEBHOOK_ISSUER_HEADER,
     WEBHOOK_SIGNATURE_HEADER,
     WEBHOOK_TIMESTAMP_HEADER,
     type PostDeletedWebhook,
@@ -16,64 +18,64 @@ import {
     type StageSettledWebhook,
     type WebhookEvent,
 } from 'shared/types/webhooks';
-import { resolveWebhookConfig, type WebhookConfig } from '../../../lib/webhook-config.js';
+import { serviceDid, serviceSigningKey } from '../../../lib/app-config.js';
 
 /**
- * HTTP + HMAC webhook notifier — the concrete `ProcessingNotifierPort` that
- * POSTs a `StageSettledEvent` to the settling tenant's configured URL, signed
- * with HMAC-SHA256 over the raw body (`specs/enrichment-webhooks.md`).
+ * HTTP + ES256 DID-signed webhook notifier — POSTs enrichment, deletion, and
+ * remote-post events to the tenant's registered `webhookUrl` (from `tenants`),
+ * signed with Antiphony's own P-256 `#atproto` key (`ANTIPHONY_SERVICE_SIGNING_KEY`).
  *
- * **Best-effort, and safe to drop.** The authoritative state is already in
- * Postgres before `AudioProcessingService.settle` calls this; a failed POST is
- * a latency regression the sweep/next-GET backstops, never lost truth. So this
- * bounds itself (a short timeout, a couple of quick retries) and, on final
- * failure, logs and RESOLVES — the service also guards, but the adapter should
- * not lean on that to swallow ordinary network noise.
- *
- * **Five event types, one channel.** Stage events, `post.deleted` events
- * (specs/deletion.md § 8) and the three `remote.*` events go to the same URL
- * with the same signature, and carry a `type` so a receiver can tell them apart.
- *
- * **The payloads are the published schemas.** Every body is built as a
- * `WebhookEvent` from `shared/types/webhooks` — the same module `@antiphony/shared`
- * ships to receivers — so a field added, renamed or dropped here without the
- * schema (or the reverse) does not compile.
- *
- * **Silent per-tenant opt-out.** A tenant with no `{url, secret}` (or partial
- * config, already logged at parse) resolves to nothing here and simply gets no
- * POST — the pull paths still carry the result.
+ * Receivers verify `X-Antiphony-Signature: es256=<base64url>` against the
+ * `#atproto` public key in Antiphony's DID document (`/.well-known/did.json`)
+ * — zero shared secrets.
  */
 
-/** Short per-attempt timeout — a slow receiver must not stall the pass. */
 const TIMEOUT_MS = 3000;
-
-/** Total attempts: the first plus two quick retries on transient failure. */
 const MAX_ATTEMPTS = 3;
-
-/** Fixed pause between attempts. Small so a doomed delivery gives up promptly. */
 const RETRY_BACKOFF_MS = 200;
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+let cachedKeypair: { hex: string; keypair: Promise<P256Keypair> } | undefined;
+
+async function loadSigningKeypair(privateKeyHex: string): Promise<P256Keypair> {
+    if (cachedKeypair?.hex !== privateKeyHex) {
+        cachedKeypair = {
+            hex: privateKeyHex,
+            keypair: P256Keypair.import(privateKeyHex),
+        };
+    }
+    return cachedKeypair.keypair;
+}
 
 export function webhookNotifier(
     logger: Logger,
-    // Injected so the adapter's tests can assert the signed request it builds
-    // without a live listener. Production passes nothing.
+    tenantDeps: Pick<TenantDependencies, 'getTenant'>,
     fetchImpl: typeof fetch = fetch,
-    // Injected only so tests exercise the retry path without real wall-clock
-    // delay; production uses the real timer.
     sleep: (ms: number) => Promise<void> = defaultSleep,
 ): ProcessingNotifierPort & DeletionNotifierPort & RemoteNotifierPort {
+    async function resolveTarget(originAppId: string): Promise<string | null> {
+        try {
+            const tenant = await tenantDeps.getTenant(originAppId);
+            return tenant?.webhookUrl ?? null;
+        } catch (err) {
+            logger.warn({ err, originAppId }, '[webhook] failed to read tenant webhookUrl; skipping delivery');
+            return null;
+        }
+    }
+
     return {
         async notify(event: StageSettledEvent): Promise<void> {
-            const config = resolveWebhookConfig(event.originAppId);
-            if (!config) return; // no webhook for this tenant → nothing to do
+            const url = await resolveTarget(event.originAppId);
+            if (!url) return;
             await deliver(
-                config,
+                url,
                 {
                     type: 'stage.settled',
-                    // `postId` for a hosted post; a remote post has none (its
-                    // rkey alone isn't unique). `uri` names either. The
-                    // `satisfies` ties the conditional key to the schema, which
-                    // a bare spread would not (it is exempt from excess-key checks).
                     ...(event.postId !== undefined
                         ? ({ postId: event.postId } satisfies Pick<StageSettledWebhook, 'postId'>)
                         : {}),
@@ -100,10 +102,10 @@ export function webhookNotifier(
         },
 
         async notifyDeleted(event: PostDeletedEvent): Promise<void> {
-            const config = resolveWebhookConfig(event.originAppId);
-            if (!config) return;
+            const url = await resolveTarget(event.originAppId);
+            if (!url) return;
             await deliver(
-                config,
+                url,
                 {
                     type: 'post.deleted',
                     originAppId: event.originAppId,
@@ -113,7 +115,6 @@ export function webhookNotifier(
                     occurredAt: event.occurredAt,
                 } satisfies PostDeletedWebhook,
                 {
-                    // A post is deleted once, so its id names the event.
                     eventId: `${event.postId}:deleted`,
                     timestamp: event.occurredAt,
                     context: { originAppId: event.originAppId, postId: event.postId },
@@ -125,13 +126,11 @@ export function webhookNotifier(
             );
         },
 
-        // What the deletion sweep did to a remote post, or a space it needs a
-        // fresh delegation to recheck (specs/audio-service-mode.md §6, §8).
         async notifyRemote(event: RemotePostEvent): Promise<void> {
-            const config = resolveWebhookConfig(event.originAppId);
-            if (!config) return;
+            const url = await resolveTarget(event.originAppId);
+            if (!url) return;
             await deliver(
-                config,
+                url,
                 {
                     type: event.type,
                     originAppId: event.originAppId,
@@ -143,8 +142,6 @@ export function webhookNotifier(
                     occurredAt: event.occurredAt,
                 },
                 {
-                    // Gone happens once; each edit has its own CID; each
-                    // request for a recheck is its own sweep's.
                     eventId:
                         event.type === 'remote.recheck_requested'
                             ? `${event.uri}:${event.type}:${event.occurredAt}`
@@ -164,47 +161,60 @@ export function webhookNotifier(
 interface Delivery {
     eventId: string;
     timestamp: string;
-    /** Log fields identifying the event. */
     context: Record<string, string>;
-    /** How the logs name the event. */
     label: string;
 }
 
 async function deliver(
-    config: WebhookConfig,
+    url: string,
     payload: WebhookEvent,
     delivery: Delivery,
     logger: Logger,
     fetchImpl: typeof fetch,
     sleep: (ms: number) => Promise<void>,
 ): Promise<void> {
-    // The signed bytes ARE the payload the receiver recomputes over, so the
-    // body is serialized once and both signed and sent verbatim — re-serializing
-    // per attempt would risk a signature that doesn't match the bytes on the wire.
+    const privateKeyHex = serviceSigningKey();
+    if (!privateKeyHex) {
+        logger.error(
+            delivery.context,
+            `[webhook] ANTIPHONY_SERVICE_SIGNING_KEY is unset; refusing to send unsigned ${delivery.label} webhook`,
+        );
+        return;
+    }
+
     const body = JSON.stringify(payload);
-    const signature = `sha256=${createHmac('sha256', config.secret).update(body).digest('hex')}`;
+    let signature: string;
+    try {
+        const keypair = await loadSigningKeypair(privateKeyHex);
+        const sigBytes = await keypair.sign(new TextEncoder().encode(body));
+        signature = `es256=${bytesToBase64Url(sigBytes)}`;
+    } catch (err) {
+        logger.error(
+            { err, ...delivery.context },
+            `[webhook] failed to sign ${delivery.label} webhook with ANTIPHONY_SERVICE_SIGNING_KEY`,
+        );
+        return;
+    }
+
+    const issuer = serviceDid();
+    const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        [WEBHOOK_SIGNATURE_HEADER]: signature,
+        [WEBHOOK_EVENT_ID_HEADER]: delivery.eventId,
+        [WEBHOOK_TIMESTAMP_HEADER]: delivery.timestamp,
+        ...(issuer ? { [WEBHOOK_ISSUER_HEADER]: issuer } : {}),
+    };
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
-            const res = await fetchImpl(config.url, {
+            const res = await fetchImpl(url, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    [WEBHOOK_SIGNATURE_HEADER]: signature,
-                    [WEBHOOK_EVENT_ID_HEADER]: delivery.eventId,
-                    [WEBHOOK_TIMESTAMP_HEADER]: delivery.timestamp,
-                },
+                headers,
                 body,
                 redirect: 'manual',
                 signal: AbortSignal.timeout(TIMEOUT_MS),
             });
             if (res.ok) return;
-            // A 4xx is the receiver rejecting the request itself (bad signature,
-            // unknown route) — retrying the same bytes cannot fix it, so stop.
-            // The two transient exceptions are 429 (rate-limited) and 408
-            // (request timeout): the same bytes CAN succeed once the receiver
-            // recovers, so they fall through to retry alongside 5xx.
-            // A 5xx is a transient server-side failure worth another attempt.
             const transient = res.status >= 500 || res.status === 429 || res.status === 408;
             if (!transient) {
                 logger.error(
@@ -221,8 +231,6 @@ async function deliver(
                 return;
             }
         } catch (err) {
-            // Network error or timeout (AbortSignal). Transient — retry until the
-            // budget is spent, then drop with a log.
             if (attempt === MAX_ATTEMPTS) {
                 logger.error(
                     { err, ...delivery.context, attempts: attempt },

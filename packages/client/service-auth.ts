@@ -1,12 +1,10 @@
 /**
- * WebCrypto ES256 (P-256) signer for Antiphony's `X-Antiphony-Service-Auth`
- * header (`apps/core-api/src/lib/signed-service-auth.ts`).
+ * WebCrypto ES256 (P-256) signer for AT Protocol inter-service JWTs sent in
+ * `Authorization: Bearer <jwt>` to Antiphony (`apps/core-api/src/lib/atproto-service-auth.ts`).
  *
  * Pure WebCrypto (`crypto.subtle`) with zero external dependencies, so it runs
- * identically on Cloudflare Workers, Node 26+, Deno, and Bun.
+ * identically on Cloudflare Workers, Node 22+, Deno, and Bun.
  */
-
-export const SERVICE_AUTH_HEADER = 'x-antiphony-service-auth';
 
 export type ServiceAuthOperation =
     | { kind: 'xrpc'; lxm: string }
@@ -17,13 +15,13 @@ export interface SignServiceAuthOptions {
     iss: string;
     /** Target Antiphony service DID (e.g. `did:web:api.antiphony.dev`). */
     aud: string;
-    /** Key fragment matching the DID document's `verificationMethod` (e.g. `atproto` or `#atproto`). */
-    kid: string;
+    /** Key fragment matching the DID document's `verificationMethod` (defaults to `atproto`). */
+    kid?: string;
     /** WebCrypto ECDSA P-256 private key (`sign` usage). */
     privateKey: CryptoKey;
     /** The operation this token is bound to (`lxm` for XRPC, `op` for REST). */
     operation: ServiceAuthOperation;
-    /** Lifetime in seconds (default 60; core-api refuses > 300). */
+    /** Lifetime in seconds (default 60; core-api refuses > 600). */
     lifetimeSec?: number;
     /** Override current epoch seconds (tests). */
     nowSec?: number;
@@ -34,7 +32,7 @@ export type ServiceAuthSigner = (operation: ServiceAuthOperation) => Promise<str
 export interface ServiceAuthSignerConfig {
     iss: string;
     aud: string;
-    kid: string;
+    kid?: string;
     privateKey: CryptoKey;
     lifetimeSec?: number;
 }
@@ -78,11 +76,12 @@ export async function importPrivateKeyJwk(jwk: JsonWebKey): Promise<CryptoKey> {
     );
 }
 
-/** Mint a single short-lived ES256 `X-Antiphony-Service-Auth` JWT. */
+/** Mint a single short-lived ES256 ATProto service-auth JWT. */
 export async function signServiceAuth(opts: SignServiceAuthOptions): Promise<string> {
     const iat = opts.nowSec ?? Math.floor(Date.now() / 1000);
     const exp = iat + (opts.lifetimeSec ?? 60);
-    const kid = opts.kid.startsWith('#') ? opts.kid.slice(1) : opts.kid;
+    const rawKid = opts.kid ?? 'atproto';
+    const kid = rawKid.startsWith('#') ? rawKid.slice(1) : rawKid;
 
     const header = { typ: 'JWT', alg: 'ES256', kid };
     const payload =

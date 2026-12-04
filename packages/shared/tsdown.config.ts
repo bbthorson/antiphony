@@ -48,6 +48,7 @@ const entry = [
   'types/remote-posts.ts',
   'types/spaces.ts',
   'types/stats.ts',
+  'types/tenants.ts',
   'types/url.ts',
   'types/webhooks.ts',
 ];

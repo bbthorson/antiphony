@@ -69,6 +69,9 @@ export const XRPC_NSID = {
     GetRemotePosts: 'dev.antiphony.audio.getRemotePosts',
     // Counts for the calling tenancy (specs/tenancy-stats.md).
     GetStats: 'dev.antiphony.tenant.getStats',
+    // Tenant registration (ATProto-native DID registration).
+    GetTenantRegistration: 'dev.antiphony.tenant.getRegistration',
+    RegisterTenant: 'dev.antiphony.tenant.register',
     // Public service metadata.
     DescribeServer: 'dev.antiphony.server.describeServer',
     // Procedures (POST).

@@ -150,40 +150,6 @@ describe('worker scheduled — the TTL sweep', () => {
         expect(sqlQuery).toHaveBeenCalledWith('select * from antiphony_sweep_expired()');
     });
 
-    it('revalidates every pin for drift on the same trigger', async () => {
-        // Mechanism 4 of the boot-gate replacement, and the only one that
-        // delivers ONGOING custody — today's design checks that solely when a
-        // process happens to restart. It matters most on a low-traffic service,
-        // where lazy validation might not re-check a quiet tenant for days.
-        const worker = await freshWorker();
-        await worker.scheduled(cron, {}, ctx);
-
-        expect(revalidateAllPins).toHaveBeenCalledOnce();
-    });
-
-    it('sweeps even when a pin has drifted', async () => {
-        // Disk reclamation and did:web custody are unrelated concerns, and the
-        // drift report is a log line rather than a throw — a tenant that has
-        // genuinely drifted fails closed at its next request, not here.
-        revalidateAllPins.mockResolvedValueOnce({
-            failures: [{ originAppId: 'vox-pop', did: 'did:web:x', reason: 'did-doc-id-mismatch', kind: 'disproof' }],
-            changes: [
-                {
-                    originAppId: 'vox-pop',
-                    did: 'did:web:x',
-                    acknowledgement: { status: 'changed', expected: 'sha256:aa', observed: 'sha256:bb' },
-                },
-            ],
-        });
-        const worker = await freshWorker();
-
-        await worker.scheduled(cron, {}, ctx);
-        // The sweep specifically, not a query count: this handler also runs the
-        // data-presence probe, so counting queries would make this test fail
-        // whenever an unrelated diagnostic is added to the same trigger.
-        expect(sqlQuery).toHaveBeenCalledWith('select * from antiphony_sweep_expired()');
-    });
-
     it('survives a failing sweep without throwing at the runtime', async () => {
         // The sweep is pure space reclamation — it may run late, partially, or
         // not at all. A throw here would report a Cloudflare-side error on a
@@ -304,31 +270,5 @@ describe('worker queue — the audio-processing consumer', () => {
         expect(good.settled).toEqual(['ack']);
         expect(bad.settled).toEqual(['ack']);
         expect(b.retried).toEqual([]);
-    });
-
-    it('proves custody for the JOB\'s tenant before running it', async () => {
-        // A pass mints `at://` uris through `buildPostUri`, and this runs
-        // outside any request, so no auth middleware populated the snapshot.
-        // Per tenant, not whole-registry: proving everything here would fail
-        // this post over some other tenant's DID.
-        const worker = await freshWorker();
-        await worker.queue(batch([message(JOB).msg]).value, {}, ctx);
-
-        expect(ensureTenantPin).toHaveBeenCalledWith('vox-pop', expect.anything());
-    });
-
-    it('retries a job whose tenant custody cannot be proven', async () => {
-        // Retryable even for a positive disproof a retry cannot fix: three
-        // attempts then the dead letter queue puts the job somewhere visible,
-        // where acking would silently drop a post's processing over a config
-        // error. Losing work is the worse failure.
-        ensureTenantPin.mockRejectedValueOnce(new Error('did-doc-fetch-failed: timeout'));
-        const worker = await freshWorker();
-        const m = message(JOB);
-
-        await worker.queue(batch([m.msg]).value, {}, ctx);
-
-        expect(process_).not.toHaveBeenCalled();
-        expect(m.settled).toEqual(['retry']);
     });
 });

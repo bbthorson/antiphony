@@ -1,12 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { TenantStats } from 'shared/types/stats';
 
-/**
- * Route test for `GET /api/v1/stats`, the REST twin of
- * `dev.antiphony.tenant.getStats`: the credential, no acting actor, and the
- * envelope. The service is mocked; counting is in the Postgres suite.
- */
-
 const zero = { posts: 0, prompts: 0, replies: 0 };
 const STATS: TenantStats = {
     posts: {
@@ -26,15 +20,14 @@ vi.mock('../../../composition.js', () => ({
     }),
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+const TENANT_DID = 'did:web:test-app.example';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
 
 const { app } = await import('../../../app.js');
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example' });
+const { seedTestTenant, testAuthHeader } = await import('../../../lib/testing/test-auth.js');
+await seedTestTenant(TENANT_DID);
 
-const auth = { authorization: `Bearer ${SERVICE_TOKEN}` };
+const auth = async () => ({ authorization: await testAuthHeader(TENANT_DID, 'GET', '/api/v1/stats') });
 
 beforeEach(() => {
     tenantStatsService.getStats.mockReset();
@@ -50,16 +43,18 @@ describe('GET /api/v1/stats', () => {
     });
 
     it('answers the same body as the XRPC query, inside the envelope, with no acting actor', async () => {
-        const res = await app().request('/api/v1/stats', { headers: auth });
+        const res = await app().request('/api/v1/stats', { headers: await auth() });
 
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({ success: true, data: STATS });
-        expect(tenantStatsService.getStats).toHaveBeenCalledWith('test-app');
+        expect(tenantStatsService.getStats).toHaveBeenCalledWith(TENANT_DID);
     });
 
     it('ignores an acting actor rather than refusing it', async () => {
-        const res = await app().request('/api/v1/stats', { headers: { ...auth, 'x-antiphony-acting-actor': 'someone' } });
+        const res = await app().request('/api/v1/stats', {
+            headers: { ...(await auth()), 'x-antiphony-acting-actor': 'someone' },
+        });
         expect(res.status).toBe(200);
-        expect(tenantStatsService.getStats).toHaveBeenCalledWith('test-app');
+        expect(tenantStatsService.getStats).toHaveBeenCalledWith(TENANT_DID);
     });
 });

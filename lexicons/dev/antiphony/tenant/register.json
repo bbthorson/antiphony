@@ -1,0 +1,37 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.tenant.register",
+    "description": "Register or update the calling application's tenant record on this Antiphony deployment. Authenticated with an AT Protocol inter-service JWT signed by the application's #atproto key.",
+    "defs": {
+        "main": {
+            "type": "procedure",
+            "description": "Idempotently registers the calling DID (from the verified JWT `iss`) as a tenant, or updates its metadata (displayName, webhookUrl). Pass `webhookUrl: null` (or omit when updating other fields) to configure webhook delivery.",
+            "input": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "displayName": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "description": "Optional human-readable name for the application."
+                        },
+                        "webhookUrl": {
+                            "type": "string",
+                            "format": "uri",
+                            "maxLength": 2048,
+                            "description": "Optional HTTPS (or loopback HTTP) URL to receive DID-signed webhooks. Omit to leave unchanged or clear by passing an empty string."
+                        }
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "ref",
+                    "ref": "dev.antiphony.tenant.defs#tenantView"
+                }
+            }
+        }
+    }
+}

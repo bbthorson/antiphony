@@ -1,3 +1,5 @@
+import { isSafeTenantSegment } from './blob-path.js';
+
 /**
  * Rendition paths are DERIVED from a source CID and a format:
  *
@@ -77,14 +79,14 @@ export function renditionMimeType(format: RenditionFormat): string {
     return RENDITION_FORMATS[format].mimeType;
 }
 
-/** Sanity pattern for path segments — same as `blob-path.ts`, and for the same reason. */
-const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/;
+/** Sanity pattern for CID segments. */
+const SAFE_CID_SEGMENT = /^[A-Za-z0-9_-]+$/;
 
 /**
  * Derive the storage object path for a rendition. Returns null when either
  * segment is unsafe.
  *
- * Note the format is NOT checked against `SAFE_SEGMENT`: it is a
+ * Note the format is NOT checked against `SAFE_CID_SEGMENT`: it is a
  * `RenditionFormat`, so it is one of this module's own literals by the type
  * system, and re-validating a value that cannot be caller-authored would
  * suggest it might be.
@@ -94,7 +96,7 @@ export function renditionObjectPath(
     sourceCid: string,
     format: RenditionFormat,
 ): string | null {
-    if (!SAFE_SEGMENT.test(originAppId) || !SAFE_SEGMENT.test(sourceCid)) return null;
+    if (!isSafeTenantSegment(originAppId) || !SAFE_CID_SEGMENT.test(sourceCid)) return null;
     return `renditions/${originAppId}/${sourceCid}.${RENDITION_FORMATS[format].extension}`;
 }
 
@@ -112,6 +114,6 @@ export function parseBlobObjectPath(
     const segments = objectPath.split('/');
     if (segments.length !== 3 || segments[0] !== 'blobs') return null;
     const [, originAppId, cid] = segments;
-    if (!SAFE_SEGMENT.test(originAppId) || !SAFE_SEGMENT.test(cid)) return null;
+    if (!isSafeTenantSegment(originAppId) || !SAFE_CID_SEGMENT.test(cid)) return null;
     return { originAppId, cid };
 }

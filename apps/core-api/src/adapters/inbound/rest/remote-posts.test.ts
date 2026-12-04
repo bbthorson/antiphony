@@ -36,9 +36,26 @@ const remotePostService = {
 };
 const dispatchRemoteProcessing = vi.fn(async () => undefined);
 
+const TENANT_DID = 'did:web:test-app.example';
+const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
+
+vi.mock('../../../lib/atproto-service-auth.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../lib/atproto-service-auth.js')>()),
+    verifyAtprotoServiceAuth: async (token: string) =>
+        token === SERVICE_TOKEN
+            ? { ok: true as const, iss: TENANT_DID, claims: { iss: TENANT_DID, aud: 'did:web:api.antiphony.dev', exp: 9999999999 } }
+            : { ok: false as const, reason: 'malformed-token' as const },
+}));
+
 vi.mock('../../../composition.js', () => ({
     servicesFor: () => ({
         remotePostService,
+        tenantService: {
+            find: async (did: string) =>
+                did === TENANT_DID
+                    ? { did, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' }
+                    : null,
+        },
         rateLimitStore: { hit: async () => 'under' as const },
     }),
 }));
@@ -53,13 +70,10 @@ vi.mock('../../../lib/audio-processing.js', async (importOriginal) => ({
             : undefined,
 }));
 
-const SERVICE_TOKEN = 'svc-tok-abcdefghijklmnopqrstuvwxyz012345';
 process.env.LOG_LEVEL = 'silent';
-process.env.ANTIPHONY_APP_TOKENS = `test-app:${SERVICE_TOKEN}`;
+process.env.ANTIPHONY_ALLOWED_APP_DIDS = TENANT_DID;
 
 const { app } = await import('../../../app.js');
-const { seedValidatedPins } = await import('../../../lib/testing/seed-pins.js');
-await seedValidatedPins({ 'test-app': 'did:web:test-app.example' });
 
 const auth = { authorization: `Bearer ${SERVICE_TOKEN}` };
 const json = { ...auth, 'content-type': 'application/json' };
@@ -88,7 +102,7 @@ describe('/api/v1/remote-posts', () => {
 
             expect(res.status).toBe(201);
             expect((await res.json()).data).toMatchObject({ uri: URI, available: true });
-            expect(remotePostService.register).toHaveBeenCalledWith('test-app', { uri: URI, cid: 'bafyreirecord' });
+            expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, { uri: URI, cid: 'bafyreirecord' });
             expect(dispatchRemoteProcessing).not.toHaveBeenCalled();
         });
 
@@ -96,12 +110,12 @@ describe('/api/v1/remote-posts', () => {
             remotePostService.register.mockResolvedValue({ row: ROW, outcome: 'created', dispatch: true });
             await put({ uri: URI, cid: 'bafyreirecord', processing: { transcribe: true } });
 
-            expect(remotePostService.register).toHaveBeenCalledWith('test-app', {
+            expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, {
                 uri: URI,
                 cid: 'bafyreirecord',
                 processing: { transcribe: 'pending' },
             });
-            expect(dispatchRemoteProcessing).toHaveBeenCalledWith('test-app', URI, undefined);
+            expect(dispatchRemoteProcessing).toHaveBeenCalledWith(TENANT_DID, URI, undefined);
         });
 
         it('passes a pushed space record on with its body and bytesFrom', async () => {
@@ -112,7 +126,7 @@ describe('/api/v1/remote-posts', () => {
 
             // Bigger than Phase A's 8 KB: a pushed record carries its text and waveform.
             expect(res.status).toBe(201);
-            expect(remotePostService.register).toHaveBeenCalledWith('test-app', {
+            expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, {
                 uri: spaced,
                 cid: 'bafyreirecord',
                 bytesFrom: 'upload',
@@ -124,7 +138,7 @@ describe('/api/v1/remote-posts', () => {
             remotePostService.register.mockResolvedValue({ row: ROW, outcome: 'created', dispatch: false });
             const spaced = `at:space/did:plc:groupaaaaaaaaaaaaaaaaaaa/game.bardcast.space.campaign/c1/did:plc:abcdefghijklmnopqrstuvwx/dev.antiphony.audio.post/3k`;
             await put({ uri: spaced, cid: 'bafyreirecord', delegationToken: 'eyJhbGciOiJFUzI1NiJ9.e30.c2ln', clientAttestation: 'eyJhbGciOiJFUzI1NiJ9.e30.YXR0' });
-            expect(remotePostService.register).toHaveBeenCalledWith('test-app', {
+            expect(remotePostService.register).toHaveBeenCalledWith(TENANT_DID, {
                 uri: spaced,
                 cid: 'bafyreirecord',
                 delegationToken: 'eyJhbGciOiJFUzI1NiJ9.e30.c2ln',
@@ -166,7 +180,7 @@ describe('/api/v1/remote-posts', () => {
     it('GET returns one post, and passes a 410 through', async () => {
         const ok = await app().request(`/api/v1/remote-posts${q()}`, { headers: auth });
         expect(ok.status).toBe(200);
-        expect(remotePostService.get).toHaveBeenCalledWith('test-app', URI);
+        expect(remotePostService.get).toHaveBeenCalledWith(TENANT_DID, URI);
 
         remotePostService.get.mockRejectedValue(new ServiceError('removed', 410, undefined, 'REMOTE_POST_DELETED'));
         const gone = await app().request(`/api/v1/remote-posts${q()}`, { headers: auth });
@@ -182,7 +196,7 @@ describe('/api/v1/remote-posts', () => {
         });
         expect(res.status).toBe(200);
         expect((await res.json()).data).toMatchObject({ root: { uri: URI }, replies: [{ uri: URI }], nextCursor: URI });
-        expect(remotePostService.thread).toHaveBeenCalledWith('test-app', URI, { limit: 10 });
+        expect(remotePostService.thread).toHaveBeenCalledWith(TENANT_DID, URI, { limit: 10 });
     });
 
     describe('GET /list', () => {
@@ -193,7 +207,7 @@ describe('/api/v1/remote-posts', () => {
             const res = await list();
             expect(res.status).toBe(200);
             expect(await res.json()).toMatchObject({ success: true, data: { posts: [{ uri: URI }], cursor: 'next' } });
-            expect(remotePostService.list).toHaveBeenCalledWith('test-app', {}, { limit: 50 });
+            expect(remotePostService.list).toHaveBeenCalledWith(TENANT_DID, {}, { limit: 50 });
 
             remotePostService.list.mockResolvedValue({ rows: [] });
             remotePostService.hydrate.mockResolvedValue([]);
@@ -206,7 +220,7 @@ describe('/api/v1/remote-posts', () => {
             const query = new URLSearchParams({ repo: 'did:plc:abcdefghijklmnopqrstuvwx', space, kind: 'reply', limit: '5', cursor: 'c' });
             expect((await list(`?${query}`)).status).toBe(200);
             expect(remotePostService.list).toHaveBeenCalledWith(
-                'test-app',
+                TENANT_DID,
                 {
                     repoDid: 'did:plc:abcdefghijklmnopqrstuvwx',
                     space: { authority: 'did:plc:group0000000000000000000', type: 'audio.voxpop.space.replies', skey: '3kprompt' },
@@ -232,10 +246,10 @@ describe('/api/v1/remote-posts', () => {
             const res = await batch([URI]);
             expect(res.status).toBe(200);
             expect(await res.json()).toMatchObject({ success: true, data: { posts: [{ uri: URI }] } });
-            expect(remotePostService.getMany).toHaveBeenCalledWith('test-app', [URI]);
+            expect(remotePostService.getMany).toHaveBeenCalledWith(TENANT_DID, [URI]);
 
             await batch([URI, `${URI}2`]);
-            expect(remotePostService.getMany).toHaveBeenLastCalledWith('test-app', [URI, `${URI}2`]);
+            expect(remotePostService.getMany).toHaveBeenLastCalledWith(TENANT_DID, [URI, `${URI}2`]);
         });
 
         it('refuses none, or more than 25 (400)', async () => {
@@ -253,8 +267,8 @@ describe('/api/v1/remote-posts', () => {
             remotePostService.requestProcessing.mockResolvedValue({ row: ROW, dispatch: true });
             const res = await patch({ processing: { waveform: true } });
             expect(res.status).toBe(200);
-            expect(remotePostService.requestProcessing).toHaveBeenCalledWith('test-app', URI, { waveform: 'pending' });
-            expect(dispatchRemoteProcessing).toHaveBeenCalledWith('test-app', URI, undefined);
+            expect(remotePostService.requestProcessing).toHaveBeenCalledWith(TENANT_DID, URI, { waveform: 'pending' });
+            expect(dispatchRemoteProcessing).toHaveBeenCalledWith(TENANT_DID, URI, undefined);
         });
 
         it('refuses a request that names no stage', async () => {
@@ -283,14 +297,14 @@ describe('/api/v1/remote-posts', () => {
                 removed: 0,
                 changed: 1,
                 remaining: false,
-                toDispatch: [{ originAppId: 'test-app', uri: URI }],
+                toDispatch: [{ originAppId: TENANT_DID, uri: URI }],
             });
             const res = await recheck({ space: SPACE, delegationToken: TOKEN });
 
             expect(res.status).toBe(200);
             expect((await res.json()).data).toEqual({ space: SPACE, checked: 2, removed: 0, changed: 1, remaining: false });
-            expect(remotePostService.recheckSpace).toHaveBeenCalledWith('test-app', SPACE, { delegationToken: TOKEN });
-            expect(dispatchRemoteProcessing).toHaveBeenCalledWith('test-app', URI, undefined);
+            expect(remotePostService.recheckSpace).toHaveBeenCalledWith(TENANT_DID, SPACE, { delegationToken: TOKEN });
+            expect(dispatchRemoteProcessing).toHaveBeenCalledWith(TENANT_DID, URI, undefined);
         });
 
         it('passes a refusal through', async () => {

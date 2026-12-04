@@ -1,29 +1,50 @@
 import { createDidResolver } from '@atproto-labs/did-resolver';
 import { verifySignature } from '@atproto/crypto';
 import { isValidDid, type DidString } from '@atproto/syntax';
+import type { PinCacheKV } from './app-did.js';
+import { logger } from './logger.js';
 
 /**
  * Verify AT Protocol inter-service authentication JWTs
  * (https://atproto.com/specs/xrpc#inter-service-authentication-temporary-specification;
  * specs/xrpc-surface.md D-2).
  *
- * Distinct from `signed-service-auth.ts`, which verifies Antiphony's own
- * tenant-to-Antiphony `X-Antiphony-Service-Auth` header against pinned tenant
- * DID documents. This module verifies standard ATProto service-auth JWTs sent
- * in `Authorization: Bearer <jwt>` by external ATProto services (AppViews,
- * PDSes proxying on behalf of a user).
+ * This is the sole application credential for Antiphony:
+ *   - On `/xrpc/<nsid>`, tokens carry `lxm: "<nsid>"` (standard ATProto service auth).
+ *   - On `/api/v1/*` REST routes, tokens carry `op: "<METHOD> <path>"` while
+ *     clients finish migrating REST calls to XRPC.
  *
  * ## Order of operations
  *
- * Structure → claims shape (`iss` DID) → key resolution → **signature** →
- * temporal & scope claims (`aud`, `lxm`, `exp`, `iat`). Nothing is trusted
- * before the signature verifies against the issuer's `#atproto` key.
+ * Structure → claims shape (`iss` DID) → key resolution (cached isolate + KV) →
+ * **signature** → temporal & scope claims (`aud`, `lxm`/`op`, `exp`, `iat`).
+ * Nothing is trusted before the signature verifies against the issuer's
+ * `#atproto` key.
  */
 
 const DOC_TIMEOUT_MS = 5_000;
 const CLOCK_SKEW_SEC = 30;
 const MAX_LIFETIME_SEC = 600; // 10 minutes
 const ALLOWED_ALGS = new Set(['ES256', 'ES256K']);
+
+const KEY_FRESH_MS = 60 * 60 * 1000; // 1 hour
+const KEY_STALE_TOLERANCE_MS = 24 * 60 * 60 * 1000; // 24 hours
+const KEY_RETRY_BACKOFF_MS = 60 * 1000; // 1 minute
+
+export type RequestOperation =
+    | { kind: 'xrpc'; lxm: string }
+    | { kind: 'rest'; op: string };
+
+/**
+ * Derive the expected operation from an HTTP method and path (without query string).
+ */
+export function requestOperation(method: string, path: string): RequestOperation {
+    const XRPC_PREFIX = '/xrpc/';
+    if (path.startsWith(XRPC_PREFIX)) {
+        return { kind: 'xrpc', lxm: path.slice(XRPC_PREFIX.length) };
+    }
+    return { kind: 'rest', op: `${method.toUpperCase()} ${path}` };
+}
 
 export type AtprotoServiceAuthFailure =
     | 'malformed-token'
@@ -35,6 +56,7 @@ export type AtprotoServiceAuthFailure =
     | 'bad-signature'
     | 'audience-mismatch'
     | 'lxm-mismatch'
+    | 'op-mismatch'
     | 'expired'
     | 'not-yet-valid'
     | 'lifetime-too-long';
@@ -45,6 +67,7 @@ export interface AtprotoServiceAuthClaims {
     exp: number;
     iat?: number;
     lxm?: string;
+    op?: string;
     jti?: string;
 }
 
@@ -56,13 +79,35 @@ export interface VerifyAtprotoServiceAuthOptions {
     /** This deployment's own service DID (`did:web:api.antiphony.dev`). */
     expectedAudience: string | undefined;
     /** The XRPC NSID being called (`dev.antiphony.audio.getPost`, etc.). */
-    expectedLxm: string;
+    expectedLxm?: string;
+    /** The REST operation being called (`POST /api/v1/posts`, etc.). */
+    expectedOp?: string;
+    /** Shared KV namespace (`PIN_CACHE`) for caching resolved `#atproto` keys across isolates. */
+    kv?: PinCacheKV;
     /** Override current epoch seconds (tests). */
     nowSec?: number;
     /** Override DID → `#atproto` `did:key:...` resolution (tests). */
     resolveDidKey?: (iss: string) => Promise<string | null>;
     /** Override `fetch` used by the default DID resolver (tests). */
     fetchImpl?: typeof fetch;
+}
+
+interface CachedDidKey {
+    didKey: string;
+    resolvedAt: number;
+    retryNotBefore?: number;
+}
+
+const didKeyCache = new Map<string, CachedDidKey>();
+
+/** Test hook: pre-populate the DID → `#atproto` `did:key:...` cache without network I/O. */
+export function seedDidKeyCache(did: string, didKey: string, nowMs: number = Date.now()): void {
+    didKeyCache.set(did, { didKey, resolvedAt: nowMs });
+}
+
+/** Test hook: clear the isolate-local DID key cache. */
+export function resetDidKeyCache(): void {
+    didKeyCache.clear();
 }
 
 function decodeBase64Url(segment: string): Uint8Array | null {
@@ -92,7 +137,6 @@ function isDisallowedDidHost(hostname: string): boolean {
     if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
         return true;
     }
-    // IPv4 private / loopback / link-local / CGNAT / unspecified ranges
     if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) {
         const [a, b] = h.split('.').map(Number);
         if (
@@ -107,7 +151,6 @@ function isDisallowedDidHost(hostname: string): boolean {
             return true;
         }
     }
-    // IPv6 loopback, link-local, unique local, IPv4-mapped
     if (h.includes(':')) {
         if (
             h === '::1' ||
@@ -163,6 +206,68 @@ async function defaultResolveDidKey(iss: string, fetchImpl: typeof fetch): Promi
     return null;
 }
 
+async function readKvDidKey(kv: PinCacheKV, did: string): Promise<CachedDidKey | null> {
+    try {
+        const raw = (await kv.get(`didkey:${did}`, 'json')) as CachedDidKey | null;
+        return raw && typeof raw.didKey === 'string' && typeof raw.resolvedAt === 'number' ? raw : null;
+    } catch (err) {
+        logger.warn({ err, did }, '[atproto-service-auth] DID key cache read failed');
+        return null;
+    }
+}
+
+async function writeKvDidKey(kv: PinCacheKV, did: string, entry: CachedDidKey): Promise<void> {
+    try {
+        await kv.put(`didkey:${did}`, JSON.stringify(entry), {
+            expirationTtl: Math.floor(KEY_STALE_TOLERANCE_MS / 1000),
+        });
+    } catch (err) {
+        logger.warn({ err, did }, '[atproto-service-auth] DID key cache write failed');
+    }
+}
+
+/**
+ * Resolve an issuer's `#atproto` `did:key:...` with isolate-local + KV caching.
+ * Serves stale keys within 24h on transient resolution outages.
+ */
+async function resolveDidKeyCached(
+    iss: string,
+    opts: { kv?: PinCacheKV; fetchImpl: typeof fetch; nowMs: number },
+): Promise<{ ok: true; didKey: string | null } | { ok: false }> {
+    const local = didKeyCache.get(iss);
+    if (local && opts.nowMs - local.resolvedAt < KEY_FRESH_MS) {
+        return { ok: true, didKey: local.didKey };
+    }
+    if (local && local.retryNotBefore !== undefined && opts.nowMs < local.retryNotBefore) {
+        return { ok: true, didKey: local.didKey };
+    }
+
+    if (!local && opts.kv) {
+        const kvEntry = await readKvDidKey(opts.kv, iss);
+        if (kvEntry && opts.nowMs - kvEntry.resolvedAt < KEY_FRESH_MS) {
+            didKeyCache.set(iss, kvEntry);
+            return { ok: true, didKey: kvEntry.didKey };
+        }
+    }
+
+    try {
+        const didKey = await defaultResolveDidKey(iss, opts.fetchImpl);
+        if (didKey) {
+            const entry: CachedDidKey = { didKey, resolvedAt: opts.nowMs };
+            didKeyCache.set(iss, entry);
+            if (opts.kv) await writeKvDidKey(opts.kv, iss, entry);
+        }
+        return { ok: true, didKey };
+    } catch {
+        const lastGood = local ?? (opts.kv ? await readKvDidKey(opts.kv, iss) : null);
+        if (lastGood && opts.nowMs - lastGood.resolvedAt < KEY_STALE_TOLERANCE_MS) {
+            didKeyCache.set(iss, { ...lastGood, retryNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
+            return { ok: true, didKey: lastGood.didKey };
+        }
+        return { ok: false };
+    }
+}
+
 export async function verifyAtprotoServiceAuth(
     token: string,
     opts: VerifyAtprotoServiceAuthOptions,
@@ -207,6 +312,12 @@ export async function verifyAtprotoServiceAuth(
     if (payload.lxm !== undefined && typeof payload.lxm !== 'string') {
         return { ok: false, reason: 'malformed-claims' };
     }
+    if (payload.op !== undefined && typeof payload.op !== 'string') {
+        return { ok: false, reason: 'malformed-claims' };
+    }
+    if (payload.lxm !== undefined && payload.op !== undefined) {
+        return { ok: false, reason: 'malformed-claims' };
+    }
 
     const claims: AtprotoServiceAuthClaims = {
         iss: payload.iss,
@@ -214,18 +325,30 @@ export async function verifyAtprotoServiceAuth(
         exp: payload.exp,
         ...(typeof payload.iat === 'number' ? { iat: payload.iat } : {}),
         ...(typeof payload.lxm === 'string' ? { lxm: payload.lxm } : {}),
+        ...(typeof payload.op === 'string' ? { op: payload.op } : {}),
         ...(typeof payload.jti === 'string' ? { jti: payload.jti } : {}),
     };
 
+    const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
+
     // Resolve key and verify cryptographic signature BEFORE checking claims.
     let didKey: string | null;
-    try {
-        didKey = opts.resolveDidKey
-            ? await opts.resolveDidKey(claims.iss)
-            : await defaultResolveDidKey(claims.iss, opts.fetchImpl ?? fetch);
-    } catch {
-        return { ok: false, reason: 'did-resolution-failed' };
+    if (opts.resolveDidKey) {
+        try {
+            didKey = await opts.resolveDidKey(claims.iss);
+        } catch {
+            return { ok: false, reason: 'did-resolution-failed' };
+        }
+    } else {
+        const resolved = await resolveDidKeyCached(claims.iss, {
+            kv: opts.kv,
+            fetchImpl: opts.fetchImpl ?? fetch,
+            nowMs: nowSec * 1000,
+        });
+        if (!resolved.ok) return { ok: false, reason: 'did-resolution-failed' };
+        didKey = resolved.didKey;
     }
+
     if (!didKey) {
         return { ok: false, reason: 'no-atproto-key' };
     }
@@ -245,11 +368,13 @@ export async function verifyAtprotoServiceAuth(
     if (claims.aud !== opts.expectedAudience) {
         return { ok: false, reason: 'audience-mismatch' };
     }
-    if (claims.lxm !== opts.expectedLxm) {
+    if (opts.expectedLxm !== undefined && claims.lxm !== opts.expectedLxm) {
         return { ok: false, reason: 'lxm-mismatch' };
     }
+    if (opts.expectedOp !== undefined && claims.op !== opts.expectedOp) {
+        return { ok: false, reason: 'op-mismatch' };
+    }
 
-    const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
     if (claims.exp + CLOCK_SKEW_SEC < nowSec) {
         return { ok: false, reason: 'expired' };
     }

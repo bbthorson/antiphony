@@ -24,6 +24,7 @@ import {
 import { ProcessingRequestSchema, ProcessingViewSchema } from './processing';
 import { ScopedSpaceKeySchema, SpaceKeySchema } from './spaces';
 import { PostStatsSchema, StatCountsSchema, StatWindowsSchema, TenantStatsSchema } from './stats';
+import { RegisterTenantRequestSchema, TenantViewSchema } from './tenants';
 import {
     DeleteRemotePostResultSchema,
     RecheckRemoteSpaceRequestSchema,
@@ -404,6 +405,8 @@ const CASES: ParityCase[] = [
     { lexicon: 'dev.antiphony.tenant.defs#windows', schema: StatWindowsSchema },
     { lexicon: 'dev.antiphony.tenant.defs#postStats', schema: PostStatsSchema },
     { lexicon: 'dev.antiphony.tenant.getStats#main', part: 'output', schema: TenantStatsSchema },
+    { lexicon: 'dev.antiphony.tenant.defs#tenantView', schema: TenantViewSchema },
+    { lexicon: 'dev.antiphony.tenant.register#main', part: 'input', schema: RegisterTenantRequestSchema },
 
     // Procedure inputs: the body each XRPC procedure validates with.
     {

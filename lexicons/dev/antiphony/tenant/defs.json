@@ -58,6 +58,39 @@
                     "description": "The rows created recently."
                 }
             }
+        },
+        "tenantView": {
+            "type": "object",
+            "description": "A registered application (tenant) on this Antiphony deployment, identified by its AT Protocol DID.",
+            "required": ["did", "createdAt", "updatedAt"],
+            "properties": {
+                "did": {
+                    "type": "string",
+                    "format": "did",
+                    "description": "The application's AT Protocol DID (its tenancy key)."
+                },
+                "displayName": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "description": "Optional human-readable application name."
+                },
+                "webhookUrl": {
+                    "type": "string",
+                    "format": "uri",
+                    "maxLength": 2048,
+                    "description": "Optional HTTPS (or loopback HTTP) URL where Antiphony POSTs DID-signed enrichment and deletion webhooks."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "When the application first registered."
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "When the application's registration was last updated."
+                }
+            }
         }
     }
 }

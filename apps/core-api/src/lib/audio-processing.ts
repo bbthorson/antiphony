@@ -5,7 +5,6 @@ import {
 } from '@antiphony/core/services/audio-processing';
 import { resolveQuestionSets } from '@antiphony/core/assess/question-sets';
 import type { ProcessingDispatchPort } from '@antiphony/core/ports/processing-dispatch';
-import type { ProcessingNotifierPort } from '@antiphony/core/ports/processing-notifier';
 import {
     PROCESSING_STAGES,
     type ProcessingRequest,
@@ -29,7 +28,6 @@ import {
 } from './provider-registry.js';
 import { tenantAssessSets } from './tenant-provider-config.js';
 import { inlineDispatcher } from '../adapters/outbound/dispatch/inline.js';
-import { webhookNotifier } from '../adapters/outbound/webhook/notifier.js';
 import { noopDispatcher } from '../adapters/outbound/dispatch/noop.js';
 import { logger } from './logger.js';
 
@@ -177,20 +175,6 @@ export function hasPendingStage(state: ProcessingStageMap | undefined): boolean 
 }
 
 /**
- * The outbound stage-settled notifier for this deployment. Always the webhook
- * adapter: it resolves each tenant's `{url, secret}` per event and no-ops for a
- * tenant with none configured, so a deployment with no webhooks wired needs no
- * separate branch here — absence is handled tenant-by-tenant inside the adapter.
- *
- * Resolved per-invocation (like `resolveProviders`) so env-driven config takes
- * effect in tests and across restarts without a module-load singleton. The
- * worker route builds its own `AudioProcessingService` and calls this directly.
- */
-export function resolveNotifier(): ProcessingNotifierPort {
-    return webhookNotifier(logger);
-}
-
-/**
  * The durable dispatcher for this runtime, if it has one.
  *
  * Installed rather than imported (worker.ts installs the Cloudflare Queues
@@ -238,12 +222,13 @@ function resolveDispatcher(
                 '[audio-processing] ANTIPHONY_PROCESSING_INLINE=true is not permitted in production; ignoring',
             );
         } else {
+            const services = servicesFor(env);
             return inlineDispatcher(
-                servicesFor(env).audioProcessingDeps,
+                services.audioProcessingDeps,
                 resolveProviders(originAppId),
                 logger,
-                resolveNotifier(),
-                servicesFor(env).remoteProcessingDeps,
+                services.notifier,
+                services.remoteProcessingDeps,
             );
         }
     }

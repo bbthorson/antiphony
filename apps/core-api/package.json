@@ -13,8 +13,6 @@
     "//build": "Only regenerates the OpenAPI documents now. The Node bundle went with src/index.ts — `wrangler deploy` bundles the Worker itself, and `check:worker-bundle` is what guards that artifact.",
     "build": "npm run gen:openapi",
     "gen:openapi": "tsx scripts/generate-openapi.ts",
-    "//validate:pins": "Deploy-time gate: proves every ANTIPHONY_APP_DIDS pin against its did:web document before anything ships. Mechanism 1 of the boot-gate replacement — see the script.",
-    "validate:pins": "tsx scripts/validate-pins.ts",
     "//generate:service-key": "Prints a new P-256 key for Antiphony's DID document (/.well-known/did.json): the private key for `wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY` and the public Multikey for the ANTIPHONY_SERVICE_PUBLIC_KEY var. Stdout only, writes no file; run it where the output is not logged.",
     "generate:service-key": "tsx scripts/generate-service-key.ts",
     "typecheck": "tsc --noEmit",
