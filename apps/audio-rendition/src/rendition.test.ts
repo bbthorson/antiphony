@@ -90,11 +90,18 @@ describe('parseRequest', () => {
         expect(parseRequest({ ...REQ })).toEqual(REQ);
     });
 
+    it('accepts an AT Protocol DID as originAppId', () => {
+        const req = { originAppId: 'did:web:did.voxpop.audio', cid: 'bafkreiabc', format: 'mp3' };
+        expect(parseRequest(req)).toEqual(req);
+    });
+
     const REJECTED: [unknown, string][] = [
         [{ cid: 'bafkreiabc', format: 'mp3' }, 'no originAppId'],
         [{ originAppId: 'vox-pop', format: 'mp3' }, 'no cid'],
         [{ originAppId: 'vox-pop', cid: 'bafkreiabc' }, 'no format'],
         [{ originAppId: 'vox/pop', cid: 'bafkreiabc', format: 'mp3' }, 'a slash in the tenant'],
+        [{ originAppId: 'did:web:a..b', cid: 'bafkreiabc', format: 'mp3' }, 'traversal in the tenant'],
+        [{ originAppId: '.hidden', cid: 'bafkreiabc', format: 'mp3' }, 'leading dot in the tenant'],
         [{ originAppId: 'vox-pop', cid: '../secrets', format: 'mp3' }, 'traversal in the cid'],
         [{ originAppId: 'vox-pop', cid: 'baf.kreiabc', format: 'mp3' }, 'a dot in the cid'],
         [{ originAppId: '', cid: 'bafkreiabc', format: 'mp3' }, 'an empty tenant'],

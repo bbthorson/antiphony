@@ -144,4 +144,29 @@ describe('r2BlobStore', () => {
             expect(store.extractObjectPath('not a url')).toBeNull();
         });
     });
+
+    describe('legacy voxpop prefix fallback', () => {
+        it('falls back to blobs/voxpop/{cid} for openStream, stat, and download when the DID key is absent', async () => {
+            const payload = new Uint8Array([1, 2, 3, 4]);
+            await store.upload(payload, 'blobs/voxpop/bafkreiold', 'audio/webm');
+
+            const st = await store.stat('blobs/did:web:did.voxpop.audio/bafkreiold');
+            expect(st).toMatchObject({ size: 4, mimeType: 'audio/webm' });
+
+            const downloaded = await store.download('blobs/did:web:did.voxpop.audio/bafkreiold');
+            expect(downloaded).toEqual(payload);
+
+            const streamed = await store.openStream('blobs/did:web:did.voxpop.audio/bafkreiold');
+            expect(streamed).not.toBeNull();
+            expect(streamed!.size).toBe(4);
+        });
+
+        it('deletes both the DID key and the legacy voxpop key', async () => {
+            await store.upload(new Uint8Array([9]), 'blobs/voxpop/bafkreidel', 'audio/webm');
+            await store.delete(['blobs/did:web:did.voxpop.audio/bafkreidel']);
+
+            expect(await store.stat('blobs/voxpop/bafkreidel')).toBeNull();
+            expect(await store.stat('blobs/did:web:did.voxpop.audio/bafkreidel')).toBeNull();
+        });
+    });
 });

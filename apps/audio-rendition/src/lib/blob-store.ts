@@ -104,10 +104,30 @@ function objectUrl(base: string, objectPath: string): string {
     return `${base}/${objectPath.split('/').map(encodeURIComponent).join('/')}`;
 }
 
+const LEGACY_TENANT_PREFIXES: ReadonlyArray<readonly [did: string, slug: string]> = [
+    ['did:web:did.voxpop.audio', 'voxpop'],
+];
+
+function legacyObjectPath(objectPath: string): string | null {
+    for (const [did, slug] of LEGACY_TENANT_PREFIXES) {
+        if (objectPath.startsWith(`blobs/${did}/`)) {
+            return `blobs/${slug}/${objectPath.slice(`blobs/${did}/`.length)}`;
+        }
+        if (objectPath.startsWith(`renditions/${did}/`)) {
+            return `renditions/${slug}/${objectPath.slice(`renditions/${did}/`.length)}`;
+        }
+    }
+    return null;
+}
+
 const r2BlobStore: BlobStore = {
     async read(objectPath) {
         const { aws, base } = connection();
-        const res = await aws.fetch(objectUrl(base, objectPath));
+        let res = await aws.fetch(objectUrl(base, objectPath));
+        if (res.status === 404) {
+            const legacy = legacyObjectPath(objectPath);
+            if (legacy) res = await aws.fetch(objectUrl(base, legacy));
+        }
         if (res.status === 404) return null;
         if (!res.ok) {
             throw new Error(`[blob-store] read failed (${res.status}) for ${objectPath}`);
@@ -117,7 +137,11 @@ const r2BlobStore: BlobStore = {
 
     async head(objectPath) {
         const { aws, base } = connection();
-        const res = await aws.fetch(objectUrl(base, objectPath), { method: 'HEAD' });
+        let res = await aws.fetch(objectUrl(base, objectPath), { method: 'HEAD' });
+        if (res.status === 404) {
+            const legacy = legacyObjectPath(objectPath);
+            if (legacy) res = await aws.fetch(objectUrl(base, legacy), { method: 'HEAD' });
+        }
         if (res.status === 404) return null;
         if (!res.ok) {
             throw new Error(`[blob-store] head failed (${res.status}) for ${objectPath}`);
