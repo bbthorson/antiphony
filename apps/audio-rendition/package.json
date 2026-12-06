@@ -17,14 +17,14 @@
   "dependencies": {
     "@hono/node-server": "^2.1.7",
     "aws4fetch": "^1.0.20",
-    "hono": "^4.13.18"
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
-    "globals": "^17.14.0",
+    "globals": "^17.15.0",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.74.0",

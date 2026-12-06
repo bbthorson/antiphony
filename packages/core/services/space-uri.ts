@@ -1,5 +1,3 @@
-import { fromLegacySpaceUri } from '@atproto/syntax';
-
 /**
  * The space URI forms, and the one place Antiphony reads the old one
  * (specs/spaces-beta-readiness.md, "The URI format").
@@ -20,9 +18,11 @@ import { fromLegacySpaceUri } from '@atproto/syntax';
  * and migration 0012 does the same in SQL for the generated columns built
  * from them.
  *
- * Upstream drops old-form parsing at the beta, so this module keeps no parser
- * of its own for it: `fromLegacySpaceUri` is upstream's, and is temporary too.
+ * Upstream dropped `fromLegacySpaceUri` in `@atproto/syntax` 0.8.0 (the Spaces
+ * beta release), so this small rewrite stays here for alpha-era stored rows.
  */
+
+const LEGACY_SPACE_URI = /^at:\/\/([^/]+)\/space\/(.+)$/;
 
 /**
  * A URI in the current form: an alpha-era space URI rewritten to `at:space/`,
@@ -31,5 +31,6 @@ import { fromLegacySpaceUri } from '@atproto/syntax';
  * current form.
  */
 export function normalizeAtUri(uri: string): string {
-    return fromLegacySpaceUri(uri) ?? uri;
+    const match = LEGACY_SPACE_URI.exec(uri);
+    return match ? `at:space/${match[1]}/${match[2]}` : uri;
 }
