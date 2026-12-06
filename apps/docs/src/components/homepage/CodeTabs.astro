@@ -25,24 +25,18 @@ const tabs = [
 		}),
 	},
 	{
-		id: 'rest',
-		label: 'REST API',
-		file: 'POST /api/v1/posts',
-		code: `// Your server creates the post on behalf of the user who recorded it.
-const res = await fetch("https://api.antiphony.dev/api/v1/posts", {
-  method: "POST",
-  headers: {
-    "Authorization": \`Bearer \${serviceToken}\`,
-    "X-Antiphony-Acting-Actor": "did:plc:alice12345",
-    "Content-Type": "application/json"
-  },
-  body: JSON.stringify({
+		id: 'xrpc',
+		label: 'XRPC API',
+		file: 'POST /xrpc/dev.antiphony.audio.createPost',
+		code: `// Your server signs a short-lived ES256 ATProto service-auth JWT via @antiphony/client.
+const { uri, cid } = await client.createPost(
+  {
     text: "First-job advice?",
     embed: { $type: "dev.antiphony.embed.audio", audio, durationMs: 42000, waveform },
     processing: { transcribe: true }
-  })
-});
-const { data } = await res.json();`,
+  },
+  { actor: "user-alice", actorDid: "did:plc:alice12345" }
+);`,
 	},
 	{
 		id: 'capture',

@@ -12,7 +12,7 @@ It sits behind podcaster audience questions, "leave a voice note" embeds, audio 
 Antiphony is **pre-1.0 (`0.x`)**. Tenants on `api.antiphony.dev` are provisioned by the operator (there is no self-serve signup yet), or you can [run your own](/self-hosting/quick-start/).
 
 :::tip[The lexicon is the contract]
-The most important thing Antiphony defines is a set of **AT Protocol lexicons** under the `dev.antiphony.*` namespace — chiefly `dev.antiphony.audio.post` and the `dev.antiphony.embed.audio` attachment. Every REST and XRPC shape is derived from them. Start at [The Antiphony lexicons](/lexicons/overview/).
+The most important thing Antiphony defines is a set of **AT Protocol lexicons** under the `dev.antiphony.*` namespace — chiefly `dev.antiphony.audio.post` and the `dev.antiphony.embed.audio` attachment. Every XRPC method and wire shape is derived from them. Start at [The Antiphony lexicons](/lexicons/overview/).
 :::
 
 ## The one record at the center
@@ -27,10 +27,11 @@ The reference deployment runs on **Cloudflare Workers**, with **Neon Postgres** 
 
 ## What's in the open core
 
-- **Hono HTTP service** at `apps/core-api/` — the `/api/v1/*` REST and `/xrpc/dev.antiphony.*` XRPC surfaces.
+- **Hono HTTP service** at `apps/core-api/` — the `/xrpc/dev.antiphony.*` XRPC surface and the `GET /api/v1/audio` playback proxy.
+- **Typed XRPC client** at `packages/client/` (`@antiphony/client`) — framework-free XRPC client with WebCrypto ES256 service-auth signing.
 - **Service bindings** at `packages/core/` — pure TypeScript services (`AudioPostService`, `AudioProcessingService`, `StorageService`, …) with pluggable dependency interfaces. Swap in your own backend without touching the route layer.
-- **Shared types and Zod schemas** at `packages/shared/` — records, views, and request codecs. The same schemas validate the wire format, generate the API reference, and mirror the lexicons.
-- **Lexicons** at `lexicons/dev/antiphony/` — the portable AT Protocol record definitions.
+- **Shared types and Zod schemas** at `packages/shared/` — records, views, webhook verification, and request codecs mirrored to the lexicons.
+- **Lexicons** at `lexicons/dev/antiphony/` — the portable AT Protocol record and XRPC method definitions.
 
 ## What's intentionally not in the open core
 

@@ -1,0 +1,48 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.tenant.listDids",
+    "description": "List the calling tenant's registered DIDs, newest first.",
+    "defs": {
+        "main": {
+            "type": "query",
+            "description": "Returns one page of the calling tenant's DID registrations, newest first. The tenant's own app DID is not listed.",
+            "parameters": {
+                "type": "params",
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200,
+                        "default": 50,
+                        "description": "Maximum number of registrations to return (1-200, default 50)."
+                    },
+                    "cursor": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "description": "Opaque cursor from the previous page."
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["dids"],
+                    "properties": {
+                        "dids": {
+                            "type": "array",
+                            "items": {
+                                "type": "ref",
+                                "ref": "dev.antiphony.tenant.defs#tenantDidView"
+                            }
+                        },
+                        "cursor": {
+                            "type": "string",
+                            "description": "Opaque cursor for the next page; omitted on the last page."
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

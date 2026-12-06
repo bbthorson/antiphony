@@ -3,7 +3,7 @@ title: Quick start
 description: Run Antiphony's core locally on the Workers runtime against a Postgres database.
 ---
 
-This guide gets you from a fresh clone to a running `/api/v1/*` service on the same runtime the hosted deployment uses.
+This guide gets you from a fresh clone to a running `/xrpc/*` service on the same runtime the hosted deployment uses.
 
 :::note[What changed]
 Antiphony used to ship a Firestore-backed composition root and a Firebase-emulator quick start. It no longer does. The core runs on **Cloudflare Workers** against **Postgres** for records and an **R2 bucket** for audio blobs, and `wrangler dev` simulates the Cloudflare bindings on your machine — so there are no emulators to install and no JDK to have on your PATH. The one thing it cannot simulate is the database.
@@ -48,32 +48,40 @@ The schema is the numbered files in `apps/core-api/migrations/`, applied in file
 How to write a migration is in `apps/core-api/db/README.md`.
 :::
 
-## 3. Pin your tenant's app DID
+## 3. Publish your app DID
 
-Antiphony is the repo owner for the records it writes, so every post's `at://` URI is authored under a **tenant app DID** (`at://did:web:<your-domain>/dev.antiphony.audio.post/<rkey>` — see [the lexicons](/lexicons/overview/#how-faithful-is-this-to-at-protocol)). That DID is pinned per tenant via `ANTIPHONY_APP_DIDS`, and the core **proves custody of it before any handler runs**.
+Every tenant is identified by its **AT Protocol DID** (`did:web:...` or `did:plc:...`), which is both its authentication identity (`iss` in every service-auth JWT) and its `at://` authority (`at://<your-app-did>/dev.antiphony.audio.post/<rkey>`).
 
-Serve this at `https://<your-domain>/.well-known/did.json`:
+Generate a P-256 keypair and serve a DID document at `https://<your-domain>/.well-known/did.json` with a `#atproto` Multikey `verificationMethod` and `#atproto_space_host` service entry:
 
 ```json
 {
+  "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/security/multikey/v1"
+  ],
   "id": "did:web:<your-domain>",
+  "verificationMethod": [
+    {
+      "id": "did:web:<your-domain>#atproto",
+      "type": "Multikey",
+      "controller": "did:web:<your-domain>",
+      "publicKeyMultibase": "z..."
+    }
+  ],
   "service": [
     {
-      "id": "#atproto_pds",
-      "type": "AtprotoPersonalDataServer",
+      "id": "#atproto_space_host",
+      "type": "AtprotoSpaceHost",
       "serviceEndpoint": "https://<your-antiphony-host>"
     }
   ]
 }
 ```
 
-:::caution[This step has no offline shortcut]
-`did:web` resolution is **HTTPS-only** by specification, so `did:web:localhost%3A8787` cannot resolve, and there is no flag to skip the check. A purely local pin isn't possible today.
-
-The failure mode is worth knowing, because the two halves fail differently. An **unproven** pin fails the request with **503** — the credential was fine, our ability to serve that tenant safely is what's missing, and it's retryable. An **empty** pin set fails later and quieter: the service starts healthy and every post read and write returns `no validated app DID for tenant "<id>"`.
+:::caution[HTTPS-only resolution]
+`did:web` resolution is **HTTPS-only** by specification, so `did:web:localhost%3A8787` cannot resolve. Use a domain you control (or a `did:plc`).
 :::
-
-Setting `ANTIPHONY_PDS_HOST` (step 4) tightens this further — with it, the core also requires the DID document's `serviceEndpoint` to point back at your deployment, not merely to exist.
 
 ## 4. Configure and start `core-api`
 
@@ -82,8 +90,7 @@ Worker secrets are not environment variables, so local config goes in `apps/core
 ```bash
 # apps/core-api/.dev.vars
 DATABASE_URL="postgresql://…@ep-….neon.tech/neondb?sslmode=require"
-ANTIPHONY_APP_TOKENS="local:a-local-dev-token-at-least-32-chars-long"
-ANTIPHONY_APP_DIDS="local:did:web:your-domain.example"
+ANTIPHONY_ALLOWED_APP_DIDS="did:web:your-domain.example"
 ANTIPHONY_PUBLIC_BASE_URL="http://localhost:8787"
 ```
 
@@ -101,62 +108,47 @@ curl http://localhost:8787/health
 #    "backend":"postgres","records":"empty","blobs":"empty"}
 ```
 
-Read `backend` and the two presence fields rather than `ok` alone. `ok:true` is true of any process that started; `backend` says which store you are actually talking to, and `records`/`blobs` say whether it has anything in it — which is the question that went unanswered for twenty minutes during the production cutover while `/health` reported a cheerful `ok:true` over an empty database and an empty bucket.
+`ANTIPHONY_PUBLIC_BASE_URL` is required: the audio proxy streams bytes rather than redirecting, so `AudioEmbedView.url` is an absolute URL pointing back at this service.
 
-`ANTIPHONY_PUBLIC_BASE_URL` is required, not cosmetic: the audio proxy streams bytes rather than redirecting, so `AudioEmbedView.url` is an absolute URL pointing back at this service. Without it, a post with audio hydrates with no embed at all.
+## 5. Register your tenant and call XRPC
 
-Those two `local:` entries describe one tenant: `ANTIPHONY_APP_TOKENS` is the credential it authenticates with, `ANTIPHONY_APP_DIDS` is the `at://` authority it writes under. A tenant needs **both** — core-api warns about a tenant configured in only one. Tenancy comes from the credential; there's no deployment-level default.
+Use [`@antiphony/client`](https://github.com/bbthorson/antiphony/tree/master/packages/client) to sign ES256 ATProto inter-service JWTs and call `/xrpc/*`:
 
-## 5. Hit a real endpoint
+```ts
+import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@antiphony/client';
 
-Every data route requires your **service token**. There's no end-user sign-in to do: your app authenticates as itself and asserts which of *its* users is acting (see [Authentication](/api/overview/#authentication)).
+const privateKey = await importPrivateKeyPkcs8(process.env.ANTIPHONY_APP_PRIVATE_KEY!);
+const client = createAntiphonyClient({
+    baseUrl: 'http://localhost:8787',
+    defaultActor: 'local-user-1',
+    signServiceAuth: createServiceAuthSigner({
+        iss: 'did:web:your-domain.example',
+        aud: 'did:web:localhost',
+        privateKey,
+    }),
+});
 
-```bash
-TOKEN=a-local-dev-token-at-least-32-chars-long
+// 1. Register your allowlisted DID once (idempotent)
+await client.registerTenant({ displayName: 'Local Dev' });
 
-# 1. Upload audio (returns a content-addressed blob ref to embed).
-#    Max 25 MB, and the MIME type must be one core-api accepts.
-curl -X POST http://localhost:8787/api/v1/audio/upload \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Antiphony-Acting-Actor: local-user-1" \
-  -F "file=@your-clip.wav;type=audio/wav"
-# → {"success":true,"data":{"blob":{"$type":"blob","ref":{"$link":"bafkrei…"},
-#                                   "mimeType":"audio/wav","size":8044}}}
+// 2. Upload audio (returns a content-addressed blob ref)
+const { blob } = await client.uploadAudio({ bytes, contentType: 'audio/wav' });
 
-# 2. Create the post, with that blob ref as the embed's `audio`
-curl -X POST http://localhost:8787/api/v1/posts \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Antiphony-Acting-Actor: local-user-1" \
-  -H "Content-Type: application/json" \
-  -d '{ "text": "What should we cover next?",
-        "embed": { "$type": "dev.antiphony.embed.audio", "audio": { …blob from above… } } }'
-# → {"success":true,"data":{"postId":"3mrj6z52xwsj7"}}
+// 3. Create the post
+const { uri } = await client.createPost({
+    text: 'What should we cover next?',
+    embed: { $type: 'dev.antiphony.embed.audio', audio: blob },
+});
 
-# 3. Read it back, hydrated
-curl "http://localhost:8787/api/v1/posts/3mrj6z52xwsj7" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Antiphony-Acting-Actor: local-user-1"
+// 4. Read it back, hydrated
+const postId = uri.slice(uri.lastIndexOf('/') + 1);
+const view = await client.getPost(postId);
 ```
-
-The read returns the post under your pinned authority, with the acting actor stamped as the opaque `authorId`:
-
-```json
-{
-    "uri": "at://did:web:your-domain.example/dev.antiphony.audio.post/3mrj6z52xwsj7",
-    "cid": "bafyreifiw3szxfexpsmwy5fzeyqhu73zunk74pmeoqjjicysniki4sehgi",
-    "kind": "prompt",
-    "authorId": "local-user-1",
-    "record": { "text": "What should we cover next?", "createdAt": "…" },
-    "viewer": { "isAuthor": true, "canReply": true }
-}
-```
-
-Note the acting-actor header on the read as well: it's what populates `viewer`. Drop it and you get the same post with an anonymous, viewer-less projection.
 
 :::note[Playback works locally now]
-`embed.url` used to be a signed Cloud Storage URL, which meant local playback needed real Google credentials the storage emulator couldn't provide, and the embed was omitted rather than returned unplayable. It is now the **audio proxy** — `GET /api/v1/audio?url=blobs/…`, which streams the bytes out of the bucket — so `wrangler dev`'s simulated R2 serves it like any other object, with no credentials involved.
+`embed.url` points at the **audio proxy** — `GET /api/v1/audio?url=blobs/…`, which streams bytes directly out of R2 — so `wrangler dev`'s simulated R2 serves it like any other object.
 
-Two enrichment stages still need something you don't have locally: `trim` and `waveform` run in [`apps/audio-rendition`](https://github.com/bbthorson/antiphony/tree/master/apps/audio-rendition) over HTTP, so without `ANTIPHONY_RENDITION_SERVICE_URL` they resolve unavailable and settle `skipped`. That's the honest state, not a failure — see [Configuration § audio enrichment](/self-hosting/configuration/#audio-enrichment).
+Two enrichment stages still need `apps/audio-rendition`: without `ANTIPHONY_RENDITION_SERVICE_URL`, `trim` and `waveform` settle `skipped`. See [Configuration § audio enrichment](/self-hosting/configuration/#audio-enrichment).
 :::
 
 The fastest way to see this loop in a browser is the [reference app](/build-your-own/reference-app/), which ships a small BFF that holds the token for you.

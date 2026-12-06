@@ -56,12 +56,12 @@ describe('rate limit policy audit — authenticated routes must not key on bare 
         delete process.env.CLIENT_IP_SOURCE;
     });
 
-    it('asserts GET /api/v1/posts keys with actor and aggregate, never bare IP', async () => {
+    it('asserts XRPC listPosts keys with actor and aggregate, never bare IP', async () => {
         const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
-        await a.request('/api/v1/posts', {
+        await a.request('/xrpc/dev.antiphony.audio.listPosts', {
             headers: {
-                authorization: await testAuthHeader(TENANT_DID, 'GET', '/api/v1/posts'),
+                authorization: await testAuthHeader(TENANT_DID, 'GET', '/xrpc/dev.antiphony.audio.listPosts'),
                 'x-antiphony-acting-actor': 'user-alice',
                 'cf-connecting-ip': CLIENT_IP,
             },
@@ -72,28 +72,12 @@ describe('rate limit policy audit — authenticated routes must not key on bare 
         expect(keys).not.toContain(`ratelimit_read_${CLIENT_IP}`);
     });
 
-    it('asserts GET /api/v1/posts/:id keys with actor and aggregate, never bare IP', async () => {
+    it('asserts viewer-less XRPC getPost keys on originAppId, never bare IP', async () => {
         const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
-        await a.request('/api/v1/posts/p1', {
+        await a.request('/xrpc/dev.antiphony.audio.getPost?id=p1', {
             headers: {
-                authorization: await testAuthHeader(TENANT_DID, 'GET', '/api/v1/posts/p1'),
-                'x-antiphony-acting-actor': 'user-alice',
-                'cf-connecting-ip': CLIENT_IP,
-            },
-        });
-
-        expect(keys).toContain(`ratelimit_read_${TENANT_DID}:user-alice`);
-        expect(keys).toContain(`ratelimit_readAggregate_${CLIENT_IP}`);
-        expect(keys).not.toContain(`ratelimit_read_${CLIENT_IP}`);
-    });
-
-    it('asserts viewer-less GET /api/v1/posts/:id keys on originAppId, never bare IP', async () => {
-        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
-        const a = app();
-        await a.request('/api/v1/posts/p1', {
-            headers: {
-                authorization: await testAuthHeader(TENANT_DID, 'GET', '/api/v1/posts/p1'),
+                authorization: await testAuthHeader(TENANT_DID, 'GET', '/xrpc/dev.antiphony.audio.getPost'),
                 'cf-connecting-ip': CLIENT_IP,
             },
         });
@@ -149,20 +133,19 @@ describe('rate limit policy audit — authenticated routes must not key on bare 
         expect(keys).not.toContain(`ratelimit_write_${CLIENT_IP}`);
     });
 
-    it('asserts audio upload keys with actor, never bare IP', async () => {
+    it('asserts XRPC uploadAudio keys with actor, never bare IP', async () => {
         const { testAuthHeader } = await import('../lib/testing/test-auth.js');
         const a = app();
-        const formData = new FormData();
-        formData.append('file', new Blob([new Uint8Array(100)], { type: 'audio/mp4' }), 'audio.mp4');
 
-        await a.request('/api/v1/audio/upload', {
+        await a.request('/xrpc/dev.antiphony.audio.uploadAudio', {
             method: 'POST',
             headers: {
-                authorization: await testAuthHeader(TENANT_DID, 'POST', '/api/v1/audio/upload'),
+                authorization: await testAuthHeader(TENANT_DID, 'POST', '/xrpc/dev.antiphony.audio.uploadAudio'),
                 'x-antiphony-acting-actor': 'user-alice',
                 'cf-connecting-ip': CLIENT_IP,
+                'content-type': 'audio/mp4',
             },
-            body: formData,
+            body: new Uint8Array(100),
         });
 
         expect(keys).toContain(`ratelimit_hourly_${TENANT_DID}:user-alice`);

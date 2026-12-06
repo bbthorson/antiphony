@@ -1,5 +1,5 @@
 import { P256Keypair } from '@atproto/crypto';
-import { requestOperation, resetDidKeyCache, seedDidKeyCache } from '../atproto-service-auth.js';
+import { requestLxm, resetDidKeyCache, seedDidKeyCache } from '../atproto-service-auth.js';
 import { markTenantRegistered, resetRegisteredTenantCache } from '../../middleware/auth.js';
 
 /**
@@ -8,7 +8,7 @@ import { markTenantRegistered, resetRegisteredTenantCache } from '../../middlewa
  * Generates and caches a P-256 keypair per test DID, seeds the DID key cache
  * (`seedDidKeyCache`), adds the DID to `ANTIPHONY_ALLOWED_APP_DIDS`, sets
  * `ANTIPHONY_PUBLIC_BASE_URL` if unset, optionally marks the tenant registered,
- * and mints valid ES256 ATProto service-auth JWTs for any XRPC or REST call.
+ * and mints valid ES256 ATProto service-auth JWTs for XRPC calls.
  */
 
 const DEFAULT_BASE_URL = 'https://api.antiphony.dev';
@@ -60,21 +60,21 @@ export async function seedTestTenant(
 
 export async function signTestJwt(
     did: string,
-    method: string,
+    _method: string,
     path: string,
     opts: { aud?: string; expOffsetSec?: number } = {},
 ): Promise<string> {
     const kp = await getKeypair(did);
     const now = Math.floor(Date.now() / 1000);
     const cleanPath = path.split('?')[0];
-    const op = requestOperation(method, cleanPath);
+    const lxm = requestLxm(cleanPath);
     const header = { typ: 'JWT', alg: 'ES256', kid: 'atproto' };
     const payload = {
         iss: did,
         aud: opts.aud ?? DEFAULT_AUD,
         iat: now,
         exp: now + (opts.expOffsetSec ?? 60),
-        ...(op.kind === 'xrpc' ? { lxm: op.lxm } : { op: op.op }),
+        ...(lxm ? { lxm } : {}),
     };
     const signingInput = `${jsonB64url(header)}.${jsonB64url(payload)}`;
     const sig = await kp.sign(new TextEncoder().encode(signingInput));

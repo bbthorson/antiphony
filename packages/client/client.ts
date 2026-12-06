@@ -20,6 +20,7 @@ import type {
     UnregisterRemotePostRequest,
 } from '@antiphony/shared/types/remote-posts';
 import type { TenantStats } from '@antiphony/shared/types/stats';
+import type { TenantDidView } from '@antiphony/shared/types/dids';
 import type { RegisterTenantRequest, TenantView } from '@antiphony/shared/types/tenants';
 import type {
     CreateAudioPostRequest,
@@ -28,6 +29,9 @@ import type {
     EraseAuthorXrpcRequest,
     PatchAudioPostRequest,
     PutSpaceXrpcRequest,
+    RegisterDidXrpcRequest,
+    TenantDidListView,
+    UnregisterDidXrpcRequest,
     UploadAudioResult,
 } from '@antiphony/shared/api-codecs';
 import type { ServiceAuthSigner } from './service-auth';
@@ -130,6 +134,11 @@ export interface GetRemoteThreadParams {
     cursor?: string;
 }
 
+export interface ListDidsParams {
+    limit?: number;
+    cursor?: string;
+}
+
 export interface AntiphonyClient {
     // Hosted audio queries
     getPost(id: string, opts?: CallOptions): Promise<AudioPostView>;
@@ -162,6 +171,10 @@ export interface AntiphonyClient {
     // Tenancy & server
     registerTenant(input?: RegisterTenantRequest, opts?: CallOptions): Promise<TenantView>;
     getTenantRegistration(opts?: CallOptions): Promise<TenantView>;
+    registerDid(input: RegisterDidXrpcRequest, opts?: CallOptions): Promise<TenantDidView>;
+    getDid(did: string, opts?: CallOptions): Promise<TenantDidView>;
+    listDids(params?: ListDidsParams, opts?: CallOptions): Promise<TenantDidListView>;
+    unregisterDid(input: UnregisterDidXrpcRequest, opts?: CallOptions): Promise<{ deleted: boolean }>;
     getStats(opts?: CallOptions): Promise<TenantStats>;
     describeServer(opts?: CallOptions): Promise<DescribeServerResult>;
 }
@@ -326,6 +339,11 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
 
         registerTenant: (input, opts) => procedure(XRPC_NSID.RegisterTenant, input ?? {}, opts),
         getTenantRegistration: (opts) => query(XRPC_NSID.GetTenantRegistration, undefined, opts),
+        registerDid: (input, opts) => procedure(XRPC_NSID.RegisterDid, input, opts),
+        getDid: (did, opts) => query(XRPC_NSID.GetDid, { did }, opts),
+        listDids: (params, opts) =>
+            query(XRPC_NSID.ListDids, { limit: params?.limit, cursor: params?.cursor }, opts),
+        unregisterDid: (input, opts) => procedure(XRPC_NSID.UnregisterDid, input, opts),
         getStats: (opts) => query(XRPC_NSID.GetStats, undefined, opts),
         describeServer: (opts) => query(XRPC_NSID.DescribeServer, undefined, opts),
     };

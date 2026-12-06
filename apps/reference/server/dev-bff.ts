@@ -1,6 +1,11 @@
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
+import {
+    createServiceAuthSigner,
+    importPrivateKeyPkcs8,
+    type ServiceAuthSigner,
+} from '@antiphony/client/service-auth';
 
 /**
  * The reference app's **dev BFF** — a Vite middleware that stands in for the
@@ -8,47 +13,51 @@ import type { Connect, Plugin } from 'vite';
  *
  * ## Why this exists
  *
- * Antiphony's only credential is a **service token** (`ANTIPHONY_APP_TOKENS`),
- * and a service token authenticates an *application*, not a person: whoever
- * holds it can act as any user in that tenancy. It therefore must never reach
- * a browser bundle. So the reference app cannot call `/api/v1/*` directly the
- * way it once did with an anonymous Firebase ID token — that path was removed
- * when core-api went service-token-only.
+ * Antiphony authenticates **applications** with short-lived ES256 AT Protocol
+ * inter-service JWTs signed by the app's `#atproto` key (`iss` = app DID,
+ * `aud` = core-api's service DID, `lxm` = XRPC method NSID). That private key
+ * can act as any user in the app's tenancy and must never reach a browser
+ * bundle.
  *
- * The fix is the same shape every real integration has: the browser talks to
- * its **own** origin, and a server-side hop holds the credential and asserts
- * which of its users is acting. Here that hop is ~40 lines of Vite middleware
- * so the reference app stays a single `npm run dev`; in production it would be
- * your BFF, worker, or edge function. The contract it speaks to core-api is
- * identical either way:
+ * The browser therefore talks to `/xrpc/*` (and `/api/v1/audio` for playback)
+ * on its **own** origin, and this server-side hop signs each XRPC call and
+ * asserts which user is acting:
  *
- *     Authorization: Bearer <service token>      ← from server-side env
+ *     Authorization: Bearer <ES256 JWT>          ← signed per request for lxm
  *     X-Antiphony-Acting-Actor: <your user id>   ← who the BFF says is acting
  *
- * ## The auth seam
- *
- * A real BFF derives the acting actor from its OWN session (a cookie, a JWT,
- * whatever it already uses). This one reads a fixed id from env, because the
- * reference app has no accounts — that substitution is the *only* difference
- * between this file and a production BFF, and it's deliberately isolated in
- * `resolveActingActor` below so it's obvious what you'd replace.
- *
  * Env is read WITHOUT a `VITE_` prefix on purpose: Vite only inlines
- * `VITE_`-prefixed vars into the client bundle, so the token stays server-side
- * by construction rather than by discipline.
+ * `VITE_`-prefixed vars into the client bundle, so the signing key stays
+ * server-side by construction rather than by discipline.
  */
 
-/**
- * Config is read lazily, per request, rather than at module load: `vite.config.ts`
- * populates `process.env` from the `.env` files via `loadEnv` while resolving the
- * config, which happens *after* this module is imported.
- */
-
-/** Where this middleware forwards to — the core-api deployment. */
 const coreApiUrl = (): string => process.env.ANTIPHONY_CORE_API_URL ?? 'http://localhost:8090';
+const appDid = (): string | undefined => process.env.ANTIPHONY_APP_DID?.trim() || undefined;
+const appPrivateKey = (): string | undefined => process.env.ANTIPHONY_APP_PRIVATE_KEY?.trim() || undefined;
+const serviceDid = (): string => {
+    const explicit = process.env.ANTIPHONY_SERVICE_DID?.trim();
+    if (explicit) return explicit;
+    return `did:web:${new URL(coreApiUrl()).hostname}`;
+};
 
-/** The app's own service credential. Never sent to the browser. */
-const serviceToken = (): string | undefined => process.env.ANTIPHONY_SERVICE_TOKEN;
+let cachedKeySource: string | undefined;
+let cachedSigner: Promise<ServiceAuthSigner> | undefined;
+
+function getSigner(): Promise<ServiceAuthSigner> | null {
+    const iss = appDid();
+    const keyPem = appPrivateKey();
+    if (!iss || !keyPem) return null;
+
+    const aud = serviceDid();
+    const cacheKey = `${iss}|${aud}|${keyPem}`;
+    if (cachedKeySource !== cacheKey || !cachedSigner) {
+        cachedKeySource = cacheKey;
+        cachedSigner = importPrivateKeyPkcs8(keyPem).then((privateKey) =>
+            createServiceAuthSigner({ iss, aud, privateKey }),
+        );
+    }
+    return cachedSigner;
+}
 
 /**
  * Stand-in for a real BFF's session lookup.
@@ -62,66 +71,75 @@ function resolveActingActor(_req: IncomingMessage): string {
     return process.env.ANTIPHONY_ACTING_ACTOR ?? 'reference-user';
 }
 
-/** Headers we must not forward verbatim — hop-by-hop, or ours to set. */
 const STRIPPED = new Set([
     'host',
     'connection',
-    'authorization', // the browser never supplies one; ours is authoritative
-    'content-length', // refetched from the forwarded body
+    'authorization',
+    'content-length',
 ]);
 
-function forwardedHeaders(req: IncomingMessage): Headers {
+async function forwardedHeaders(req: IncomingMessage, lxm: string | null): Promise<Headers> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
         if (STRIPPED.has(key) || value === undefined) continue;
         headers.set(key, Array.isArray(value) ? value.join(', ') : value);
     }
-    headers.set('authorization', `Bearer ${serviceToken()}`);
-    headers.set('x-antiphony-acting-actor', resolveActingActor(req));
+    if (lxm) {
+        const signerPromise = getSigner();
+        if (signerPromise) {
+            const signer = await signerPromise;
+            const jwt = await signer({ kind: 'xrpc', lxm });
+            headers.set('authorization', `Bearer ${jwt}`);
+        }
+        headers.set('x-antiphony-acting-actor', resolveActingActor(req));
+    }
     return headers;
 }
 
+function lxmFromUrl(url: string): string | null {
+    const pathname = url.split('?')[0];
+    if (!pathname.startsWith('/xrpc/')) return null;
+    return pathname.slice('/xrpc/'.length) || null;
+}
+
 async function proxy(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!serviceToken()) {
+    const url = req.url ?? '/';
+    const lxm = lxmFromUrl(url);
+
+    if (lxm && (!appDid() || !appPrivateKey())) {
         res.statusCode = 500;
         res.setHeader('content-type', 'application/json');
         res.end(
             JSON.stringify({
-                success: false,
-                error: {
-                    message:
-                        'ANTIPHONY_SERVICE_TOKEN is not set. The reference app needs a core-api ' +
-                        'service token to call /api/v1/*. Set it in apps/reference/.env.local and ' +
-                        'make sure the same appId:token pair is in core-api\'s ANTIPHONY_APP_TOKENS.',
-                },
+                error: 'Misconfigured',
+                message:
+                    'ANTIPHONY_APP_DID and ANTIPHONY_APP_PRIVATE_KEY must be set in ' +
+                    'apps/reference/.env.local to sign XRPC service-auth JWTs.',
             }),
         );
         return;
     }
 
     const base = coreApiUrl();
-    const target = new URL(req.url ?? '/', base);
+    const target = new URL(url, base);
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
 
     let upstream: Response;
     try {
         upstream = await fetch(target, {
             method: req.method,
-            headers: forwardedHeaders(req),
-            // Stream the body through untouched — the audio upload is
-            // multipart/form-data and must not be buffered or re-encoded.
+            headers: await forwardedHeaders(req, lxm),
             body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
-            // Required by undici whenever a stream is used as the body.
             duplex: 'half',
-            redirect: 'manual', // GET /api/v1/audio 302s to a signed URL — pass it back as-is
+            redirect: 'manual',
         } as RequestInit);
     } catch (err) {
         res.statusCode = 502;
         res.setHeader('content-type', 'application/json');
         res.end(
             JSON.stringify({
-                success: false,
-                error: { message: `Cannot reach core-api at ${base}: ${(err as Error).message}` },
+                error: 'UpstreamUnreachable',
+                message: `Cannot reach core-api at ${base}: ${(err as Error).message}`,
             }),
         );
         return;
@@ -129,7 +147,6 @@ async function proxy(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
     res.statusCode = upstream.status;
     upstream.headers.forEach((value, key) => {
-        // Let Node recompute framing headers for the body we actually write.
         if (key === 'content-encoding' || key === 'content-length' || key === 'transfer-encoding') return;
         res.setHeader(key, value);
     });
@@ -137,7 +154,8 @@ async function proxy(req: IncomingMessage, res: ServerResponse): Promise<void> {
 }
 
 const middleware: Connect.NextHandleFunction = (req, res, next) => {
-    if (!req.url?.startsWith('/api/v1/')) return next();
+    const url = req.url ?? '';
+    if (!url.startsWith('/xrpc/') && !url.startsWith('/api/v1/audio')) return next();
     void proxy(req, res);
 };
 

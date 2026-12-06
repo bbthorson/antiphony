@@ -10,25 +10,24 @@ That is how AT Protocol works too. A repo keeps no stub for a deleted record: it
 ## Delete one post
 
 ```bash
-curl -sS -X DELETE "$API/api/v1/posts/$POST_ID?replies=delete" \
-  -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/xrpc/dev.antiphony.audio.deletePost" \
+  -H "Authorization: Bearer $JWT" \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "'"$POST_ID"'", "replies": "delete" }'
 ```
 
 ```json
 {
-  "success": true,
-  "data": {
-    "status": "deleted",
-    "complete": true,
-    "deleted": [{ "postId": "3kb2…", "uri": "at://…", "kind": "prompt" }],
-    "kept": []
-  }
+  "status": "deleted",
+  "complete": true,
+  "deleted": [{ "postId": "3kb2…", "uri": "at://…", "kind": "prompt" }],
+  "kept": []
 }
 ```
 
 - **`status`** is `deleted` when this call removed the post, and `already-deleted` when it was already gone. Both are a `200`: you asked for the post to be gone, and it is. It is `pending` while the post's replies still need more calls (below).
 - **`deleted`** lists every post the call removed, the post and its replies. **`kept`** lists replies it left in place.
-- **`404`** means you never had a post with that id. Another app's post reads the same way.
+- **`404` (`RecordNotFound`)** means you never had a post with that id. Another app's post reads the same way.
 
 No acting actor is needed. Who may delete a post (its author, the person they were talking to, an operator handling an erasure request) is your app's decision; Antiphony only checks that the post is yours. If you send `X-Antiphony-Acting-Actor`, it is logged with the request and not stored.
 
@@ -55,13 +54,13 @@ One call deletes at most 200 posts. Replies are removed deepest first and the po
 For an account-erasure request:
 
 ```bash
-curl -sS -X POST "$API/api/v1/authors/$AUTHOR_ID/erase" \
-  -H "Authorization: Bearer $TOKEN" \
+curl -sS -X POST "$API/xrpc/dev.antiphony.audio.eraseAuthor" \
+  -H "Authorization: Bearer $JWT" \
   -H "Content-Type: application/json" \
-  -d '{ "replies": "keep-with-did", "limit": 100 }'
+  -d '{ "authorId": "'"$AUTHOR_ID"'", "replies": "keep-with-did", "limit": 100 }'
 ```
 
-This deletes every post whose `authorId` is `$AUTHOR_ID`, prompts and replies, exactly as a `DELETE` of each would. `replies` applies to *other people's* replies below them. The author's own posts are always deleted, wherever they are. Both fields are optional (`delete`, `100`), and `limit` goes up to 200.
+This deletes every post whose `authorId` is `$AUTHOR_ID`, prompts and replies, exactly as `deletePost` on each would. `replies` applies to *other people's* replies below them. The author's own posts are always deleted, wherever they are. `replies` and `limit` are optional (`delete`, `100`), and `limit` goes up to 200.
 
 The response has the same `complete`, `deleted` and `kept` as above. Call it until `complete` is `true`; calling it again after that returns `complete: true` and empty lists.
 
@@ -69,11 +68,10 @@ The response has the same `complete`, `deleted` and `kept` as above. Call it unt
 
 | Read | Afterwards |
 | :--- | :--- |
-| `GET /api/v1/posts/{postId}` | `410`, `code: POST_DELETED`. An id you never had is still `404`. |
-| `GET /api/v1/posts/{postId}/replies` | `404` |
-| Lists (`GET /api/v1/posts`, `?rootAuthor=`) | The post is omitted. |
-| XRPC `getPost`, `getThread` | `RecordNotFound` |
-| The audio proxy | `404` once the bytes are deleted |
+| `dev.antiphony.audio.getPost`, `getThread` (as tenant) | `410 PostDeleted` (an id you never had is `404 RecordNotFound`) |
+| `dev.antiphony.audio.getPost`, `getThread` (public/external) | `404 RecordNotFound` |
+| `dev.antiphony.audio.listPosts` | The post is omitted. |
+| The audio proxy (`GET /api/v1/audio`) | `404` once the bytes are deleted |
 
 Only your own app's deletions are visible to you, as with every other read.
 
@@ -94,12 +92,14 @@ The bytes are removed just after the post's rows. If that step fails, it is retr
 A space can be deleted once nothing is in it:
 
 ```bash
-curl -sS -X DELETE "$API/api/v1/spaces/$SPACE_TYPE/$SKEY" \
-  -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/xrpc/dev.antiphony.space.deleteSpace" \
+  -H "Authorization: Bearer $JWT" \
+  -H "Content-Type: application/json" \
+  -d '{ "type": "'"$SPACE_TYPE"'", "skey": "'"$SKEY"'" }'
 ```
 
-It answers `{ "deleted": true }`, or `{ "deleted": false }` if there was no such space. A space that still holds posts, such as a reply space with a kept reply in it, answers `409` with `code: SPACE_NOT_EMPTY`.
+It answers `{ "deleted": true }`, or `{ "deleted": false }` if there was no such space. A space that still holds posts, such as a reply space with a kept reply in it, answers `409 SpaceNotEmpty`.
 
 ## Webhooks
 
-If your app receives [enrichment webhooks](/build-your-own/overview/#receiving-enrichment-webhooks), each deleted post also sends a `post.deleted` event to the same URL with the same signature. The response to your delete call is the authoritative record of what it removed; the webhook is best-effort.
+If your app receives [enrichment webhooks](/build-your-own/overview/#receiving-enrichment-webhooks), each deleted post also sends a `post.deleted` event to the same URL with the same DID signature. The response to your delete call is the authoritative record of what it removed; the webhook is best-effort.

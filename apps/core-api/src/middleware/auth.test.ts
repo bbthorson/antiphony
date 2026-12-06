@@ -44,7 +44,7 @@ function makeApp(middleware: 'allowed' | 'service' | 'required') {
             : middleware === 'service'
               ? requireServiceToken()
               : requireAuth();
-    app.get('/probe', mw, (c) => {
+    app.get('/xrpc/dev.antiphony.test.probe', mw, (c) => {
         return c.json({
             viewerUid: c.get('viewerUid'),
             originAppId: c.get('originAppId'),
@@ -56,7 +56,7 @@ function makeApp(middleware: 'allowed' | 'service' | 'required') {
 
 async function svc(actor?: string, did?: string): Promise<Record<string, string>> {
     const headers: Record<string, string> = {
-        authorization: await testAuthHeader(TEST_DID, 'GET', '/probe'),
+        authorization: await testAuthHeader(TEST_DID, 'GET', '/xrpc/dev.antiphony.test.probe'),
     };
     if (actor !== undefined) headers[ACTING_ACTOR_HEADER] = actor;
     if (did !== undefined) headers[ACTING_ACTOR_DID_HEADER] = did;
@@ -72,20 +72,20 @@ beforeEach(async () => {
 
 describe('requireServiceToken', () => {
     it('returns 401 when the Authorization header is missing', async () => {
-        const res = await makeApp('service').request('/probe');
+        const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe');
         expect(res.status).toBe(401);
         expect((await res.json()).error.message).toBe('Authentication required');
     });
 
     it('returns 401 on a malformed Authorization header (no Bearer prefix)', async () => {
-        const res = await makeApp('service').request('/probe', {
+        const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe', {
             headers: { authorization: 'some-raw-token' },
         });
         expect(res.status).toBe(401);
     });
 
     it('returns 401 on an invalid JWT', async () => {
-        const res = await makeApp('service').request('/probe', {
+        const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe', {
             headers: { authorization: 'Bearer not-a-jwt' },
         });
         expect(res.status).toBe(401);
@@ -94,7 +94,7 @@ describe('requireServiceToken', () => {
 
     it('returns 403 when the DID is not in ANTIPHONY_ALLOWED_APP_DIDS', async () => {
         process.env.ANTIPHONY_ALLOWED_APP_DIDS = 'did:web:other.example';
-        const res = await makeApp('service').request('/probe', {
+        const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe', {
             headers: await svc(),
         });
         expect(res.status).toBe(403);
@@ -102,14 +102,14 @@ describe('requireServiceToken', () => {
 
     it('returns 403 when the DID is allowlisted but not yet registered', async () => {
         registeredDids.clear();
-        const res = await makeApp('service').request('/probe', {
+        const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe', {
             headers: await svc(),
         });
         expect(res.status).toBe(403);
     });
 
     it('decorates the context on a valid ATProto JWT + acting-actor', async () => {
-        const res = await makeApp('service').request('/probe', {
+        const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe', {
             headers: await svc('actor-1', 'did:web:voxpop.audio'),
         });
         expect(res.status).toBe(200);
@@ -121,7 +121,7 @@ describe('requireServiceToken', () => {
     });
 
     it('allows an anonymous read: valid JWT, no acting-actor (viewerUid null, tenancy set)', async () => {
-        const res = await makeApp('service').request('/probe', {
+        const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe', {
             headers: await svc(),
         });
         expect(res.status).toBe(200);
@@ -136,7 +136,7 @@ describe('requireServiceToken', () => {
 describe('requireAllowedDid', () => {
     it('allows an allowlisted DID even before it is registered in tenants', async () => {
         registeredDids.clear();
-        const res = await makeApp('allowed').request('/probe', {
+        const res = await makeApp('allowed').request('/xrpc/dev.antiphony.test.probe', {
             headers: await svc(),
         });
         expect(res.status).toBe(200);
@@ -146,7 +146,7 @@ describe('requireAllowedDid', () => {
 
 describe('requireAuth', () => {
     it('returns 401 when X-Antiphony-Acting-Actor is missing', async () => {
-        const res = await makeApp('required').request('/probe', {
+        const res = await makeApp('required').request('/xrpc/dev.antiphony.test.probe', {
             headers: await svc(),
         });
         expect(res.status).toBe(401);
@@ -154,7 +154,7 @@ describe('requireAuth', () => {
     });
 
     it('passes when both JWT and acting-actor are present', async () => {
-        const res = await makeApp('required').request('/probe', {
+        const res = await makeApp('required').request('/xrpc/dev.antiphony.test.probe', {
             headers: await svc('actor-1'),
         });
         expect(res.status).toBe(200);

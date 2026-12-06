@@ -116,19 +116,9 @@ jobs:
 
       - run: npm run test
 
-      # Builds @antiphony/shared (dual ESM/CJS) then bundles core-api and
-      # regenerates the OpenAPI documents. Needs no secrets and touches no
-      # network, which is what makes the drift check below safe to run here.
+      # Builds @antiphony/shared, @antiphony/client, @antiphony/capture-kit, and
+      # @antiphony/audio-rendition.
       - run: npm run build
-
-      # `gen:openapi` writes two TRACKED files. If a route change lands without
-      # a rebuild, the committed contract silently lags the code — so assert the
-      # build produced no diff rather than trusting the author to remember.
-      - name: Assert the generated OpenAPI is committed
-        run: |
-          git diff --exit-code -- \
-            apps/core-api/openapi.json \
-            apps/core-api/openapi.surface.json
 
       # Bundles the Workers entry and fails if a Node-only dependency is in it.
       # Nothing above catches that: `tsc` is happy, the tests are happy, and
@@ -191,13 +181,6 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-node
-
-      # A PR that changes the committed contract must bump `info.version` and
-      # add a CHANGELOG entry (specs/api-versioning.md). Plain node, no install:
-      # it only reads two JSON files and git.
-      - name: Contract changes are versioned and recorded
-        if: github.event_name == 'pull_request'
-        run: node scripts/check-contract-version.mjs "${{ github.event.pull_request.base.sha }}"
 
       # release.yml publishes a package only when its `<name>-v<version>` tag is
       # pushed. A version bump that lands on master without its tag is a release

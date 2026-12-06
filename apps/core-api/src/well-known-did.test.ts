@@ -235,11 +235,4 @@ describe('GET /.well-known/did.json', () => {
         for (let i = 0; i < 100; i++) expect((await getDid()).status).toBe(200);
         expect(rateLimitHit).not.toHaveBeenCalled();
     });
-
-    it('is not in the OpenAPI document', async () => {
-        await configure();
-        const res = await app().fetch(new Request('https://api.antiphony.dev/openapi.json'));
-        const doc = await res.json();
-        expect(Object.keys(doc.paths)).not.toContain('/.well-known/did.json');
-    });
 });

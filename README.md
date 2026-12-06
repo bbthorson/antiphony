@@ -6,86 +6,67 @@ AT-Protocol-shaped format, plus audio enrichment (transcription, and opt-in
 cleanup like denoising, trimming and waveform peaks). It can also process and
 serve audio whose record lives in someone else's repo, including a permissioned
 atproto space (*remote posts*). It owns the `dev.antiphony.*` data model, the
-audio-embed lexicon, and the REST and XRPC surfaces applications build on. Docs:
+audio-embed lexicon, and the `/xrpc/*` surface applications build on. Docs:
 [docs.antiphony.dev](https://docs.antiphony.dev).
 
 ## Status
 
-- **Pre-1.0.** The API contract is at `0.x` (currently `0.10.9`, the
-  `info.version` in [`apps/core-api/openapi.json`](apps/core-api/openapi.json)),
-  served under the `/api/v1/` URL major. While `0.x`, a **breaking** contract
-  change bumps the minor and an additive change or fix bumps the patch — see
-  [`specs/api-versioning.md`](specs/api-versioning.md). Every contract change is
-  recorded in [`CHANGELOG.md`](CHANGELOG.md).
+- **Pre-1.0.** The API contract is `0.x` (versioned in
+  [`apps/core-api/src/lib/service-info.ts`](apps/core-api/src/lib/service-info.ts)
+  and the [`lexicons/`](lexicons/) documents). Every contract change is recorded
+  in [`CHANGELOG.md`](CHANGELOG.md).
 - **Deployed:** the API at `api.antiphony.dev` (a Cloudflare Worker) and the docs
-  at `docs.antiphony.dev`. Tenants are provisioned by the operator — there is no
-  self-serve signup — so to build against Antiphony today you either get a service
-  token from the operator or [run your own](https://docs.antiphony.dev/self-hosting/quick-start/).
+  at `docs.antiphony.dev`. Tenants are allowlisted by app DID
+  (`ANTIPHONY_ALLOWED_APP_DIDS`) and self-register via
+  `dev.antiphony.tenant.register` — or [run your own](https://docs.antiphony.dev/self-hosting/quick-start/).
 - **Published:** [`@antiphony/shared`](https://www.npmjs.com/package/@antiphony/shared)
-  (the contract: Zod schemas, codecs, NSIDs) and
+  (the contract: Zod schemas, codecs, NSIDs),
+  [`@antiphony/client`](https://www.npmjs.com/package/@antiphony/client)
+  (typed XRPC client + ES256 service-auth signer), and
   [`@antiphony/capture-kit`](https://www.npmjs.com/package/@antiphony/capture-kit)
-  (headless browser recording and playback), both `0.x`.
-- **Consumers:** two separate codebases whose backends call this API over HTTP
-  and depend on `@antiphony/shared`.
-  [Vox Pop](https://voxpop.audio) was the first. Bardcast is the second, and the
-  first consumer of atproto spaces: each table is an atmospheric group, and each
-  campaign a space under it. Their records live in the group's and the players'
-  own repos, and Antiphony processes the audio
-  ([`specs/audio-service-and-groups.md`](specs/audio-service-and-groups.md)).
-- **atproto Spaces:** built against the last alpha before the public beta, which
-  starts 2026-12-01. The plan and the protocol's current names are in
-  [`specs/spaces-beta-readiness.md`](specs/spaces-beta-readiness.md).
+  (headless browser recording and playback), all `0.x`.
+- **Consumers:** [Vox Pop](https://voxpop.audio) and Bardcast.
 
 ## Quickstart
 
 Antiphony is called by an **application** (a BFF or worker), not directly by
-end-user browsers. Every data route takes your app's service token, plus the id
-of the end user acting on a write. The values below are placeholders — a service
-token is issued by whoever runs the deployment (`ANTIPHONY_APP_TOKENS`); see
+end-user browsers. Every authenticated XRPC call carries a short-lived ES256/ES256K
+AT Protocol inter-service JWT signed by the app's `#atproto` key, plus
+`X-Antiphony-Acting-Actor` on user-scoped calls; see
 [`specs/service-auth.md`](specs/service-auth.md).
 
-```bash
-API=https://api.antiphony.dev          # or http://localhost:8787 for `npm run dev`
-TOKEN='<your-app-service-token>'       # placeholder
-ACTOR='<your-internal-user-id>'        # placeholder
+```ts
+import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@antiphony/client';
 
-# 1. Upload audio. Returns { success: true, data: { blob } } — a content-addressed
-#    blob ref to pass verbatim as the post's embed.audio.
-curl -sS "$API/api/v1/audio/upload" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Antiphony-Acting-Actor: $ACTOR" \
-  -F "file=@prompt.webm;type=audio/webm"
+const privateKey = await importPrivateKeyPkcs8(process.env.ANTIPHONY_APP_PRIVATE_KEY!);
+const client = createAntiphonyClient({
+  baseUrl: 'https://api.antiphony.dev',
+  defaultActor: '<your-internal-user-id>',
+  signServiceAuth: createServiceAuthSigner({
+    iss: 'did:web:your-app.example',
+    aud: 'did:web:api.antiphony.dev',
+    privateKey,
+  }),
+});
 
-# 2. Create an audio post with that blob. Returns { success: true, data: { postId } }.
-curl -sS "$API/api/v1/posts" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Antiphony-Acting-Actor: $ACTOR" \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d '{
-        "text": "What should we cover next week?",
-        "embed": {
-          "$type": "dev.antiphony.embed.audio",
-          "audio": { "$type": "blob", "ref": { "$link": "<cid from step 1>" },
-                     "mimeType": "audio/webm", "size": 48213 }
-        },
-        "processing": { "transcribe": true }
-      }'
+// 1. Upload audio → content-addressed blob ref
+const { blob } = await client.uploadAudio({ bytes, contentType: 'audio/webm' });
 
-# 3. Fetch it back — the hydrated view, with a playable embed.url.
-#    Omit X-Antiphony-Acting-Actor for an anonymous (viewer-less) read.
-curl -sS "$API/api/v1/posts/<postId>" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Antiphony-Acting-Actor: $ACTOR"
+// 2. Create an audio post with that blob
+const { uri } = await client.createPost({
+  text: 'What should we cover next week?',
+  embed: { $type: 'dev.antiphony.embed.audio', audio: blob },
+  processing: { transcribe: true },
+});
+
+// 3. Fetch the hydrated view (playable embed.url, transcript, viewer state)
+const view = await client.getPost(uri.slice(uri.lastIndexOf('/') + 1));
 ```
 
-Every JSON response uses the envelope `{ success: true, data }` /
-`{ success: false, error, requestId }`. Further reading:
+Further reading:
 
-- [API reference](https://docs.antiphony.dev/api/overview/) — auth, envelope,
-  limits, and the [generated per-endpoint reference](https://docs.antiphony.dev/api/reference/)
-- [`lexicons/`](lexicons/) — the `dev.antiphony.*` records, the contract you
-  design against
+- [API overview](https://docs.antiphony.dev/api/overview/) — auth, spaces, remote posts, and limits
+- [Lexicon reference](https://docs.antiphony.dev/lexicons/reference/) — generated from [`lexicons/`](lexicons/)
 - [Self-hosting quick start](https://docs.antiphony.dev/self-hosting/quick-start/)
 - [`deploy/README.md`](deploy/README.md) — deploying to Cloudflare
 - [`specs/`](specs/README.md) — design specs, with their status

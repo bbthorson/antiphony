@@ -61,42 +61,22 @@ describe('CORS', () => {
     });
 });
 
-describe('OpenAPI document', () => {
-    it('serves a well-formed spec at /openapi.json with the canonical surface present', async () => {
+describe('API surface', () => {
+    it('does not serve /openapi.json or removed REST CRUD routes', async () => {
         const a = app();
-        const res = await a.fetch(new Request('http://localhost/openapi.json'));
-        expect(res.status).toBe(200);
-        const doc = await res.json();
-        expect(doc.openapi).toBe('3.0.0');
-        expect(doc.info?.title).toBe('Antiphony Core API');
-
-        const paths = Object.keys(doc.paths ?? {});
-        // The canonical Antiphony surface: audio posts (/posts) and audio
-        // storage (/audio). When new routes join the documented contract,
-        // spot-check them here.
-        expect(paths).toContain('/api/v1/posts');
-        expect(paths).toContain('/api/v1/posts/{postId}');
-        expect(paths).toContain('/api/v1/posts/{postId}/replies');
-        expect(paths).toContain('/api/v1/audio/upload');
-        // Legacy prompt/reply/org surface is gone. ("Replies addressed to author
-        // X" is a facet on /posts — `?rootAuthor=` — not a resurrected /replies.)
-        expect(paths).not.toContain('/api/v1/prompts');
-        expect(paths).not.toContain('/api/v1/replies');
-        expect(paths).not.toContain('/api/v1/organizations');
-        // Account/profile management moved to the BFF — the Users family is gone.
-        expect(paths).not.toContain('/api/v1/users');
-        expect(paths).not.toContain('/api/v1/users/me');
-        expect(paths).not.toContain('/api/v1/users/{handle}');
-        expect(paths.length).toBeGreaterThanOrEqual(5);
+        expect((await a.fetch(new Request('http://localhost/openapi.json'))).status).toBe(404);
+        expect((await a.fetch(new Request('http://localhost/api/v1/posts'))).status).toBe(404);
+        expect((await a.fetch(new Request('http://localhost/api/v1/spaces/a/b'))).status).toBe(404);
+        expect((await a.fetch(new Request('http://localhost/api/v1/dids'))).status).toBe(404);
     });
 
-    it('describes authentication in info.description', async () => {
+    it('serves XRPC describeServer', async () => {
         const a = app();
-        const res = await a.fetch(new Request('http://localhost/openapi.json'));
-        const doc = await res.json();
-        expect(doc.info?.description).toMatch(/Authentication/);
-        expect(doc.info?.description).toMatch(/Authorization: Bearer/);
-        expect(doc.info?.description).toMatch(/Envelope/);
+        const res = await a.fetch(new Request('http://localhost/xrpc/dev.antiphony.server.describeServer'));
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.service).toBe('antiphony-core-api');
+        expect(body.status).toBe('ok');
     });
 });
 

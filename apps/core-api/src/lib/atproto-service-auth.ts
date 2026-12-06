@@ -8,15 +8,13 @@ import { logger } from './logger.js';
  * (https://atproto.com/specs/xrpc#inter-service-authentication-temporary-specification;
  * specs/xrpc-surface.md D-2).
  *
- * This is the sole application credential for Antiphony:
- *   - On `/xrpc/<nsid>`, tokens carry `lxm: "<nsid>"` (standard ATProto service auth).
- *   - On `/api/v1/*` REST routes, tokens carry `op: "<METHOD> <path>"` while
- *     clients finish migrating REST calls to XRPC.
+ * This is the sole application credential for Antiphony: every `/xrpc/<nsid>`
+ * request carries `lxm: "<nsid>"` (standard ATProto service auth).
  *
  * ## Order of operations
  *
  * Structure → claims shape (`iss` DID) → key resolution (cached isolate + KV) →
- * **signature** → temporal & scope claims (`aud`, `lxm`/`op`, `exp`, `iat`).
+ * **signature** → temporal & scope claims (`aud`, `lxm`, `exp`, `iat`).
  * Nothing is trusted before the signature verifies against the issuer's
  * `#atproto` key.
  */
@@ -30,19 +28,15 @@ const KEY_FRESH_MS = 60 * 60 * 1000; // 1 hour
 const KEY_STALE_TOLERANCE_MS = 24 * 60 * 60 * 1000; // 24 hours
 const KEY_RETRY_BACKOFF_MS = 60 * 1000; // 1 minute
 
-export type RequestOperation =
-    | { kind: 'xrpc'; lxm: string }
-    | { kind: 'rest'; op: string };
-
 /**
- * Derive the expected operation from an HTTP method and path (without query string).
+ * Derive the expected XRPC lexicon method (`lxm`) from an HTTP path (without
+ * query string). Returns null for non-`/xrpc/` paths.
  */
-export function requestOperation(method: string, path: string): RequestOperation {
+export function requestLxm(path: string): string | null {
     const XRPC_PREFIX = '/xrpc/';
-    if (path.startsWith(XRPC_PREFIX)) {
-        return { kind: 'xrpc', lxm: path.slice(XRPC_PREFIX.length) };
-    }
-    return { kind: 'rest', op: `${method.toUpperCase()} ${path}` };
+    if (!path.startsWith(XRPC_PREFIX)) return null;
+    const lxm = path.slice(XRPC_PREFIX.length);
+    return lxm || null;
 }
 
 export type AtprotoServiceAuthFailure =
@@ -55,7 +49,6 @@ export type AtprotoServiceAuthFailure =
     | 'bad-signature'
     | 'audience-mismatch'
     | 'lxm-mismatch'
-    | 'op-mismatch'
     | 'expired'
     | 'not-yet-valid'
     | 'lifetime-too-long';
@@ -66,7 +59,6 @@ export interface AtprotoServiceAuthClaims {
     exp: number;
     iat?: number;
     lxm?: string;
-    op?: string;
     jti?: string;
 }
 
@@ -79,8 +71,6 @@ export interface VerifyAtprotoServiceAuthOptions {
     expectedAudience: string | undefined;
     /** The XRPC NSID being called (`dev.antiphony.audio.getPost`, etc.). */
     expectedLxm?: string;
-    /** The REST operation being called (`POST /api/v1/posts`, etc.). */
-    expectedOp?: string;
     /** Shared KV namespace (`PIN_CACHE`) for caching resolved `#atproto` keys across isolates. */
     kv?: PinCacheKV;
     /** Override current epoch seconds (tests). */
@@ -363,12 +353,6 @@ export async function verifyAtprotoServiceAuth(
     if (payload.lxm !== undefined && typeof payload.lxm !== 'string') {
         return { ok: false, reason: 'malformed-claims' };
     }
-    if (payload.op !== undefined && typeof payload.op !== 'string') {
-        return { ok: false, reason: 'malformed-claims' };
-    }
-    if (payload.lxm !== undefined && payload.op !== undefined) {
-        return { ok: false, reason: 'malformed-claims' };
-    }
 
     const claims: AtprotoServiceAuthClaims = {
         iss: payload.iss,
@@ -376,7 +360,6 @@ export async function verifyAtprotoServiceAuth(
         exp: payload.exp,
         ...(typeof payload.iat === 'number' ? { iat: payload.iat } : {}),
         ...(typeof payload.lxm === 'string' ? { lxm: payload.lxm } : {}),
-        ...(typeof payload.op === 'string' ? { op: payload.op } : {}),
         ...(typeof payload.jti === 'string' ? { jti: payload.jti } : {}),
     };
 
@@ -421,9 +404,6 @@ export async function verifyAtprotoServiceAuth(
     }
     if (opts.expectedLxm !== undefined && claims.lxm !== opts.expectedLxm) {
         return { ok: false, reason: 'lxm-mismatch' };
-    }
-    if (opts.expectedOp !== undefined && claims.op !== opts.expectedOp) {
-        return { ok: false, reason: 'op-mismatch' };
     }
 
     if (claims.exp + CLOCK_SKEW_SEC < nowSec) {

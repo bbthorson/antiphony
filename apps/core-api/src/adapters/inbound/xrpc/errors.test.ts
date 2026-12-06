@@ -95,6 +95,12 @@ describe('the named errors the lexicons declare', () => {
         remotePosts.REMOTE_BLOB_SPACE_MISMATCH,
         remotePosts.REMOTE_POST_NOT_FOUND,
         remotePosts.REMOTE_POST_DELETED,
+        'DID_CUSTODY_DISPROVED',
+        'DID_TAKEN',
+        'DID_REGISTERED_DIFFERENTLY',
+        'DID_UNREACHABLE',
+        'DIDS_UNAVAILABLE',
+        'DID_IN_USE',
     ];
 
     it('are each produced from a domain code, so a declared name is one a client can actually receive', () => {

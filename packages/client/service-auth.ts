@@ -6,9 +6,7 @@
  * identically on Cloudflare Workers, Node 22+, Deno, and Bun.
  */
 
-export type ServiceAuthOperation =
-    | { kind: 'xrpc'; lxm: string }
-    | { kind: 'rest'; op: string };
+export type ServiceAuthOperation = { kind: 'xrpc'; lxm: string };
 
 export interface SignServiceAuthOptions {
     /** Tenant app DID (`did:web:...` or `did:plc:...`). */
@@ -19,7 +17,7 @@ export interface SignServiceAuthOptions {
     kid?: string;
     /** WebCrypto ECDSA P-256 private key (`sign` usage). */
     privateKey: CryptoKey;
-    /** The operation this token is bound to (`lxm` for XRPC, `op` for REST). */
+    /** The XRPC method (`lxm`) this token is bound to. */
     operation: ServiceAuthOperation;
     /** Lifetime in seconds (default 60; core-api refuses > 600). */
     lifetimeSec?: number;
@@ -84,10 +82,7 @@ export async function signServiceAuth(opts: SignServiceAuthOptions): Promise<str
     const kid = rawKid.startsWith('#') ? rawKid.slice(1) : rawKid;
 
     const header = { typ: 'JWT', alg: 'ES256', kid };
-    const payload =
-        opts.operation.kind === 'xrpc'
-            ? { iss: opts.iss, aud: opts.aud, iat, exp, lxm: opts.operation.lxm }
-            : { iss: opts.iss, aud: opts.aud, iat, exp, op: opts.operation.op };
+    const payload = { iss: opts.iss, aud: opts.aud, iat, exp, lxm: opts.operation.lxm };
 
     const signingInput = `${jsonToBase64Url(header)}.${jsonToBase64Url(payload)}`;
     const sigBuffer = await crypto.subtle.sign(

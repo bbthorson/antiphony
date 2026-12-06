@@ -1,4 +1,4 @@
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Hono } from 'hono';
 import { app as createApp } from './app.js';
 import { type PinCacheKV } from './lib/app-did.js';
 import { APP_CONFIG, assertRequiredConfig } from './lib/app-config.js';
@@ -81,8 +81,8 @@ export { RateLimiter } from './adapters/outbound/durable-objects/rate-limiter.js
  * construction in the latency of each one. The isolate is the natural lifetime
  * — it is the same reason `servicesFor` memoises on the env object.
  */
-let cachedApp: OpenAPIHono | undefined;
-function workerApp(): OpenAPIHono {
+let cachedApp: Hono | undefined;
+function workerApp(): Hono {
     cachedApp ??= createApp();
     return cachedApp;
 }
