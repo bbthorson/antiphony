@@ -8,6 +8,28 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.0] — 2026-12-06
+
+Full cutover to the `/xrpc/*` API surface and ATProto-native ES256/ES256K service auth. Breaking,
+so minor. Carried by `@antiphony/shared` `0.17.1` and `@antiphony/client` `0.3.0`.
+
+### Added
+
+- **Multi-DID tenancy XRPC methods:** `dev.antiphony.tenant.registerDid`,
+  `dev.antiphony.tenant.getDid`, `dev.antiphony.tenant.listDids`, and
+  `dev.antiphony.tenant.unregisterDid`, with lexicons, `@antiphony/shared` codecs, and
+  `@antiphony/client` methods.
+- **Docs drift linter (`npm run test:docs`):** `scripts/check-docs.mjs` enforces env var parity,
+  lexicon NSID parity, valid internal Starlight links, and zero retired route/config references.
+
+### Removed
+
+- **REST CRUD routes (`/api/v1/{posts,spaces,dids,remote-posts,stats,authors,audio/upload}`)** and
+  OpenAPI/Scalar generation (`/openapi.json`, `/api/reference`). `GET /api/v1/audio` (media
+  playback proxy) and `POST /api/v1/system/process-audio` remain.
+- **Custom REST `op` JWT claim** from `atproto-service-auth` and `@antiphony/client`
+  (`ServiceAuthOperation` is now XRPC `lxm`-only).
+
 ## [0.11.0] — 2026-11-25
 
 Space URIs move to the `at:space/` form, following the atproto Spaces alpha of 2026-11-24
