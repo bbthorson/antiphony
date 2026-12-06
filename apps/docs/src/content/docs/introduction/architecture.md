@@ -13,11 +13,11 @@ That claim has now been paid for. The reference deployment moved its entire back
 ┌─────────────────────────────────────────────────────┐
 │                   apps/core-api/                      │
 │                                                       │
-│   middleware/auth.ts, service-auth.ts                 │
-│   ← app service credential → tenancy + acting actor    │
+│   middleware/auth.ts, lib/atproto-service-auth.ts     │
+│   ← ES256/ES256K ATProto JWT → tenancy + acting actor │
 │        │                                              │
 │        ▼                                              │
-│   adapters/inbound/rest/*.ts                          │
+│   adapters/inbound/xrpc/index.ts (+ audio proxy)      │
 │   ← Hono handlers + Zod request/response schemas      │
 │        │                                              │
 │        ▼                                              │
@@ -35,8 +35,8 @@ That claim has now been paid for. The reference deployment moved its entire back
 
 ## The layers
 
-- **Auth middleware** (`apps/core-api/src/middleware/auth.ts`, `service-auth.ts`) resolves the caller from its **service credential** — the only credential the core accepts. The token yields the tenancy; the acting end user arrives as a per-request assertion alongside it. There is no end-user token path. See [API reference § Authentication](/api/overview/#authentication) and [`specs/service-auth.md`](https://github.com/bbthorson/antiphony/blob/master/specs/service-auth.md).
-- **Inbound adapters** (`apps/core-api/src/adapters/inbound/rest/`) own HTTP. Each route file validates with Zod, authenticates via the bearer middleware, and delegates. Routes mount under `/api/v1/*` in `apps/core-api/src/app.ts` — that file is the single registry of the public surface, which is `posts` and `audio` (plus the system-auth'd `/api/v1/system/*` plumbing). See [API reference](/api/overview/#whats-covered).
+- **Auth middleware** (`apps/core-api/src/middleware/auth.ts`, `lib/atproto-service-auth.ts`) verifies each caller's short-lived **ES256/ES256K ATProto inter-service JWT** against the `#atproto` key in its DID document. The verified `iss` DID is the tenancy; the acting end user arrives as a per-request assertion alongside it. See [API overview § Authentication](/api/overview/#authentication) and [`specs/service-auth.md`](https://github.com/bbthorson/antiphony/blob/master/specs/service-auth.md).
+- **Inbound adapters** (`apps/core-api/src/adapters/inbound/xrpc/` + the `GET /api/v1/audio` playback proxy) own HTTP. Each handler validates with Zod, authenticates via the service-auth middleware, and delegates. Routes mount in `apps/core-api/src/app.ts`. See [API overview](/api/overview/#whats-covered).
 - **Services** (`packages/core/services/`) hold domain logic. They depend on small `*Dependencies` interfaces (a data port, a clock, an ID generator), **never on a vendor SDK directly** — lint-enforced. This is the package you reuse or test in isolation. (`apps/core-api/src/use-cases/` is a reserved layer for cross-service orchestration — currently empty; most routes call a service directly.)
 - **Outbound adapters** (`apps/core-api/src/adapters/outbound/`) implement those `*Dependencies` interfaces against concrete infrastructure — `postgres/` (records, transcripts, processing state, idempotency), `r2/` (audio blobs and their derived renditions), `durable-objects/` (rate-limit buckets), `dispatch/` (the processing queue), `elevenlabs/` (denoise + transcribe), and `rendition/` (the ffmpeg stages, over HTTP).
 - **The composition root** (`apps/core-api/src/composition.ts`) is the one module that decides which adapter backs which port. It reads the bindings off the runtime environment rather than constructing singletons at module load — a Worker receives its bindings on the `env` argument to `fetch`, so they do not exist at import time.

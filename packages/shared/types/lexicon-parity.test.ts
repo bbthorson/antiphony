@@ -45,11 +45,15 @@ import {
     EraseAuthorResultSchema,
     KeptPostRefSchema,
 } from './deletion';
+import { TenantDidViewSchema } from './dids';
 import {
     CreateAudioPostRequestSchema,
     DescribeServerResultSchema,
     EraseAuthorXrpcRequestSchema,
     PatchAudioPostRequestSchema,
+    RegisterDidXrpcRequestSchema,
+    TenantDidListViewSchema,
+    UnregisterDidXrpcRequestSchema,
     UploadAudioResultSchema,
 } from '../api-codecs';
 
@@ -406,7 +410,11 @@ const CASES: ParityCase[] = [
     { lexicon: 'dev.antiphony.tenant.defs#postStats', schema: PostStatsSchema },
     { lexicon: 'dev.antiphony.tenant.getStats#main', part: 'output', schema: TenantStatsSchema },
     { lexicon: 'dev.antiphony.tenant.defs#tenantView', schema: TenantViewSchema },
+    { lexicon: 'dev.antiphony.tenant.defs#tenantDidView', schema: TenantDidViewSchema },
     { lexicon: 'dev.antiphony.tenant.register#main', part: 'input', schema: RegisterTenantRequestSchema },
+    { lexicon: 'dev.antiphony.tenant.registerDid#main', part: 'input', schema: RegisterDidXrpcRequestSchema },
+    { lexicon: 'dev.antiphony.tenant.listDids#main', part: 'output', schema: TenantDidListViewSchema },
+    { lexicon: 'dev.antiphony.tenant.unregisterDid#main', part: 'input', schema: UnregisterDidXrpcRequestSchema },
 
     // Procedure inputs: the body each XRPC procedure validates with.
     {
@@ -568,6 +576,9 @@ const NOT_COMPARED: Record<string, string> = {
     'dev.antiphony.audio.getRemotePosts#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.getRemotePost#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.getRemoteThread#main:parameters': PARAMS_ELSEWHERE,
+    'dev.antiphony.tenant.getDid#main:parameters': PARAMS_ELSEWHERE,
+    'dev.antiphony.tenant.listDids#main:parameters': PARAMS_ELSEWHERE,
+    'dev.antiphony.tenant.unregisterDid#main:output': '`{ deleted }` boolean built by the handler; no Zod schema',
     'dev.antiphony.audio.getThread#main:output':
         '`{ parent, replies, cursor }` assembled by the handler; parent and replies are defs#postView, compared above',
     'dev.antiphony.audio.getPlaybackUrl#main:output': '`{ url }` built by the handler; no Zod schema',

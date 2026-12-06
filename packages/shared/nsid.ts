@@ -72,6 +72,11 @@ export const XRPC_NSID = {
     // Tenant registration (ATProto-native DID registration).
     GetTenantRegistration: 'dev.antiphony.tenant.getRegistration',
     RegisterTenant: 'dev.antiphony.tenant.register',
+    // Multi-DID tenancy (specs/did-plc-and-multi-did-tenancy.md §3).
+    RegisterDid: 'dev.antiphony.tenant.registerDid',
+    GetDid: 'dev.antiphony.tenant.getDid',
+    ListDids: 'dev.antiphony.tenant.listDids',
+    UnregisterDid: 'dev.antiphony.tenant.unregisterDid',
     // Public service metadata.
     DescribeServer: 'dev.antiphony.server.describeServer',
     // Procedures (POST).

@@ -9,7 +9,7 @@ The whole thing reduces to one sentence: **the core ships primitives; connectors
 
 ## 1. Primitives, not compositions
 
-An endpoint exposes a **resource and an operation on it** — create a post, get a post, list a post's replies. It does *not* expose an assembled experience. An "inbox," a "dashboard," an "onboarding flow" are compositions a connector sequences from primitives; they are deliberately *not* endpoints. There is no `GET /inbox` — you build one from the post primitives (a viewer's posts, a thread's replies, and the replies *addressed to* an author via `GET /api/v1/posts?rootAuthor=…`); the read/unread and archived layers that make it an inbox live in the connector.
+An endpoint exposes a **resource and an operation on it** — create a post, get a post, list a post's replies. It does *not* expose an assembled experience. An "inbox," a "dashboard," an "onboarding flow" are compositions a connector sequences from primitives; they are deliberately *not* endpoints. There is no `GET /inbox` — you build one from the post primitives (a viewer's posts, a thread's replies, and the replies *addressed to* an author via `GET /xrpc/dev.antiphony.audio.listPosts?rootAuthor=…`); the read/unread and archived layers that make it an inbox live in the connector.
 
 The test for a proposed endpoint: *would two different connectors want this exact shape?* A primitive (the replies-on-a-post list) is reused by every surface. A composition (one app's home screen) is reused by none — it belongs in that app, or in a backend-for-frontend in front of it, not in the core.
 
@@ -27,9 +27,9 @@ The transcript follows the same rule from the other direction: it's platform enr
 
 ## 4. Descriptions are contracts
 
-The [API reference](/api/reference/) is *generated* from the Zod request/response schemas and route descriptions in `apps/core-api` — there's no hand-maintained copy that can drift. That makes a route's `description` a **contract**, not a comment: if the code enforces ownership, the description says so; if a field is nullable, the schema says so. A description that disagrees with the implementation is a bug, because it ships verbatim to every reader of the reference.
+The [Lexicon reference](/lexicons/reference/) is *generated* directly from the AT Protocol lexicon documents in `lexicons/dev/antiphony/` — there's no hand-maintained copy that can drift. That makes a lexicon's `description` a **contract**, not a comment: if the code enforces ownership, the description says so; if a field is nullable, the schema says so. A description that disagrees with the implementation is a bug, because it ships verbatim to every reader of the reference.
 
-The same schemas mirror the [lexicons](/lexicons/overview/), so the wire format, the generated reference, and the portable AT Protocol records all stay in lockstep. When you change a route's behavior, change its schema and description in the same commit, and regenerate the spec (`npm run gen:openapi -w @antiphony/core-api`). The reference is only as trustworthy as the descriptions it's built from.
+The lexicon-parity oracle in `@antiphony/shared` holds the runtime Zod schemas to those definitions, so the wire format, the generated reference, and the portable AT Protocol records all stay in lockstep.
 
 ## Why it's worth the discipline
 
@@ -39,4 +39,4 @@ These rules are what make the open core *open*. A small contract of reusable pri
 
 - [Architecture & connectors](/explanation/connectors/) — the hub-and-connector model these rules serve.
 - [The Antiphony lexicons](/lexicons/overview/) — the records these endpoints read and write.
-- [API reference](/api/reference/) — the contract these principles produce.
+- [Lexicon reference](/lexicons/reference/) — the contract these principles produce.

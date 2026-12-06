@@ -23,7 +23,7 @@ Antiphony's core doesn't have a UI. It isn't an app. It's a **hub**: a single so
 
 [Vox Pop](https://voxpop.audio) is **one** connector — a hosted product built on the hub. This repo ships a second you can read end to end: [`apps/reference`](/build-your-own/reference-app/). Your surface is just one more arrow into the same hub.
 
-This is the single rule that explains the API: **the core ships primitives, and connectors compose experiences from them.** An "inbox," an "onboarding flow," a "dashboard" — those are compositions a connector assembles; they are deliberately *not* endpoints. A reply "inbox," for instance, is something a connector builds from the post primitives — a thread is `GET /api/v1/posts/{postId}/replies`, a viewer's posts are `GET /api/v1/posts`, and the replies addressed to an author (the raw feed a connector filters into an inbox) are `GET /api/v1/posts?rootAuthor=…`. There is no `GET /inbox`: the "read / unread," "archived," and unread-count layers that make it an *inbox* live in the connector, over those primitives.
+This is the single rule that explains the API: **the core ships primitives, and connectors compose experiences from them.** An "inbox," an "onboarding flow," a "dashboard" — those are compositions a connector assembles; they are deliberately *not* endpoints. A reply "inbox," for instance, is something a connector builds from the post primitives — a thread is `dev.antiphony.audio.getThread`, a viewer's posts are `dev.antiphony.audio.listPosts`, and the replies addressed to an author (the raw feed a connector filters into an inbox) are `dev.antiphony.audio.listPosts?rootAuthor=…`. There is no `GET /inbox`: the "read / unread," "archived," and unread-count layers that make it an *inbox* live in the connector, over those primitives.
 
 ## Connectors are directional
 
@@ -32,7 +32,7 @@ A connector isn't defined by what it *is* (a phone, a web page) but by **which w
 | Direction | Data flow | Examples |
 |---|---|---|
 | **Egress** | Reads *out* of the hub — public-safe projections for display. | Public post pages, embeds, share cards, a static site listing a creator's prompts. |
-| **Ingress** | Writes *into* the hub from a non-REST modality. | A phone call that captures a voicemail and lands it as a reply post; an import that turns an external feed into prompts. |
+| **Ingress** | Writes *into* the hub from a non-HTTP modality. | A phone call that captures a voicemail and lands it as a reply post; an import that turns an external feed into prompts. |
 | **Bidirectional** | Both — an authenticated surface that reads *and* writes on a user's behalf. | The creator dashboard, a mobile client, any app that lists replies *and* records new ones. |
 
 Layer two more attributes on top of direction and you have the full taxonomy:
@@ -48,19 +48,17 @@ Connectors don't all knock on the same door. The hub exposes distinct **planes**
 
 | Plane | Path shape | Who calls it | Auth |
 |---|---|---|---|
-| **Consumer API** | `/api/v1/*` | Apps built on the core — yours, a dashboard, mobile. | A service credential, optionally asserting the acting actor — see [Authentication](/api/overview/#authentication). Required on every data route, including public projections. |
-| **Ingestion** | `/api/v1/system/*` | Ingress connectors writing on behalf of a captured event. | A separate shared secret (`SYSTEM_AUTH_TOKEN`), not an app service token. |
+| **Consumer API** | `/xrpc/*` | Apps built on the core — yours, a dashboard, mobile. | Short-lived ES256/ES256K ATProto inter-service JWT, optionally asserting the acting actor — see [Authentication](/api/overview/#authentication). |
+| **Ingestion** | `/api/v1/system/*` | Internal infrastructure plumbing. | A separate shared secret (`SYSTEM_AUTH_TOKEN`), not an application JWT. |
 
-The **consumer API** is the documented front door — it's all you need for the egress and bidirectional cases, and it's what appears in the [reference](/api/overview/). The **ingestion plane** (`/api/v1/system/*`) is the exception: it's system-to-system plumbing an ingress connector uses to write on behalf of a captured event, so it stays out of the public reference by design — it isn't something a third-party client calls with an end-user token.
-
-The split is the point: a captured voicemail becoming a reply is a fundamentally different operation from a logged-in user fetching their feed, so it lives on a different plane with a different trust model. Keeping them separate is what lets the consumer contract stay small and stable.
+The **consumer API** is the documented front door — it's all you need for the egress and bidirectional cases, and it's what appears in the [API overview](/api/overview/). The **ingestion plane** (`/api/v1/system/*`) stays out of the public contract by design.
 
 ## Where your app fits
 
 You're building a connector. To place it, answer two questions:
 
-1. **Which direction?** Reading content to display → **egress**: still your service credential, just without an acting actor, which yields the viewer-less public projection. Reading and writing on a user's behalf → **bidirectional**, so you add the acting-actor assertion. Bridging a non-REST modality *into* the hub → that's **ingress**, an ingestion-plane concern.
-2. **Which plane?** Almost every app you'd build talks to the **consumer API** (`/api/v1/*`) — that's the documented surface, and it's all you need for the egress and bidirectional cases.
+1. **Which direction?** Reading content to display → **egress**: anonymous or tenant JWT without an acting actor, which yields the viewer-less public projection. Reading and writing on a user's behalf → **bidirectional**, so you add the acting-actor assertion. Bridging a non-HTTP modality *into* the hub → that's **ingress**.
+2. **Which plane?** Almost every app you'd build talks to the **consumer API** (`/xrpc/*`) — that's the documented surface, and it's all you need for the egress and bidirectional cases.
 
 For the common path — read content, optionally authenticate to write — start with [Build your own app](/build-your-own/overview/), then the [reference app walkthrough](/build-your-own/reference-app/) for a connector you can run today.
 

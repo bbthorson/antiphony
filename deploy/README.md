@@ -57,7 +57,6 @@ nothing lands in a file or in shell history.
 ```bash
 cd apps/core-api
 npx wrangler secret put SYSTEM_AUTH_TOKEN
-npx wrangler secret put ANTIPHONY_APP_TOKENS
 npx wrangler secret put ELEVENLABS_API_KEY
 npx wrangler secret put DATABASE_URL
 npx wrangler secret put RENDITION_SERVICE_TOKEN         # optional
@@ -69,8 +68,9 @@ npx wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY   # optional, see below
 - **`RENDITION_SERVICE_TOKEN`** (optional) is a bearer just for calls to audio-rendition, so it
   can be rotated apart from `SYSTEM_AUTH_TOKEN`.
 - **R2 needs no secret.** A binding authorizes by being bound.
-- **`ANTIPHONY_APP_DIDS` is a var, not a secret.** DIDs are public, and keeping the pins in the
-  config is what lets the deploy prove them without access to anything secret.
+- **`ANTIPHONY_ALLOWED_APP_DIDS` is a var, not a secret.** DIDs are public; apps authenticate by
+  signing ES256/ES256K ATProto service-auth JWTs with their `#atproto` key and registering via
+  `dev.antiphony.tenant.register`.
 - **`ANTIPHONY_SERVICE_SIGNING_KEY`** (optional) publishes Antiphony's own DID document at
   `/.well-known/did.json`. Set the secret first, then the public key:
 
@@ -136,8 +136,8 @@ baselined once first, always with `--until` naming the last file it already has.
 
 `ANTIPHONY_PDS_HOST` (a var in `wrangler.jsonc`) is required: the Worker refuses to start
 without it (`assertRequiredConfig`). Outside the Worker, in tests or a local harness, a missing
-value makes `/api/v1/dids` answer `503 DIDS_UNAVAILABLE` and writes under a registered DID
-answer `503 AUTHORITY_CUSTODY_UNPROVEN`. Without an expected host, a tenant could register
+value makes `dev.antiphony.tenant.registerDid` answer `503 DidsUnavailable` and writes under a registered DID
+answer `503 AuthorityCustodyUnproven`. Without an expected host, a tenant could register
 anyone's DID.
 
 ## 5. audio-rendition (optional)
@@ -290,7 +290,7 @@ renditions compared before and after.
   run it by hand: `select * from antiphony_sweep_expired();`.
 - **Pin drift** is reported on the same trigger, before the sweep. A tenant whose DID document
   stops naming Antiphony logs at `error`, and fails closed at its next request. DIDs registered
-  through `/api/v1/dids` are rechecked the same way.
+  through `dev.antiphony.tenant.registerDid` are rechecked the same way.
 - **The remote-post sweep** runs on the same trigger too
   ([`specs/audio-service-mode.md`](../specs/audio-service-mode.md) §8.1).
 - **Latency.** Neon is single-region (AWS `us-east-1`) and Workers run near the user, so Smart
@@ -301,7 +301,7 @@ renditions compared before and after.
 
 core-api ran on Firebase App Hosting, then Cloud Run with Firestore and Cloud Storage, and moved
 to Workers, Neon and R2 on 2026-08-17. Nothing in core-api talks to Google Cloud or Firebase
-now. Firestore never held any `/api/v1/posts` records, so the move copied only blobs (with
+now. Firestore never held any `dev.antiphony.audio.post` records, so the move copied only blobs (with
 Cloudflare Super Slurper; object paths are content-addressed and didn't change). The Cloud Run
 runbook and the Firestore migration script are in this file's and the repo's git history. The
 reasoning is in [`specs/archive/cloudflare-migration.md`](../specs/archive/cloudflare-migration.md).

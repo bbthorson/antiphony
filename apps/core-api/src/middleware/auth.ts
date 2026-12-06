@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import { ServiceError } from 'shared/errors';
 import { type PinCacheKV } from '../lib/app-did.js';
 import {
-    requestOperation,
+    requestLxm,
     verifyAtprotoServiceAuth,
 } from '../lib/atproto-service-auth.js';
 import { isAllowedAppDid } from '../lib/allowed-apps.js';
@@ -16,7 +16,7 @@ import { logger } from '../lib/logger.js';
  * Every authenticated application caller presents a short-lived ES256/ES256K
  * AT Protocol inter-service JWT in `Authorization: Bearer <jwt>` signed by the
  * `#atproto` key published in its DID document (`iss` = app DID, `aud` = this
- * deployment's service DID, `lxm` = XRPC NSID or `op` = REST `<METHOD> <path>`).
+ * deployment's service DID, `lxm` = XRPC NSID).
  *
  * Three middleware variants:
  *   - `requireAllowedDid()` — verifies the JWT and checks `iss` is in
@@ -82,13 +82,14 @@ async function verifyCallerJwt(
     overrideLxm?: string,
 ): Promise<{ ok: true; iss: string } | { ok: false; reason: string }> {
     const env = c.env as Record<string, unknown> | undefined;
-    const op = overrideLxm
-        ? ({ kind: 'xrpc', lxm: overrideLxm } as const)
-        : requestOperation(c.req.method, c.req.path);
+    const expectedLxm = overrideLxm ?? requestLxm(c.req.path);
+    if (!expectedLxm) {
+        return { ok: false, reason: 'lxm-mismatch' };
+    }
 
     const result = await verifyAtprotoServiceAuth(token, {
         expectedAudience: serviceDid(),
-        ...(op.kind === 'xrpc' ? { expectedLxm: op.lxm } : { expectedOp: op.op }),
+        expectedLxm,
         kv: env?.PIN_CACHE as PinCacheKV | undefined,
     });
     if (!result.ok) {

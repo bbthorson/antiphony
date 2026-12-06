@@ -91,6 +91,34 @@
                     "description": "When the application's registration was last updated."
                 }
             }
+        },
+        "tenantDidView": {
+            "type": "object",
+            "description": "A DID registered by a tenant to act as an authority for posts and spaces besides its own app DID.",
+            "required": ["did", "role", "createdAt"],
+            "properties": {
+                "did": {
+                    "type": "string",
+                    "format": "did",
+                    "maxLength": 2048,
+                    "description": "The registered DID (e.g. a group's did:plc or did:web)."
+                },
+                "role": {
+                    "type": "string",
+                    "knownValues": ["group"],
+                    "description": "What this DID is to the tenant."
+                },
+                "subjectRef": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "description": "The tenant's own opaque id for the group (e.g. a table id or org id)."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "When this DID was registered."
+                }
+            }
         }
     }
 }

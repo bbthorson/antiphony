@@ -4,7 +4,7 @@ import { BlobRefSchema } from './types/blob';
 import { ProcessingRequestSchema } from './types/processing';
 import { RepliesPolicySchema } from './types/deletion';
 import { ScopedSpaceKeySchema, SpaceAuthorSchema, SpaceKeySchema, SpacePolicySchema } from './types/spaces';
-import { DidStringSchema, TenantDidRoleSchema } from './types/dids';
+import { DidStringSchema, TenantDidRoleSchema, TenantDidViewSchema } from './types/dids';
 import { httpsUrl } from './types/url';
 
 /**
@@ -152,10 +152,11 @@ export const UploadAudioResultSchema = z.object({
 export type UploadAudioResult = z.infer<typeof UploadAudioResultSchema>;
 
 /**
- * `PUT /api/v1/dids/{did}` — register a DID the calling tenant may write under
- * besides its app DID (specs/did-plc-and-multi-did-tenancy.md §3). The DID's
- * document must name this deployment as its space host; Antiphony checks that
- * before keeping the registration. Repeating the same registration is a no-op.
+ * `dev.antiphony.tenant.registerDid` — register a DID the calling tenant may
+ * write under besides its app DID (specs/did-plc-and-multi-did-tenancy.md §3).
+ * The DID's document must name this deployment as its space host; Antiphony
+ * checks that before keeping the registration. Repeating the same registration
+ * is a no-op.
  */
 export const RegisterDidRequestSchema = z.object({
   /** What the DID is to the tenant. Only `group` today. */
@@ -164,3 +165,23 @@ export const RegisterDidRequestSchema = z.object({
   subjectRef: z.string().min(1).max(256).optional(),
 });
 export type RegisterDidRequest = z.infer<typeof RegisterDidRequestSchema>;
+
+/** `dev.antiphony.tenant.registerDid`: XRPC procedure input (carries `did` in the body). */
+export const RegisterDidXrpcRequestSchema = RegisterDidRequestSchema.extend({
+  did: DidStringSchema,
+});
+export type RegisterDidXrpcRequest = z.infer<typeof RegisterDidXrpcRequestSchema>;
+
+/** `dev.antiphony.tenant.unregisterDid`: XRPC procedure input. */
+export const UnregisterDidXrpcRequestSchema = z.object({
+  did: DidStringSchema,
+});
+export type UnregisterDidXrpcRequest = z.infer<typeof UnregisterDidXrpcRequestSchema>;
+
+/** `dev.antiphony.tenant.listDids`: XRPC query output. */
+export const TenantDidListViewSchema = z.object({
+  dids: z.array(TenantDidViewSchema),
+  cursor: z.string().optional(),
+});
+export type TenantDidListView = z.infer<typeof TenantDidListViewSchema>;
+

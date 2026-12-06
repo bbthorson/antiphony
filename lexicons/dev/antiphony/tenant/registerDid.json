@@ -1,0 +1,50 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.tenant.registerDid",
+    "description": "Register a DID the calling tenant acts for and that this deployment hosts, so later writes can use it as their authority.",
+    "defs": {
+        "main": {
+            "type": "procedure",
+            "description": "Resolves the DID document and requires it to name this deployment as its space host (#atproto_space_host) before keeping the registration. Repeating an identical registration is a no-op.",
+            "input": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["did", "role"],
+                    "properties": {
+                        "did": {
+                            "type": "string",
+                            "format": "did",
+                            "maxLength": 2048,
+                            "description": "The DID to register (e.g. did:plc:... or did:web:...)."
+                        },
+                        "role": {
+                            "type": "string",
+                            "knownValues": ["group"],
+                            "description": "What the DID is to the tenant. Only `group` today."
+                        },
+                        "subjectRef": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "description": "The tenant's own opaque id for the group (a table id, an org id)."
+                        }
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "ref",
+                    "ref": "dev.antiphony.tenant.defs#tenantDidView"
+                }
+            },
+            "errors": [
+                { "name": "DidCustodyDisproved" },
+                { "name": "DidTaken" },
+                { "name": "DidRegisteredDifferently" },
+                { "name": "DidUnreachable" },
+                { "name": "DidsUnavailable" }
+            ]
+        }
+    }
+}

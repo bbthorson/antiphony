@@ -1,0 +1,42 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.tenant.unregisterDid",
+    "description": "Unregister one of the calling tenant's DIDs once no post or space is under it.",
+    "defs": {
+        "main": {
+            "type": "procedure",
+            "description": "Idempotently unregisters a DID belonging to the calling tenant. Refuses with DidInUse if posts or spaces still reference the DID.",
+            "input": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["did"],
+                    "properties": {
+                        "did": {
+                            "type": "string",
+                            "format": "did",
+                            "maxLength": 2048,
+                            "description": "The registered DID to unregister."
+                        }
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["deleted"],
+                    "properties": {
+                        "deleted": {
+                            "type": "boolean",
+                            "description": "Whether a registration was deleted (false if none existed)."
+                        }
+                    }
+                }
+            },
+            "errors": [
+                { "name": "DidInUse" }
+            ]
+        }
+    }
+}

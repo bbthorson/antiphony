@@ -55,7 +55,7 @@ describe('signServiceAuth & createServiceAuthSigner', () => {
         expect(verified).toBe(true);
     });
 
-    it('emits op for REST operations and supports PKCS#8 and JWK key imports', async () => {
+    it('supports PKCS#8 and JWK key imports', async () => {
         const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
             'sign',
             'verify',
@@ -81,10 +81,10 @@ describe('signServiceAuth & createServiceAuthSigner', () => {
             privateKey: keyFromJwk,
         });
 
-        const tokA = await signerA({ kind: 'rest', op: 'POST /api/v1/posts' });
+        const tokA = await signerA({ kind: 'xrpc', lxm: 'dev.antiphony.audio.createPost' });
         const tokB = await signerB({ kind: 'xrpc', lxm: 'dev.antiphony.audio.getPost' });
 
-        expect((decodeSegment(tokA.split('.')[1]) as { op: string }).op).toBe('POST /api/v1/posts');
+        expect((decodeSegment(tokA.split('.')[1]) as { lxm: string }).lxm).toBe('dev.antiphony.audio.createPost');
         expect((decodeSegment(tokB.split('.')[1]) as { lxm: string }).lxm).toBe('dev.antiphony.audio.getPost');
     });
 });

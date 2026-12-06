@@ -8,13 +8,14 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @antiphony/shared && npm run build -w @antiphony/client && npm run build -w @antiphony/capture-kit && npm run build -w @antiphony/core-api && npm run build -w @antiphony/audio-rendition",
+    "build": "npm run build -w @antiphony/shared && npm run build -w @antiphony/client && npm run build -w @antiphony/capture-kit && npm run build -w @antiphony/audio-rendition",
     "//dev": "Runs core-api on the Workers runtime against local bindings. Put DATABASE_URL in apps/core-api/.dev.vars (gitignored) first \u2014 the database is a Worker secret, not a Hyperdrive binding.",
     "dev": "npm run dev -w @antiphony/core-api",
-    "gen:openapi": "npm run gen:openapi -w @antiphony/core-api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present && npm run test:eslint-rules && npm run test:lexicons && npm run test:dependency-ranges && npm run test:design-tokens",
+    "test": "npm run test --workspaces --if-present && npm run test:eslint-rules && npm run test:lexicons && npm run test:dependency-ranges && npm run test:design-tokens && npm run test:docs",
+    "//test:docs": "Lints docs for retired symbols/routes, undocumented core-api env vars, unknown dev.antiphony.* NSIDs, and broken internal Starlight links.",
+    "test:docs": "node scripts/check-docs.mjs",
     "//test:design-tokens": "Asserts that all CSS and Astro source files strictly use design system tokens (--ap-*) with zero un-tokenized raw color codes leaking into production.",
     "test:design-tokens": "node scripts/check-design-tokens.mjs",
     "//test:eslint-rules": "The custom ESLint rules' RuleTester suites use node:test, not vitest, so `--workspaces` never reaches them. The glob is quoted because bare `node --test eslint-rules/` also picks up the rule sources and exits non-zero.",

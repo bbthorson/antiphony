@@ -14,7 +14,7 @@ const CORE_API_LABEL = import.meta.env.VITE_CORE_API_LABEL ?? 'http://localhost:
  * Deliberately unbranded: it proves the PROTOCOL is usable by a neutral
  * client built only on `@antiphony/shared` + the public REST surface.
  *
- * Requests go to `/api/v1/*` on this origin; the dev BFF
+ * Requests go to `/xrpc/*` on this origin; the dev BFF
  * (`server/dev-bff.ts`) holds the service token and forwards them.
  */
 export function App() {

@@ -8,8 +8,11 @@ import {
     EraseAuthorXrpcRequestSchema,
     PatchAudioPostRequestSchema,
     PutSpaceXrpcRequestSchema,
+    RegisterDidXrpcRequestSchema,
+    UnregisterDidXrpcRequestSchema,
 } from 'shared/api-codecs';
 import { DeletePostRequestSchema } from 'shared/types/deletion';
+import { DidStringSchema } from 'shared/types/dids';
 import { ScopedSpaceKeySchema } from 'shared/types/spaces';
 import { ServiceError } from 'shared/errors';
 import {
@@ -34,7 +37,7 @@ import { runIdempotent } from '../../../lib/idempotent-create.js';
 import { getAppDid } from '../../../lib/app-did.js';
 import { playbackSecret } from '../../../lib/app-config.js';
 import { audioPlaybackUrl, signedAudioPlaybackUrl } from '../../../lib/audio-url.js';
-import { OPENAPI_INFO } from '../../../lib/openapi-info.js';
+import { SERVICE_INFO } from '../../../lib/service-info.js';
 import { serviceDidDocument } from '../../../lib/service-did-document.js';
 import { resolveInitialProcessing, hasPendingStage, dispatchProcessing } from '../../../lib/audio-processing.js';
 import { xrpcError, xrpcErrorHandler, xrpcSymbol } from './errors.js';
@@ -63,42 +66,23 @@ import {
  * (specs/xrpc-and-atproto-lex-strategy.md §4–5).
  *
  * XRPC is plain HTTP — `GET /xrpc/<nsid>` for a query, `POST /xrpc/<nsid>` for
- * a procedure — so in this codebase's hexagonal layout it is simply a second
- * inbound adapter over the same domain services the REST adapter calls. Nothing
- * here reaches past a domain service (`audioPostService`, and `remotePostService`
- * through `../remote-post-operations.ts`, which the REST twins of the
- * remote-post methods call too); a handler that needed its own storage access
- * would be a sign the translation had leaked into the domain.
+ * a procedure — over the domain services in `@antiphony/core`. Every handler
+ * delegates to a domain service; nothing reaches past it to storage directly.
  *
- * ## What differs from REST, and what deliberately does not
- *
- * **Differs:** the error dialect (`{ error, message }` — see `./errors.ts`) and
- * the addressing (a flat method NSID with query parameters, rather than nested
- * resource paths).
- *
- * **Does not differ:** authentication, tenancy, and rate limiting. These routes
- * mount the same `requireServiceToken` / `requireAuth` / `rateLimit` middleware
- * as REST, so `originAppId` is derived from the credential and never from a
- * request parameter. A caller authenticated as app `voxpop` reads and writes
- * `voxpop` records here exactly as it does under `/api/v1/*`. XRPC's own
- * inter-service JWT auth is **out of scope**: Antiphony is not a PDS, and its
- * callers are applications, not federated servers (§5.3).
+ * Authentication uses AT Protocol inter-service JWTs (`Authorization: Bearer <jwt>`
+ * with `lxm` = method NSID), verified by `requireAllowedDid`,
+ * `requireServiceToken`, `requireAuth`, or `optionalTenantOrServiceAuth`
+ * (`middleware/auth.ts`). `originAppId` is derived from the verified `iss` DID
+ * and never from a request parameter.
  *
  * ## The lexicon documents are the contract
  *
- * Each method below has a lexicon document under `lexicons/dev/antiphony/audio/`
- * — `getPost.json`, `getThread.json`, and so on — with the shared view and
- * request shapes in `defs.json`. Those are what a client codegens against, and
- * they are the reason a route here should not quietly grow a field: the
- * lexicon-parity oracle in `@antiphony/shared` holds the Zod schemas to those
- * definitions, and `npm run test:lexicons` validates the documents themselves.
- *
- * Adding or changing a method therefore means touching three things together —
- * the lexicon document, the Zod schema, and the handler. The tests fail if only
- * two of them move: shared's lexicon-parity test compares every record, view
- * and procedure input (and fails on a lexicon shape nobody compares), and
- * `lexicon-params.test.ts` here compares each query's parameters with the
- * schemas below.
+ * Each method below has a lexicon document under `lexicons/dev/antiphony/`
+ * with shared view and request shapes in `defs.json`. The lexicon-parity
+ * oracle in `@antiphony/shared` holds the Zod schemas to those definitions,
+ * `npm run test:lexicons` validates the documents themselves, and
+ * `lexicon-params.test.ts` compares each query's parameters with the schemas
+ * below.
  */
 
 /** Registered so `c.req.query()` parsing stays declarative and consistent. */
@@ -121,6 +105,15 @@ export const ListPostsQuerySchema = z.object({
 
 export const GetPlaybackUrlQuerySchema = z.object({
     cid: z.string().min(1),
+});
+
+export const GetDidQuerySchema = z.object({
+    did: DidStringSchema,
+});
+
+export const ListDidsQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    cursor: z.string().max(2048).optional(),
 });
 
 /**
@@ -717,7 +710,7 @@ export function xrpcRoute(): Hono {
             const doc = await serviceDidDocument();
             return c.json({
                 service: 'antiphony-core-api',
-                version: OPENAPI_INFO.version,
+                version: SERVICE_INFO.version,
                 status: 'ok' as const,
                 ...(doc ? { did: doc.id } : {}),
             });
@@ -949,6 +942,100 @@ export function xrpcRoute(): Hono {
                 c.env as Record<string, unknown> | undefined,
             ).tenantService.get(getOriginAppId(c));
             return c.json(view);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Procedure: dev.antiphony.tenant.registerDid
+    // -----------------------------------------------------------------------
+    app.post(
+        `/${XRPC_NSID.RegisterDid}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.writeAggregate),
+        rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
+        xrpcBodyLimit(4 * 1024),
+        async (c) => {
+            const parsed = parseInput(c, RegisterDidXrpcRequestSchema, await c.req.json());
+            if (!parsed.ok) return parsed.response;
+
+            const { did, role, subjectRef } = parsed.value;
+            const { view } = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).didRegistryService.register({
+                originAppId: getOriginAppId(c),
+                did,
+                role,
+                ...(subjectRef !== undefined ? { subjectRef } : {}),
+            });
+            return c.json(view);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Query: dev.antiphony.tenant.getDid
+    // -----------------------------------------------------------------------
+    app.get(
+        `/${XRPC_NSID.GetDid}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.readAggregate),
+        rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
+        async (c) => {
+            const parsed = parseInput(c, GetDidQuerySchema, { did: c.req.query('did') });
+            if (!parsed.ok) return parsed.response;
+
+            const view = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).didRegistryService.get(getOriginAppId(c), parsed.value.did);
+            return c.json(view);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Query: dev.antiphony.tenant.listDids
+    // -----------------------------------------------------------------------
+    app.get(
+        `/${XRPC_NSID.ListDids}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.readAggregate),
+        rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
+        async (c) => {
+            const parsed = parseInput(c, ListDidsQuerySchema, {
+                limit: c.req.query('limit'),
+                cursor: c.req.query('cursor'),
+            });
+            if (!parsed.ok) return parsed.response;
+
+            const { limit, cursor } = parsed.value;
+            const page = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).didRegistryService.list(getOriginAppId(c), {
+                limit,
+                ...(cursor ? { cursor } : {}),
+            });
+            return c.json({
+                dids: page.items,
+                ...(page.nextCursor ? { cursor: page.nextCursor } : {}),
+            });
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Procedure: dev.antiphony.tenant.unregisterDid
+    // -----------------------------------------------------------------------
+    app.post(
+        `/${XRPC_NSID.UnregisterDid}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.writeAggregate),
+        rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
+        xrpcBodyLimit(4 * 1024),
+        async (c) => {
+            const parsed = parseInput(c, UnregisterDidXrpcRequestSchema, await c.req.json());
+            if (!parsed.ok) return parsed.response;
+
+            const deleted = await servicesFor(
+                c.env as Record<string, unknown> | undefined,
+            ).didRegistryService.unregister(getOriginAppId(c), parsed.value.did);
+            return c.json({ deleted });
         },
     );
 

@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import { extractClientIp } from '../lib/client-ip.js';
-import { requestOperation, verifyAtprotoServiceAuth } from '../lib/atproto-service-auth.js';
+import { requestLxm, verifyAtprotoServiceAuth } from '../lib/atproto-service-auth.js';
 import { isAllowedAppDid } from '../lib/allowed-apps.js';
 import { serviceDid } from '../lib/app-config.js';
 import type { PinCacheKV } from '../lib/app-did.js';
@@ -302,11 +302,11 @@ export const rateLimit = (
             if (authHeader?.startsWith('Bearer ')) {
                 const token = authHeader.slice('Bearer '.length).trim();
                 if (token) {
-                    const op = requestOperation(c.req.method, c.req.path);
+                    const expectedLxm = requestLxm(c.req.path);
                     const env = c.env as Record<string, unknown> | undefined;
                     const verified = await verifyAtprotoServiceAuth(token, {
                         expectedAudience: serviceDid(),
-                        ...(op.kind === 'xrpc' ? { expectedLxm: op.lxm } : { expectedOp: op.op }),
+                        ...(expectedLxm ? { expectedLxm } : {}),
                         kv: env?.PIN_CACHE as PinCacheKV | undefined,
                     });
                     if (verified.ok && isAllowedAppDid(verified.iss)) {

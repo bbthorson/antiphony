@@ -5,8 +5,8 @@ import { devBff } from './server/dev-bff';
 /**
  * Vite config for the Antiphony reference app.
  *
- * The app calls `/api/v1/*` on its OWN origin; the `devBff` plugin holds the
- * core-api service token and forwards those calls server-side (see
+ * The app calls `/xrpc/*` on its OWN origin; the `devBff` plugin signs ES256
+ * ATProto service-auth JWTs and forwards those calls server-side (see
  * `server/dev-bff.ts` for why that hop is mandatory rather than stylistic).
  *
  * Because nothing is cross-origin any more, no CORS policy constrains this
@@ -15,9 +15,9 @@ import { devBff } from './server/dev-bff';
  */
 export default defineConfig(({ mode }) => {
     // Load .env files with an EMPTY prefix so the server-side vars
-    // (`ANTIPHONY_SERVICE_TOKEN`, `ANTIPHONY_CORE_API_URL`, …) reach
-    // process.env for the dev BFF. Vite still only inlines `VITE_`-prefixed
-    // vars into the client bundle, so the token cannot leak into it.
+    // (`ANTIPHONY_APP_DID`, `ANTIPHONY_APP_PRIVATE_KEY`, `ANTIPHONY_CORE_API_URL`, …)
+    // reach process.env for the dev BFF. Vite still only inlines `VITE_`-prefixed
+    // vars into the client bundle, so the signing key cannot leak into it.
     Object.assign(process.env, loadEnv(mode, process.cwd(), ''));
 
     return {

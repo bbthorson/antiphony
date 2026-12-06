@@ -1,0 +1,33 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.tenant.getDid",
+    "description": "Get one of the calling tenant's registered DIDs.",
+    "defs": {
+        "main": {
+            "type": "query",
+            "description": "Returns one of the calling tenant's DID registrations. Another tenant's DID answers RecordNotFound.",
+            "parameters": {
+                "type": "params",
+                "required": ["did"],
+                "properties": {
+                    "did": {
+                        "type": "string",
+                        "format": "did",
+                        "maxLength": 2048,
+                        "description": "The registered DID to look up."
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "ref",
+                    "ref": "dev.antiphony.tenant.defs#tenantDidView"
+                }
+            },
+            "errors": [
+                { "name": "RecordNotFound" }
+            ]
+        }
+    }
+}

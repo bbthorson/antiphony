@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve, dirname } from 'node:path';
 import type { z } from 'zod';
 import {
+    GetDidQuerySchema,
     GetPlaybackUrlQuerySchema,
     GetPostQuerySchema,
     GetThreadQuerySchema,
+    ListDidsQuerySchema,
     ListPostsQuerySchema,
 } from './index.js';
 import {
@@ -94,6 +96,8 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
     'dev.antiphony.audio.getRemotePosts': GetRemotePostsQuerySchema,
     'dev.antiphony.audio.getRemotePost': GetRemotePostQuerySchema,
     'dev.antiphony.audio.getRemoteThread': GetRemoteThreadQuerySchema,
+    'dev.antiphony.tenant.getDid': GetDidQuerySchema,
+    'dev.antiphony.tenant.listDids': ListDidsQuerySchema,
 };
 
 const QUERIES = queries();

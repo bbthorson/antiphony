@@ -1,12 +1,10 @@
-import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
-import type { Context } from 'hono';
+import { Hono, type Context } from 'hono';
 import { rateLimit, RATE_LIMITS } from '../../../middleware/rate-limit.js';
 import { servicesFor } from '../../../composition.js';
 import { errorEnvelope } from '../../../lib/error-envelope.js';
 import { playbackSecret } from '../../../lib/app-config.js';
 import { blobSpaceOf } from '../../../lib/blob-space.js';
 import { PLAYBACK_URL_TTL_SECONDS, verifyPlayback } from '../../../lib/playback-signature.js';
-import { errorResponse, envelopeValidationHook } from '../../../lib/openapi-envelopes.js';
 import {
     asRenditionFormat,
     type RenditionFormat,
@@ -106,99 +104,22 @@ export const audioBucketKey = (c: Context): string | null => {
     return format ? `audio:${format}:${objectPath}` : null;
 };
 
-const app = new OpenAPIHono({ defaultHook: envelopeValidationHook });
+const app = new Hono();
 
-// `url` is declared optional in the ZOD schema so the OpenAPIHono validator
-// doesn't pre-empt the handler's own "Missing url" 400 (which carries a
-// specific message the embed + clients rely on). It IS required — the param
-// metadata says so for the generated doc; the handler guard below enforces it.
-const QuerySchema = z.object({
-    url: z
-        .string()
-        .optional()
-        .openapi({
-            param: { name: 'url', in: 'query', required: true },
-            description:
-                'REQUIRED. The object path of the audio to serve, or a canonical storage URL. ' +
-                'Must resolve to an object under the content-addressed blob namespace (`blobs/`). Returns 400 if absent.',
-            example: 'blobs/<originAppId>/<cid>',
-        }),
-    format: z
-        .string()
-        .optional()
-        .openapi({
-            param: { name: 'format', in: 'query', required: false },
-            description:
-                'Optional. Serve a derived rendition of the audio instead of the canonical bytes. ' +
-                `One of: ${RENDITION_FORMAT_NAMES.join(', ')}. Omitted, the stored audio is served as-is.\n\n` +
-                'Read-path only: the canonical blob is never re-encoded, because its CID is what every ' +
-                'record, blob ref, and dedup guarantee rides on.',
-            example: 'mp3',
-        }),
-    exp: z
-        .string()
-        .optional()
-        .openapi({
-            param: { name: 'exp', in: 'query', required: false },
-            description:
-                'With `sig`: when a signed playback URL expires, in Unix seconds. Required for audio in a space; ' +
-                'mint the URL through a post view or `dev.antiphony.audio.getPlaybackUrl`, never by hand.',
-        }),
-    sig: z
-        .string()
-        .optional()
-        .openapi({
-            param: { name: 'sig', in: 'query', required: false },
-            description: 'With `exp`: the playback signature. `format` is not covered, so it may be appended.',
-        }),
-});
-
-const proxyRoute = createRoute({
-    method: 'get',
-    path: '/',
-    tags: ['Audio'],
-    summary: 'Stream stored audio',
-    description:
-        'Validates the requested object path against the served namespace (content-addressed `blobs/` paths) ' +
-        'then STREAMS the bytes. Anonymous — public audio playback for embeds and public pages.\n\n' +
-        '**Private audio (0.8.0):** audio uploaded into a space plays only from a signed URL (`exp` + `sig`), ' +
-        'as handed out on post views and by `getPlaybackUrl`, valid for an hour. Without a valid signature it ' +
-        'reads as 404. Its responses are `Cache-Control: private` and never cached past the signature.\n\n' +
-        'Accepts either a full provider URL or a bare object path. Supports a single `Range` header ' +
-        '(`bytes=start-end`) and answers 206; an unparseable or multi-range header is ignored and the ' +
-        'whole object is served. Public responses are `immutable` — the bytes behind a content address never change.\n\n' +
-        '**Changed in 0.5.0:** this used to 302-redirect to a short-lived signed URL. It now returns the ' +
-        'audio directly. Clients using `<audio src>` need no change; anything asserting on the redirect does.\n\n' +
-        'Pass `format` to receive a derived rendition (e.g. `mp3` for telephony playback, which cannot ' +
-        'decode webm/opus) instead of the canonical bytes. The canonical audio is never re-encoded.',
-    middleware: [
-        // TWO limits, and they are not redundant. The aggregate one is IP-keyed
-        // and deliberately loose — it exists only because the object-keyed limit
-        // below has unbounded cardinality and therefore no aggregate bound of
-        // its own. The tight one is what actually governs demand for a single
-        // rendition. Aggregate first, so a flood is refused before it costs a
-        // second store round trip.
-        rateLimit(RATE_LIMITS.readAggregate, { exemptServiceCallers: true }),
-        rateLimit(RATE_LIMITS.read, { exemptServiceCallers: true, keyBy: audioBucketKey }),
-    ] as const,
-    request: { query: QuerySchema },
-    responses: {
-        200: {
-            description: 'The audio bytes.',
-            content: { 'audio/*': { schema: { type: 'string', format: 'binary' } } },
-        },
-        206: {
-            description: 'The requested byte range, with `Content-Range`.',
-            content: { 'audio/*': { schema: { type: 'string', format: 'binary' } } },
-        },
-        400: errorResponse('Missing or malformed `url`, or an unsupported `format`'),
-        403: errorResponse('Object path outside the served allowlist'),
-        404: errorResponse('Backing object not found, no rendition in the requested format, or private audio without a valid signature'),
-    },
-});
-
-app.openapi(proxyRoute, async (c) => {
-    const { url: audioUrl, format: requestedFormat, exp, sig } = c.req.valid('query');
+// TWO limits, and they are not redundant. The aggregate one is IP-keyed and
+// deliberately loose — it exists only because the object-keyed limit below has
+// unbounded cardinality and therefore no aggregate bound of its own. The tight
+// one is what actually governs demand for a single rendition. Aggregate first,
+// so a flood is refused before it costs a second store round trip.
+app.get(
+    '/',
+    rateLimit(RATE_LIMITS.readAggregate, { exemptServiceCallers: true }),
+    rateLimit(RATE_LIMITS.read, { exemptServiceCallers: true, keyBy: audioBucketKey }),
+    async (c) => {
+        const audioUrl = c.req.query('url');
+        const requestedFormat = c.req.query('format');
+        const exp = c.req.query('exp');
+        const sig = c.req.query('sig');
     if (!audioUrl) {
         return c.json(errorEnvelope(c, 'Missing "url" query parameter'), 400);
     }
@@ -220,7 +141,7 @@ app.openapi(proxyRoute, async (c) => {
     // it is what this endpoint's own OpenAPI description has always claimed to
     // take — the code only ever handled URLs, so this closes that gap rather
     // than widening the contract.
-    const services = servicesFor(c.env);
+    const services = servicesFor(c.env as Record<string, unknown> | undefined);
     const objectPath = services.storage.extractObjectPath(audioUrl) ?? bareObjectPath(audioUrl);
     if (!objectPath) {
         return c.json(errorEnvelope(c, 'Invalid audio URL'), 400);

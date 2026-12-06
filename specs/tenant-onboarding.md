@@ -1,150 +1,93 @@
 # Tenant onboarding runbook
 
-**Status:** v1, operational. The concrete checklist for connecting a new tenant
-(an app / BFF) to an Antiphony deploy. The *why* lives in the design specs this
-references — [`service-auth.md`](./service-auth.md) (the auth contract) and
-[`atproto-authority-model.md`](./atproto-authority-model.md) (Model B, the
-app-DID custody model). This is the *how*.
+**Status:** current, operational. The concrete checklist for connecting a new tenant (an app / BFF) to an Antiphony deployment. See [`service-auth.md`](./service-auth.md) for the JWT auth contract and [`atproto-authority-model.md`](./atproto-authority-model.md) for the app-DID authority model.
 
 ## What a tenant is, mechanically
 
-A tenant is one `originAppId` present in **two per-tenant registries**, both
-keyed by that same id:
+A tenant is identified by its **AT Protocol DID** (`did:web:...` or `did:plc:...`), which is both its authentication identity (`iss` in every service-auth JWT) and its `originAppId` tenancy key:
 
-| Registry (env var) | Maps | Enforced by |
-|---|---|---|
-| `ANTIPHONY_APP_TOKENS` | `originAppId → service token` | `middleware/service-auth.ts` — the presented token derives `originAppId`; the credential *is* the tenancy. |
-| `ANTIPHONY_APP_DIDS` | `originAppId → app DID` | `lib/app-did.ts` — the DID is the `at://` authority for every record the tenant writes (`at://{appDid}/{collection}/{rkey}`). |
+1. **Allowlist (`ANTIPHONY_ALLOWED_APP_DIDS`)** — The deployment operator lists permitted app DIDs in config.
+2. **Registration (`tenants` table)** — The app calls `POST /xrpc/dev.antiphony.tenant.register` signed with its `#atproto` key to register itself (and optionally set `displayName` and `webhookUrl`).
 
-A tenant needs an entry in **both**, with a matching `originAppId`. A token
-without a DID pin can authenticate but every post read/write fails closed
-(`getAppDid` throws); a DID pin without a token is an unreachable pin. Boot
-surfaces either gap as a warning — see [Drift](#drift--re-keying).
+There are no shared app secrets or static API tokens to provision or rotate.
 
 ## Steps
 
-### 1. Provision the app DID
+### 1. Provision an app DID and P-256 signing key
 
-The app DID must be one whose resolved document carries a **custody service
-endpoint** pointing at **this Antiphony deploy** (`api.antiphony.dev`) — that
-"custody claim is true" check is the point of Model B, and the deploy gate
-rejects any pin that fails it. A Bluesky account's `did:plc` does **not**
-qualify: its endpoint points at Bluesky, not Antiphony.
+Generate an ECDSA P-256 (ES256) keypair for the app, keep the private key in your app's secret store (e.g. Cloudflare Worker secret), and publish the matching multibase Multikey (`z...`) as the `#atproto` verification method in the app's DID document.
 
-Two entries are accepted, and **new tenants should publish the first**:
-
-| entry | status |
-| :--- | :--- |
-| `#atproto_space_host` | **preferred.** atproto's entry for the host serving a space authority's repos. Describes what Antiphony is. |
-| `#atproto_pds` | legacy, still accepted. Asserts Antiphony is an AT Protocol PDS, which it is not — see the 2026-08-21 update in [`atproto-authority-model.md`](./atproto-authority-model.md). |
-
-A document carrying both resolves to the space host, mirroring atproto's own
-rule that `#atproto_pds` is the *fallback* when no space host is published. So a
-tenant can add the new entry, deploy, and remove the old one afterwards without
-a coordinated cutover.
-
-`validate-pins.ts` names any tenant still proving custody via `#atproto_pds`, so
-the legacy branch can be removed once that line stops appearing.
-
-Three ways to get a qualifying DID (pick per tenant — the method is a per-tenant
-choice by construction). **Decided 2026-09-24: the minted `did:plc` is the default**
-([`atproto-authority-model.md` D3](./atproto-authority-model.md#d3--dids-are-minted-by-default-and-owning-yours-is-a-paid-upgrade)).
-It isn't built yet, so until it is, the own-domain `did:web` below is the only
-path that works for a real tenant:
-
-- **Own-domain `did:web`** (the sealed beta decision): register a domain, host
-  `/.well-known/did.json` (below). Cleanest; works with the validator as-is; the
-  domain can double as the app's Bluesky handle.
-- **Hosted dev `did:web` under `antiphony.dev`** (throwaway/staging only, per
-  `atproto-authority-model.md`): acceptable for a wipeable, zero-user beta, but
-  **must be re-keyed to a real DID before the first kept post** (the GA gate).
-- **Antiphony-minted `did:plc`** (the domain-less path): app holds the top
-  rotation key. Requires PLC minting + extending the validator to resolve
-  `did:plc` (today it is `did:web`-only).
-
-### 2. Host the DID document (`did:web`)
-
-At `https://{domain}/.well-known/did.json` (bare host) or
-`https://{host}/{path}/did.json` (hierarchical):
+For a `did:web` at `https://{domain}/.well-known/did.json`:
 
 ```json
 {
-  "@context": ["https://www.w3.org/ns/did/v1"],
+  "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/security/multikey/v1"
+  ],
   "id": "did:web:{domain}",
+  "verificationMethod": [
+    {
+      "id": "did:web:{domain}#atproto",
+      "type": "Multikey",
+      "controller": "did:web:{domain}",
+      "publicKeyMultibase": "z..."
+    }
+  ],
   "service": [
     {
       "id": "#atproto_space_host",
+      "type": "AtprotoSpaceHost",
       "serviceEndpoint": "https://api.antiphony.dev"
     }
   ]
 }
 ```
 
-The validator requires `id` to equal the pinned DID and a custody endpoint whose
-host matches `ANTIPHONY_PDS_HOST`. A signing `verificationMethod` is **not**
-required for the pin to validate — the unsigned-repo gap is deferred in
-`atproto-authority-model.md` — but publishing one is what enables signed service
-auth (`specs/service-auth.md`). Adding one is a document change like any other:
-it needs acknowledging (see [Drift](#drift--re-keying)).
+- The `#atproto` `verificationMethod` is **required** for service-auth JWT verification (`apps/core-api/src/lib/atproto-service-auth.ts`).
+- The `#atproto_space_host` service entry declares that this Antiphony deployment hosts spaces for the DID.
+- `did:plc` is also supported for JWT verification (resolved via `https://plc.directory/{did}`).
 
-### 3. Generate a service token
+### 2. Allowlist the app DID on core-api
 
-A random secret **≥32 chars** (shorter tokens are dropped fail-closed). The
-tenant keeps it and presents it as `Authorization: Bearer …`. An `originAppId`
-MAY carry two tokens simultaneously (rotation window).
-
-### 4. Set the Antiphony deploy env
+Add the app's DID to `ANTIPHONY_ALLOWED_APP_DIDS` in `apps/core-api/wrangler.jsonc` (or `.dev.vars` locally) and deploy:
 
 ```
-ANTIPHONY_PDS_HOST=api.antiphony.dev
-ANTIPHONY_APP_DIDS=bardcast:did:web:{bardcast-domain},voxpop:did:web:{voxpop-domain}
-ANTIPHONY_APP_TOKENS=bardcast:{token-a},voxpop:{token-b}
-ANTIPHONY_APP_DID_DOC_HASHES=bardcast:sha256:{hex},voxpop:sha256:{hex}
+ANTIPHONY_ALLOWED_APP_DIDS="did:web:did.voxpop.audio,did:web:did.bardcast.app"
 ```
 
-The document hashes are the acknowledged baseline for drift detection. Run
-`npm run validate:pins -w @antiphony/core-api` with the new pin and no hash: it
-fails, prints each tenant's canonical document and the line to commit. Read the
-document — it is what you are vouching for — then commit the hash in
-`wrangler.jsonc`.
+### 3. Register the tenant via XRPC
 
-`ANTIPHONY_PDS_HOST` is what turns the custody host-match check on — while it is
-unset, the gate logs a warning and only checks that *a* custody endpoint exists,
-not that it points at us. The var name is narrower than what it now gates; it is
-kept because renaming it is a coordinated config change for no behavioural gain.
+From the app's backend (using `@antiphony/client`), call `dev.antiphony.tenant.register`:
 
-### 5. Boot and verify
+```ts
+import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@antiphony/client';
 
-Boot is fail-closed (`index.ts` → `validateAllPins`): the process refuses to
-serve if any pin fails to resolve or its PDS host doesn't match. On a clean boot
-you'll see `validated + snapshotted app-DID pins` with both tenants, and **no**
-drift warnings from `checkTenantRegistryDrift`.
+const privateKey = await importPrivateKeyPkcs8(env.ANTIPHONY_APP_PRIVATE_KEY);
+const client = createAntiphonyClient({
+    baseUrl: 'https://api.antiphony.dev',
+    signServiceAuth: createServiceAuthSigner({
+        iss: 'did:web:did.bardcast.app',
+        aud: 'did:web:api.antiphony.dev',
+        privateKey,
+    }),
+});
 
-## Drift & re-keying
+await client.registerTenant({
+    displayName: 'Bardcast',
+    webhookUrl: 'https://bardcast.app/api/antiphony/webhook', // optional
+});
+```
 
-Two distinct "drift" concerns:
+`dev.antiphony.tenant.register` is idempotent: calling it again updates `displayName` or `webhookUrl`. Once registered, all `/xrpc/*` data methods are unlocked for that DID.
 
-1. **Registry drift** (implemented): the token and DID registries disagree.
-   `checkTenantRegistryDrift` warns at boot — a fast misconfiguration catch.
-2. **DID-document drift** (implemented, #117): a `did:web` document changing
-   after onboarding is indistinguishable from domain hijack, and is the
-   fragility mitigation you get before `did:plc` (`atproto-authority-model.md`).
-   The baseline is the JCS-canonical SHA-256 hash committed in
-   `ANTIPHONY_APP_DID_DOC_HASHES` — acknowledged, not observed, because a
-   baseline that updates itself from the resolution it should be checked
-   against detects nothing.
-   - **Deploy gate** (`validate-pins.ts`) fails on a changed or missing hash.
-     Updating the hash in the same PR is the acknowledgment.
-   - **Hourly cron** logs a changed document at `error` and keeps serving the
-     tenant: custody still proves out, and a legitimate rotation looks exactly
-     like this.
-   - **Signed service auth** refuses keys from an unacknowledged document
-     (`unacknowledged-document`).
+### 4. Verify
 
-   A tenant rotating a key should publish the new key alongside the old and
-   tell us; we acknowledge the new hash, and again when the old key is dropped.
+Call `client.getTenantRegistration()` or `client.getStats()` — both require only a valid service-auth JWT (no acting actor) and confirm end-to-end DID resolution, signature verification, allowlist, and registration.
 
-Because the app DID is sealed into reply StrongRef CIDs at *write* time, treat
-any DID change as a re-keying event that invalidates existing thread references
-— safe to do freely while the beta corpus is still wipeable, never silently
-after.
+## Key rotation
+
+To rotate an app's `#atproto` key:
+
+1. Note that core-api caches resolved `#atproto` keys for **1 hour** (in isolate memory and `PIN_CACHE` KV).
+2. Publish the new key in the DID document, allow the cache TTL to expire (or clear `didkey:<did>` from `PIN_CACHE`), and switch the app to sign with the new private key.

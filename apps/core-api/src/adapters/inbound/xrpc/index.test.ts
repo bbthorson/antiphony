@@ -185,18 +185,6 @@ describe('error dialect', () => {
         expect(body.success).toBeUndefined();
     });
 
-    it('leaves the REST envelope unchanged for the same failure', async () => {
-        const res = await app().request('/api/v1/posts/p1');
-
-        expect(res.status).toBe(401);
-        const body = await res.json();
-        expect(body.success).toBe(false);
-        expect(body.error.message).toBe('Authentication required');
-        expect(body.requestId).toBeTruthy();
-        // Not the XRPC shape.
-        expect(typeof body.error).toBe('object');
-    });
-
     it('renders a missing acting actor on a procedure as AuthenticationRequired', async () => {
         const res = await app().request('/xrpc/dev.antiphony.audio.createPost', {
             method: 'POST',
@@ -715,35 +703,6 @@ describe('dev.antiphony.audio.createPost — Idempotency-Key', () => {
         expect((await other.json()).cid).toBe('bafypost2');
         expect(audioPostService.createPost).toHaveBeenCalledTimes(2);
     });
-
-    it('never replays one surface\'s response on the other for the same actor and key', async () => {
-        created('p1', 'bafypost1');
-        created('p2', 'bafypost2');
-
-        const viaRest = await app().request('/api/v1/posts', {
-            method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json', ...KEY }),
-            body: JSON.stringify({ text: 'hello' }),
-        });
-        const viaXrpc = await create();
-
-        expect(await viaRest.json()).toEqual({ success: true, data: { postId: 'p1' } });
-        expect(await viaXrpc.json()).toEqual({
-            uri: 'at://did:web:test-app.example/dev.antiphony.audio.post/p2',
-            cid: 'bafypost2',
-        });
-        // Two claims under two different ids, and a retry on each surface still
-        // replays its own body.
-        expect(new Set(idempotencyRecords.keys()).size).toBe(2);
-        const restRetry = await app().request('/api/v1/posts', {
-            method: 'POST',
-            headers: authHeaders({ 'content-type': 'application/json', ...KEY }),
-            body: JSON.stringify({ text: 'hello' }),
-        });
-        expect(await restRetry.json()).toEqual({ success: true, data: { postId: 'p1' } });
-        expect((await (await create()).json()).cid).toBe('bafypost2');
-        expect(audioPostService.createPost).toHaveBeenCalledTimes(2);
-    });
 });
 
 describe('dev.antiphony.audio.createPost — declared errors', () => {
@@ -1165,13 +1124,6 @@ describe('POST /xrpc/dev.antiphony.audio.uploadAudio', () => {
 // ---------------------------------------------------------------------------
 
 describe('surface wiring', () => {
-    it('does not appear in the OpenAPI document — XRPC is a separate contract', async () => {
-        const res = await app().request('/openapi.json');
-        const doc = await res.json();
-
-        expect(Object.keys(doc.paths).some((p) => p.startsWith('/xrpc'))).toBe(false);
-    });
-
     it('404s an unknown method NSID', async () => {
         const res = await app().request('/xrpc/dev.antiphony.audio.notAMethod', {
             headers: anonHeaders(),
