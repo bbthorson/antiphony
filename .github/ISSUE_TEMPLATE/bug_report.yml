@@ -13,6 +13,7 @@ body:
       options:
         - API (api.antiphony.dev or self-hosted core-api)
         - "@antiphony/shared"
+        - "@antiphony/client"
         - "@antiphony/capture-kit"
         - Lexicons
         - audio-rendition
@@ -37,4 +38,4 @@ body:
     id: version
     attributes:
       label: Version or commit
-      description: Package version, `info.version` from `/openapi.json`, or a commit SHA for a self-hosted deployment.
+      description: Package version, or commit SHA from `/health` for a self-hosted deployment.

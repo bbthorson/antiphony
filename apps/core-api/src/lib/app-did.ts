@@ -20,7 +20,7 @@ const PIN_STALE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 const PIN_RETRY_BACKOFF_MS = 60 * 1000;
 const PIN_404_GRACE_MS = 5 * 60 * 1000;
 
-export const DEFAULT_PLC_DIRECTORY_URL = 'https://plc.directory';
+const DEFAULT_PLC_DIRECTORY_URL = 'https://plc.directory';
 const DID_PLC_RE = /^did:plc:[a-z2-7]{24}$/;
 
 /**

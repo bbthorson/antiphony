@@ -1,0 +1,8 @@
+# Build context for apps/audio-rendition/Dockerfile (invoked from repo root).
+# Exclude everything by default and allow only what the Dockerfile copies.
+*
+!package.json
+!package-lock.json
+!apps/audio-rendition/
+apps/audio-rendition/node_modules
+apps/audio-rendition/dist

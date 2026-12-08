@@ -41,7 +41,7 @@ export const NOISE_FLOOR_DB = -40;
  * Shortest window worth emitting. Below this the result is padding and nothing
  * else, which means no speech was found at all.
  */
-export const MIN_KEEP_MS = 2 * PAD_MS;
+const MIN_KEEP_MS = 2 * PAD_MS;
 
 /**
  * Compute the cut window from detected silence.

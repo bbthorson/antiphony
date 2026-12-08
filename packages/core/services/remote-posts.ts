@@ -33,10 +33,10 @@ import { type RemoteNotifierPort, noopRemoteNotifier } from '../ports/remote-not
 import { type Logger, defaultLogger } from '../ports/logger';
 
 /** The only collection a remote post may be in. */
-export const AUDIO_POST_COLLECTION = 'dev.antiphony.audio.post';
+const AUDIO_POST_COLLECTION = 'dev.antiphony.audio.post';
 
 /** The largest blob Antiphony copies: the same cap as an upload. */
-export const MAX_REMOTE_BLOB_BYTES = 25 * 1024 * 1024;
+const MAX_REMOTE_BLOB_BYTES = 25 * 1024 * 1024;
 
 /** How long a "gone" read must stand before the sweep removes a post (§8.1). */
 export const REMOTE_GONE_CONFIRM_MS = 60 * 60 * 1000;
@@ -59,7 +59,7 @@ export const REMOTE_RECHECK_REQUEST_AFTER_MS = 60 * 60 * 1000;
 export const REMOTE_RECHECK_DUE_AFTER_MS = 10 * 60 * 1000;
 
 /** The most rows one recheck call reads; the rest are `remaining`. */
-export const MAX_RECHECK_ROWS = 100;
+const MAX_RECHECK_ROWS = 100;
 
 /** Stop a recheck this long before the credential expires, rather than race it. */
 const CREDENTIAL_MARGIN_MS = 60 * 1000;
@@ -101,10 +101,10 @@ export const REMOTE_POST_NOT_FOUND = 'REMOTE_POST_NOT_FOUND';
 export const REMOTE_POST_DELETED = 'REMOTE_POST_DELETED';
 
 /** The most replies one thread page returns. */
-export const MAX_REMOTE_THREAD_PAGE = 100;
+const MAX_REMOTE_THREAD_PAGE = 100;
 
 /** Page cap for `RemotePostService.list`, as `com.atproto.repo.listRecords` has. */
-export const MAX_REMOTE_LIST_PAGE = 100;
+const MAX_REMOTE_LIST_PAGE = 100;
 
 /** A list cursor this service didn't issue (XRPC `InvalidCursor`). */
 export const INVALID_CURSOR = 'INVALID_CURSOR';
@@ -114,11 +114,11 @@ export const INVALID_CURSOR = 'INVALID_CURSOR';
  * Opaque to callers. It names a position rather than a row, so a page still
  * follows on when the row it ended at has since been removed.
  */
-export function encodeRemoteListCursor(position: RemoteListPosition): string {
+function encodeRemoteListCursor(position: RemoteListPosition): string {
     return `${position.createdAt.toISOString()}::${position.uri}`;
 }
 
-export function decodeRemoteListCursor(cursor: string): RemoteListPosition {
+function decodeRemoteListCursor(cursor: string): RemoteListPosition {
     const at = cursor.indexOf('::');
     const createdAt = at > 0 ? new Date(cursor.slice(0, at)) : new Date(NaN);
     const uri = at > 0 ? cursor.slice(at + 2) : '';
@@ -215,7 +215,7 @@ export function sniffAudioMime(bytes: Uint8Array): string | null {
 }
 
 /** Whether any stage is waiting to run, so the caller should dispatch. */
-export function hasPendingStage(processing: ProcessingState | undefined): boolean {
+function hasPendingStage(processing: ProcessingState | undefined): boolean {
     return !!processing && PROCESSING_STAGES.some((s) => processing[s] === 'pending');
 }
 

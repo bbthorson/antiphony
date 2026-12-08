@@ -66,6 +66,7 @@ on:
 
 permissions:
     contents: read
+    deployments: read
     id-token: write
 
 concurrency:
@@ -84,29 +85,25 @@ env:
     # on the `deploy` job instead, where `needs` resolves.
 
 jobs:
-    # Does this commit change anything audio-rendition is built from?
+    # Does anything audio-rendition is built from differ since the last
+    # successful `production-audio-rendition` deployment?
     #
-    # `workflow_run` has no `paths`, so the filter has to be a job. Plain git
-    # rather than a third-party paths-filter action, to keep the dependency
-    # surface of a DEPLOY workflow as small as possible.
+    # `workflow_run` has no `paths`, so the filter has to be a job. Plain git +
+    # `gh api` against GitHub Deployments rather than a third-party action, to
+    # keep the dependency surface of a DEPLOY workflow as small as possible.
     #
     # ⚠️ THE PATTERN IS EXACTLY WHAT THE DOCKERFILE COPIES, AND NOTHING MORE.
     # Verified against it rather than guessed: the build stage copies
     # `package.json package-lock.json`, `apps/audio-rendition/package.json`,
-    # and then `apps/audio-rendition` whole. It copies NO `packages/**` and no
-    # other app, so this service genuinely cannot be affected by a change
-    # outside those paths — which is what makes filtering safe here rather than
-    # a guess about coupling.
+    # and then `apps/audio-rendition` whole (governed by `.dockerignore`). It
+    # copies NO `packages/**` and no other app, so this service genuinely cannot
+    # be affected by a change outside those paths — which is what makes
+    # filtering safe here rather than a guess about coupling.
     #
-    # This is the workflow the review named: it rebuilt and pushed a container
-    # to Artifact Registry on EVERY green master commit, docs-only merges
-    # included — minutes of build plus a registry write to produce a
-    # byte-identical image nobody asked for.
-    #
-    # The cost of skipping is that `/health` keeps reporting an older commit.
-    # That is CORRECT here, not drift: the service was not rebuilt because
-    # nothing it is built from changed. `deploy.yml` reasons the other way for
-    # core-api and is right to — see the note there.
+    # Diffing against the last successful deployment SHA (instead of `$SHA^`)
+    # handles rapid merges, cancelled CI runs, and multi-commit rebase merges
+    # alike — if an earlier rendition change did not ship, the next green master
+    # run still sees it in `BASE_SHA..DEPLOY_SHA`.
     changes:
         # Only deploy a GREEN master. `workflow_run` fires on completion
         # regardless of outcome, so the conclusion is checked rather than
@@ -124,39 +121,59 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-                  # 2, not 0: the diff needs one parent and nothing more.
-                  fetch-depth: 2
+                  # Full history so the diff against the last deployed SHA resolves.
+                  fetch-depth: 0
+                  persist-credentials: false
 
             - id: filter
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  EVENT_NAME: ${{ github.event_name }}
+                  DEPLOY_ENV: production-audio-rendition
               run: |
-                  SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
-                  echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+                  set -euo pipefail
+                  echo "sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
 
-                  # Diff against the first parent — for the merge commits (or
-                  # squash merges) that land on master, that is
-                  # master-before-the-merge, so the diff is the whole change
-                  # that just landed. (Assumes repo enforces merge/squash commits
-                  # and disallows rebase merges).
-                  #
-                  # A manual dispatch, or a commit whose parent we cannot reach,
-                  # BUILDS: a redundant build is recoverable, a skipped one ships
-                  # nothing while reporting success.
-                  if [ "${{ github.event_name }}" = "workflow_dispatch" ] \
-                     || ! git rev-parse -q --verify "$SHA^" >/dev/null; then
-                      echo "No usable diff base — building."
+                  # A manual dispatch always builds.
+                  if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+                      echo "Manual dispatch — building."
                       echo "build=true" >> "$GITHUB_OUTPUT"
                       exit 0
                   fi
 
-                  CHANGED=$(git diff --name-only "$SHA^" "$SHA")
+                  BASE_SHA=""
+                  while IFS=$'\t' read -r id sha; do
+                      [ -n "$id" ] || continue
+                      STATE="$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${id}/statuses?per_page=1" --jq '.[0].state // ""' 2>/dev/null || true)"
+                      if [ "$STATE" = "success" ]; then
+                          BASE_SHA="$sha"
+                          break
+                      fi
+                  done < <(gh api "repos/${GITHUB_REPOSITORY}/deployments?environment=${DEPLOY_ENV}&per_page=10" --jq '.[] | "\(.id)\t\(.sha)"' 2>/dev/null || true)
+
+                  # First deploy on this environment, re-running the live SHA, or
+                  # an unreachable base commit all fall back to building: a
+                  # redundant build is recoverable, a skipped one ships nothing
+                  # while reporting success.
+                  if [ -z "${BASE_SHA}" ] \
+                     || [ "${BASE_SHA}" = "${DEPLOY_SHA}" ] \
+                     || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+                      echo "No usable prior deployment base (${BASE_SHA:-none}) — building."
+                      echo "build=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+
+                  echo "Diffing ${BASE_SHA}..${DEPLOY_SHA}"
+                  CHANGED="$(git diff --name-only "${BASE_SHA}" "${DEPLOY_SHA}")"
                   echo "Changed files:"
                   echo "$CHANGED"
 
-                  if echo "$CHANGED" | grep -qE '^(apps/audio-rendition/|package(-lock)?\.json$|\.github/workflows/deploy-audio-rendition\.yml$)'; then
+                  if echo "$CHANGED" | grep -qE '^(apps/audio-rendition/|package(-lock)?\.json$|\.dockerignore$|\.github/workflows/deploy-audio-rendition\.yml$)'; then
                       echo "build=true" >> "$GITHUB_OUTPUT"
                   else
                       echo "build=false" >> "$GITHUB_OUTPUT"
-                      echo "::notice::Nothing audio-rendition is built from changed — skipping."
+                      echo "::notice::Nothing audio-rendition is built from changed since ${BASE_SHA} — skipping."
                   fi
 
     deploy:
@@ -174,14 +191,12 @@ jobs:
             # is the kind of wrong that only surfaces when someone tries to trace
             # a running revision back to a commit.
             DEPLOY_SHA: ${{ needs.changes.outputs.sha }}
-        # Recorded as a deployment against the `production` environment, so
-        # "what is live and since when" is answerable from the repo rather than from
-        # a provider console. Deliberately carries NO protection rules: a required
-        # reviewer here would pause a deploy waiting on the only person who could
-        # approve it. It exists for the history, and as the scope that holds
-        # environment-level secrets.
+        # Recorded as a deployment against `production-audio-rendition`, isolated
+        # from core-api's `production` (which holds DATABASE_URL) and docs.
+        # Deliberately carries NO protection rules: a required reviewer here
+        # would pause a deploy waiting on the only person who could approve it.
         environment:
-            name: production
+            name: production-audio-rendition
         # The "a red CI must not ship" check moved to the `changes` job this
         # job now needs. Not weakened by moving: a skipped `changes` skips this
         # job too, so a failed CI still cannot reach a deploy — and keeping the
@@ -194,7 +209,8 @@ jobs:
               with:
                   # The commit the `changes` job resolved, not a second
                   # derivation of it.
-                  ref: ${{ needs.changes.outputs.sha }}
+                  ref: ${{ env.DEPLOY_SHA }}
+                  persist-credentials: false
 
             - id: auth
               uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -207,23 +223,26 @@ jobs:
             - name: Configure Docker for Artifact Registry
               run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
             # Tagged by commit sha, not `latest`. The sha tag is what makes a
             # rollback a one-liner against a known image, and what the smoke test
             # asserts the running revision reports.
             #
-            # The Dockerfile asserts ffmpeg landed in the image (`ffmpeg
-            # -version` during build), so a broken base image fails here rather
-            # than 502-ing on some cache miss weeks later.
+            # Reuses CI's Buildx GHA layer cache so unchanged layers (apt-get
+            # ffmpeg, npm@12, npm ci) do not rebuild from scratch. The Dockerfile
+            # asserts ffmpeg landed in the image (`ffmpeg -version` during build).
             - name: Build and push
               id: build
-              run: |
-                  IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/audio-rendition"
-                  docker build \
-                    -f apps/audio-rendition/Dockerfile \
-                    --tag "${IMAGE}:${DEPLOY_SHA}" \
-                    .
-                  docker push "${IMAGE}:${DEPLOY_SHA}"
-                  echo "image=${IMAGE}:${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              with:
+                  context: .
+                  file: apps/audio-rendition/Dockerfile
+                  push: true
+                  provenance: false
+                  tags: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/audio-rendition:${{ env.DEPLOY_SHA }}
+                  cache-from: type=gha,scope=audio-rendition
+                  cache-to: type=gha,mode=max,scope=audio-rendition
 
             # Sizing notes, all deliberate:
             #   --memory 1Gi        one blob in, one mp3 out, both in memory, and
@@ -253,18 +272,23 @@ jobs:
 
             - name: Deploy
               id: deploy
+              env:
+                  BUILD_TIME: ${{ steps.stamp.outputs.time }}
+                  R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
               run: |
+                  set -euo pipefail
+                  IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/audio-rendition:${DEPLOY_SHA}"
                   gcloud run deploy "${SERVICE}" \
                     --project "${PROJECT_ID}" \
                     --region "${REGION}" \
-                    --image "${{ steps.build.outputs.image }}" \
+                    --image "${IMAGE}" \
                     --platform managed \
                     --allow-unauthenticated \
                     --service-account antiphony-core-api@antiphony-core.iam.gserviceaccount.com \
                     --memory 1Gi \
                     --timeout 120 \
                     --max-instances 4 \
-                    --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,ANTIPHONY_R2_BUCKET=antiphony-r2-bucket,R2_ACCOUNT_ID=${{ vars.R2_ACCOUNT_ID }},COMMIT_SHA=${DEPLOY_SHA},BUILD_TIME=${{ steps.stamp.outputs.time }}" \
+                    --set-env-vars "NODE_ENV=production,LOG_LEVEL=info,ANTIPHONY_R2_BUCKET=antiphony-r2-bucket,R2_ACCOUNT_ID=${R2_ACCOUNT_ID},COMMIT_SHA=${DEPLOY_SHA},BUILD_TIME=${BUILD_TIME}" \
                     --set-secrets "SYSTEM_AUTH_TOKEN=system-auth-token:latest,R2_ACCESS_KEY_ID=r2-access-key-id:latest,R2_SECRET_ACCESS_KEY=r2-secret-access-key:latest" \
                     --quiet
                   URL="$(gcloud run services describe "${SERVICE}" \
@@ -272,7 +296,11 @@ jobs:
                   echo "url=${URL}" >> "$GITHUB_OUTPUT"
 
             - name: Smoke test
+              env:
+                  SERVICE_URL: ${{ steps.deploy.outputs.url }}
+                  EXPECT_BUILD_TIME: ${{ steps.stamp.outputs.time }}
               run: |
+                  set -euo pipefail
                   # /health only. A real transcode needs a source blob in R2 and
                   # a bearer, neither of which belongs in CI — and the thing most
                   # likely to be broken (a missing ffmpeg) is already asserted at
@@ -290,26 +318,17 @@ jobs:
                   # `builtAt` comes from the BUILD_TIME stamped seconds ago, so
                   # matching it proves the live revision is this run's.
                   #
-                  # This also stops matching the sha ANYWHERE in the body: the
-                  # old `grep -q "${DEPLOY_SHA}"` would have been satisfied by
-                  # the sha appearing in any other field. Both are matched as
-                  # JSON fields now (`sha` and `builtAt`, which is what this
-                  # service's /health actually calls them).
-                  #
                   # 20 x 6s rather than 5 x 5s, so all three deploy workflows in
-                  # this repo and the two in vox-pop agree on how long
-                  # propagation is allowed to take. 25 seconds was not enough in
-                  # vox-pop on 2026-09-04 and failed a deploy that had worked.
+                  # this repo agree on how long propagation is allowed to take.
                   for attempt in $(seq 1 20); do
-                    BODY="$(curl -fsS --max-time 10 "${{ steps.deploy.outputs.url }}/health" || true)"
+                    BODY="$(curl -fsS --max-time 10 "${SERVICE_URL}/health" || true)"
                     echo "attempt ${attempt}: ${BODY}"
-                    if printf '%s' "$BODY" | grep -q "\"sha\":\"${DEPLOY_SHA}\"" \
-                       && printf '%s' "$BODY" | grep -q "\"builtAt\":\"${{ steps.stamp.outputs.time }}\""; then
-                      echo "live revision is ${DEPLOY_SHA}, built at ${{ steps.stamp.outputs.time }} by this run"
+                    if [ -n "$BODY" ] && printf '%s' "$BODY" | jq -e --arg sha "$DEPLOY_SHA" --arg at "$EXPECT_BUILD_TIME" '.sha == $sha and .builtAt == $at' >/dev/null 2>&1; then
+                      echo "live revision is ${DEPLOY_SHA}, built at ${EXPECT_BUILD_TIME} by this run"
                       exit 0
                     fi
                     sleep 6
                   done
-                  echo "::error::/health did not report sha=${DEPLOY_SHA} builtAt=${{ steps.stamp.outputs.time }} after 2 minutes."
+                  echo "::error::/health did not report sha=${DEPLOY_SHA} builtAt=${EXPECT_BUILD_TIME} after 2 minutes."
                   echo "::error::If sha matches but builtAt does not, the live revision is an EARLIER deploy of this same commit — this run's deploy did not take."
                   exit 1

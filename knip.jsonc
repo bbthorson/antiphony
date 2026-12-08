@@ -5,10 +5,10 @@
     // not until now, and the two reasons it was held back are addressed here
     // rather than waived:
     //
-    //   - "an `export` keyword that is redundant but harmless" — that is real,
-    //     and `ignoreExportsUsedInFile` below is the setting for exactly it, so
-    //     those stop being reported at all instead of being triaged by hand
-    //     every sweep.
+    //   - "an `export` keyword that is redundant but harmless" — `ignoreExportsUsedInFile`
+    //     below exempts `{ "interface": true, "type": true }` (port/contract types)
+    //     while still catching redundant `export` keywords on internal values,
+    //     functions, and classes.
     //   - "a meaningful share is a false positive" — each remaining one is now
     //     named in `ignoreDependencies` / `ignoreBinaries` with the reason,
     //     so the report is empty when the repo is clean.
@@ -36,13 +36,17 @@
     // is believed. Everything else in CI (typecheck, lint, test, build) agreed
     // between the two.
     //
-    // Known blind spot, important when reading a report: knip resolves imports
-    // through node_modules, so it cannot follow this repo's tsconfig path
-    // aliases (`shared/*` -> `packages/shared/*`, `@antiphony/core/*` ->
-    // `packages/core/*`). Anything reached only through an alias looks unused
-    // to it. That is also why it could not see that `packages/core/ports/
-    // auth-port.ts` was dead — a barrel re-export in `index.ts` made the file
-    // reachable from an entry point even though nothing imported the barrel.
+    // Known blind spot, important when reading a report: knip 6 resolves
+    // imports through tsconfig path aliases (`shared/*` -> `packages/shared/*`,
+    // `@antiphony/core/*` -> `packages/core/*`) for file/export reachability,
+    // EXCEPT it still treats `packages/core`'s `package.json` dependency on
+    // `@antiphony/shared` as unused because `packages/core` imports via the
+    // `shared/*` alias rather than the package name.
+    //
+    // Note also: workspaces declare Knip `!` suffixes on production `project`
+    // patterns (`src/**/*.ts!`, excluding `*.test.ts` and `testing/**`) so
+    // `knip --production --files --dependencies` accurately catches test-only
+    // files and test-only packages placed in `dependencies`.
     "$schema": "https://unpkg.com/knip@6/schema.json",
 
     "workspaces": {
@@ -64,7 +68,11 @@
         // could never do.
         ".": {
             "entry": ["scripts/*.mjs", "eslint-rules/index.mjs", "eslint-rules/*.test.mjs"],
-            "project": ["scripts/**/*.mjs", "eslint-rules/**/*.mjs"]
+            "project": ["scripts/**/*.mjs", "eslint-rules/**/*.mjs"],
+            // Declared at root purely to force npm 12 to hoist a single instance
+            // of zod across the monorepo (`@hono/zod-openapi` prototype extension).
+            "ignoreDependencies": ["zod"],
+            "includeEntryExports": true
         },
         "apps/core-api": {
             // `src/worker.ts` is the only runtime entry, and knip finds it
@@ -78,7 +86,15 @@
             // knip reported it as an unmatched entry pattern, and that report
             // is what surfaced it.
             "entry": ["scripts/*.ts"],
-            "project": ["src/**/*.ts", "scripts/**/*.ts"]
+            "project": [
+                "src/**/*.ts!",
+                "!src/**/*.test.ts!",
+                "!src/**/testing/**/*.ts!",
+                "src/**/*.test.ts",
+                "src/**/testing/**/*.ts",
+                "scripts/**/*.{ts,mjs}"
+            ],
+            "includeEntryExports": true
         },
         "apps/audio-rendition": {
             // No `entry` here on purpose. It used to name `src/index.ts` and
@@ -87,113 +103,97 @@
             // package.json (mapped back through tsconfig) and the second
             // through the `build` script that runs it. Stating them again
             // added nothing, and as redundant config it fails the gate.
-            "project": ["src/**/*.ts"]
+            "project": ["src/**/*.ts!", "!src/**/*.test.ts!", "src/**/*.test.ts"],
+            // `ffmpeg` is a system binary, not an npm package. apps/audio-rendition
+            // spawns it (`src/rendition.ts`), and its Dockerfile installs it with
+            // apt and asserts it is on PATH.
+            "ignoreBinaries": ["ffmpeg"],
+            "includeEntryExports": true
         },
         "apps/reference": {
-            "project": ["src/**/*.{ts,tsx}"]
+            "project": ["src/**/*.{ts,tsx}!"],
+            "includeEntryExports": true
         },
         "apps/docs": {
             // `.mdx` is listed because knip 6 compiles it and reports a hint
             // when a workspace has `.mdx` files outside `project`.
             // `src/content/docs/index.mdx` is one, so leaving it out fails the gate.
-            "project": ["src/**/*.{ts,astro,mdx}"]
+            "project": ["src/**/*.{ts,astro,mdx}!"],
+            // Not unused — each is a knip resolution gap verified by hand:
+            //   @antiphony/tokens        imported via CSS @import in src/styles/brand.css
+            //   @fontsource-variable/*   referenced in astro.config.mjs optimizeDeps & CSS
+            //   sharp!                   knip's Astro plugin registers sharp as non-production,
+            //                            so `!` suppresses the false unused report in --production
+            "ignoreDependencies": [
+                "@antiphony/tokens",
+                "@fontsource-variable/inter",
+                "@fontsource-variable/sora",
+                "@fontsource-variable/jetbrains-mono",
+                "sharp!"
+            ],
+            "includeEntryExports": true
         },
         "packages/core": {
             "entry": ["index.ts"],
-            "project": ["**/*.ts"]
+            "project": ["**/*.ts!", "!**/*.test.ts!", "!testing/**/*.ts!", "**/*.test.ts", "testing/**/*.ts"],
+            // Imported 18x via the `shared/*` tsconfig path alias rather than `@antiphony/shared`.
+            "ignoreDependencies": ["@antiphony/shared"],
+            "includeEntryExports": true
         },
         "packages/shared": {
             // Entry points come from the `exports` map in package.json, which
             // knip reads on its own — every published subpath counts as one.
-            "project": ["**/*.ts"]
+            "project": ["**/*.ts!", "!**/*.test.ts!", "**/*.test.ts"]
         },
         "packages/client": {
             // Same as shared: `exports` supplies the entry points.
-            "project": ["**/*.ts"]
+            "project": ["**/*.ts!", "!**/*.test.ts!", "**/*.test.ts"]
         },
         "packages/capture-kit": {
             // Same as shared: `exports` supplies the entry points. `.tsx` is in
             // `project` because AudioPlayer is a component — without it knip
             // reports the file as unused and `react` as an unused dependency.
-            "project": ["**/*.{ts,tsx}"]
+            "project": ["**/*.{ts,tsx}!", "!**/*.test.{ts,tsx}!", "**/*.test.{ts,tsx}"]
         },
         "packages/tokens": {
-            "project": ["**/*.ts"]
+            "project": ["**/*.ts!", "!**/*.test.ts!", "**/*.test.ts"],
+            "includeEntryExports": true
         }
     },
 
-    // These are NOT unused. Each is a knip resolution gap, verified by hand:
-    //
-    //   @antiphony/shared        imported 14x by core-api and 18x by
-    //                            packages/core, but via the `shared/*` tsconfig
-    //                            path alias rather than the package specifier,
-    //                            which knip does not follow.
-    //   @antiphony/tokens        imported into apps/docs/src/styles/brand.css
-    //                            via CSS @import (tokens.css); knip reads JS
-    //                            imports only.
-    //   @fontsource-variable/*   referenced from `apps/docs/astro.config.mjs`
-    //                            in a Vite `optimizeDeps` string array and from
-    //                            `src/styles/brand.css`; knip reads neither.
-    //   zod                      declared in root package.json purely to force
-    //                            npm 12 to hoist a single instance across the
-    //                            monorepo, ensuring @hono/zod-openapi's prototype
-    //                            extension works across workspace boundaries.
-    //
-    // `sharp` was here too (Astro's image service loads it by name). knip 6
-    // follows that through its Astro plugin, and listing it here is now
-    // redundant config, so it was removed in the knip 6 upgrade.
-    //
-    // Re-verify before deleting any of these, don't just trust the report.
-    "ignoreDependencies": [
-        "@antiphony/shared",
-        "@antiphony/tokens",
-        "@fontsource-variable/inter",
-        "@fontsource-variable/sora",
-        "@fontsource-variable/jetbrains-mono",
-        "zod"
-    ],
-
-    // `ffmpeg` is a system binary, not an npm package. apps/audio-rendition
-    // spawns it (`src/rendition.ts`), and its Dockerfile installs it with apt
-    // and asserts it is on PATH. knip 6 started reporting spawned binaries it
-    // cannot find in any package.json.
-    "ignoreBinaries": ["ffmpeg"],
-
     // An export used only inside its own file is a redundant `export` keyword,
-    // not dead code — the module still needs the binding. That distinction was
-    // the single biggest source of noise here (eleven of the thirteen exports
-    // reported when this went into CI), and triaging it by hand every sweep is
-    // what made the report feel not worth gating on. Knip has a setting for
-    // exactly this case; use it instead of deleting `export` keywords one at a
-    // time, and note that genuinely dead code is still reported — the sweep
-    // that turned this on also found `neonConnectionString`, unreferenced since
-    // the commit that introduced it, and deleted it.
-    "ignoreExportsUsedInFile": true,
+    // not dead code — the module still needs the binding. Here that exemption is
+    // narrowed to `{ "interface": true, "type": true }` so exported interfaces
+    // and type aliases that declare a module's contract (the ports pattern) are
+    // preserved without suppressing redundant `export` keywords on internal
+    // values, functions, and classes.
+    "ignoreExportsUsedInFile": { "interface": true, "type": true },
 
-    // `types` is off because it reports ~21 exported interfaces that are the
-    // declared shape of a module's own contract — `AudioPostDependencies`,
-    // `RateLimitOptions`, `ServiceApp` and friends. Exporting those is the
-    // point of the ports pattern, not an oversight, and leaving the check on
-    // buries the findings that do matter.
+    // Add-on issue types enabled alongside the defaults (`nsExports`, `nsTypes`).
+    "include": ["nsExports", "nsTypes"],
+
+    // `duplicates` stays enabled globally by using file-scoped `ignoreIssues`
+    // for the two contract files that alias deliberately:
+    //   - `packages/shared/types/deletion.ts` (`DeletionPageSchema` aliases `EraseAuthorResultSchema`)
+    //   - `packages/shared/types/processing.ts` (`ProcessingViewSchema` aliases `ProcessingStageMapSchema`)
+    // Both names are semantic parts of the public contract and genuinely used;
+    // scoping the suppression to those two files ensures an accidental duplicate
+    // export anywhere else fails CI.
+    "ignoreIssues": {
+        "packages/shared/types/deletion.ts": ["duplicates"],
+        "packages/shared/types/processing.ts": ["duplicates"]
+    },
+
+    // Catch circular dynamic `import()` edges alongside static cycles.
+    "cycles": {
+        "dynamicImports": true
+    },
+
+    // `types` stays enabled now that `ignoreExportsUsedInFile` exempts types
+    // and interfaces used within their own file — genuinely dead exported types
+    // (referenced nowhere, not even in-file) are reported and fail CI.
+    // `cycles` is promoted from warn to error for the `--cycles` pass.
     "rules": {
-        "types": "off",
-
-        // `duplicates` is off because this repo aliases deliberately, and the
-        // published contract is where it does it: `ProcessingViewSchema` IS
-        // `ProcessingStageMapSchema`, and the separate name is the point — one
-        // is the structural schema, the other is the named thing the hydrated
-        // view promises, and `types/audio.ts` composes the view name. Both are
-        // genuinely used, so there is nothing to remove; the rule simply cannot
-        // tell a semantic alias in a contract from an accident.
-        //
-        // Tried first and did not work: knip's `tags` (`@knipAlias` on the
-        // export) filters unused-export detection but not this rule, so the
-        // finding survived it. If a narrower mechanism appears, prefer it —
-        // turning the rule off does mean an ACCIDENTAL duplicate now goes
-        // unreported, which is a real cost. The one that existed when this
-        // landed, `r2BlobStore|blobStore` in apps/audio-rendition, was fixed
-        // properly instead (the internal one is no longer exported) rather than
-        // swept under this switch.
-        "duplicates": "off"
+        "cycles": "error"
     }
 }

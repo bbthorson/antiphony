@@ -73,7 +73,6 @@ export const GetRemotePostsQuerySchema = z.object({
         z.array(RemotePostUriSchema).min(1).max(MAX_REMOTE_POSTS_BATCH),
     ),
 });
-export type GetRemotePostsQuery = z.infer<typeof GetRemotePostsQuerySchema>;
 
 type Env = Record<string, unknown> | undefined;
 

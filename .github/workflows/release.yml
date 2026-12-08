@@ -1,9 +1,10 @@
 name: Release
 
 # Publishes this workspace's public packages to npm: @antiphony/shared (the
-# contract) and @antiphony/capture-kit (headless browser audio primitives).
-# Every other workspace is `private` or deployed elsewhere (core-api and docs
-# both to Cloudflare Workers).
+# contract), @antiphony/client (XRPC client & service-auth signer), and
+# @antiphony/capture-kit (headless browser audio primitives). Every other
+# workspace is `private` or deployed elsewhere (core-api and docs both to
+# Cloudflare Workers).
 #
 # Why this exists: publishing used to be manual, and so it didn't happen. 0.5.0
 # was bumped in the tree in fe7596b and then sat unpublished while the registry
@@ -13,6 +14,7 @@ name: Release
 # To cut a release:
 #   1. bump `version` in the package's package.json, land it on master
 #   2. git tag shared-v0.6.0        && git push origin shared-v0.6.0
+#      git tag client-v0.3.0        && git push origin client-v0.3.0
 #      git tag capture-kit-v0.1.0   && git push origin capture-kit-v0.1.0
 #
 # A tag push publishes to npm and then creates the matching GitHub Release (the
@@ -103,6 +105,8 @@ jobs:
       version: ${{ steps.pkg.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-node
         with:
@@ -110,24 +114,8 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       # Installs on the pinned npm, and therefore on the same tree ci.yml
-      # verified. This used to install on Node 22's own npm 10 and upgrade to 12
-      # only just before the publish, because npm 12 does not run a dependency's
-      # install script unless `allowScripts` covers it — and upgrading before
-      # `npm ci` silently changed what got installed. The first run of this
-      # workflow did exactly that and failed: ffmpeg-static never fetched its
-      # binary and esbuild's postinstall was blocked, which would have taken out
-      # `npm run build` immediately after.
-      #
-      # That ordering was the right call THEN and is the wrong one now. It was
-      # protecting against an `allowScripts` list that did not yet cover what
-      # this repo depends on. It does: esbuild and sharp are both listed, and
-      # ffmpeg-static left the tree entirely when trim and waveform moved to
-      # apps/audio-rendition. Keeping the split would mean the one workflow that
-      # publishes something immutable is also the one verifying against a tree
-      # no other workflow builds.
-      #
-      # Also builds @antiphony/shared through its `prepare` script — load-bearing
-      # for the typecheck below, same as in ci.yml.
+      # verified. Also builds @antiphony/shared, @antiphony/client, and
+      # @antiphony/capture-kit via their `prepare` scripts.
       - run: npm ci
 
       # Re-run the full gate rather than trusting that CI passed on the commit
@@ -135,25 +123,29 @@ jobs:
       # opened a PR; the registry is immutable, so verify here too.
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run knip
       - run: npm run test
       - run: npm run build
 
-      # The docs build and OpenAPI drift assertions from ci.yml are omitted on
-      # purpose: they gate core-api's committed contract, which has no bearing
-      # on the contents of this tarball (`files: ["dist"]`).
+      # The docs build and audio-rendition container build from ci.yml are
+      # omitted on purpose: they have no bearing on the published package
+      # tarballs (`files: ["dist"]`).
 
       # Which package this run is about. On a tag push the PREFIX decides; on a
       # manual run the `package` input does. Everything downstream reads these
       # outputs, so no later step names a package — that is what keeps adding a
-      # third one to a single case statement.
+      # new one to a single case statement.
       #
       # The longest-prefix order matters if a future package name ever ends in
       # another's (e.g. `kit-v*` and `capture-kit-v*`): case matches top-down.
       - name: Resolve the target package
         id: pkg
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PACKAGE: ${{ inputs.package }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${EVENT_NAME}" = "push" ]; then
             case "$GITHUB_REF_NAME" in
               capture-kit-v*) SLUG=capture-kit ;;
               shared-v*)      SLUG=shared ;;
@@ -163,7 +155,7 @@ jobs:
                 exit 1 ;;
             esac
           else
-            SLUG="${{ inputs.package }}"
+            SLUG="${INPUT_PACKAGE}"
           fi
           DIR="packages/${SLUG}"
           NAME="$(node -p "require('./${DIR}/package.json').name")"
@@ -178,12 +170,16 @@ jobs:
 
       - name: Assert the tag matches the package version
         if: github.event_name == 'push'
+        env:
+          PKG_VERSION: ${{ steps.pkg.outputs.version }}
+          PKG_SLUG: ${{ steps.pkg.outputs.slug }}
+          PKG_DIR: ${{ steps.pkg.outputs.dir }}
         run: |
-          PKG_VERSION="${{ steps.pkg.outputs.version }}"
-          TAG_VERSION="${GITHUB_REF_NAME#${{ steps.pkg.outputs.slug }}-v}"
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#${PKG_SLUG}-v}"
           if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} implies ${TAG_VERSION}, but ${{ steps.pkg.outputs.dir }}/package.json says ${PKG_VERSION}."
-            echo "Bump the package version and move the tag, or tag ${{ steps.pkg.outputs.slug }}-v${PKG_VERSION} instead."
+            echo "::error::Tag ${GITHUB_REF_NAME} implies ${TAG_VERSION}, but ${PKG_DIR}/package.json says ${PKG_VERSION}."
+            echo "Bump the package version and move the tag, or tag ${PKG_SLUG}-v${PKG_VERSION} instead."
             exit 1
           fi
           echo "Tag and package agree on ${PKG_VERSION}."
@@ -197,10 +193,15 @@ jobs:
       # version is already published. Failing there would leave no way to get a
       # green run without cutting a real release.
       - name: Assert this version is not already published
+        env:
+          PKG_NAME: ${{ steps.pkg.outputs.name }}
+          PKG_VERSION: ${{ steps.pkg.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          PKG="${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }}"
+          set -euo pipefail
+          PKG="${PKG_NAME}@${PKG_VERSION}"
           if npm view "${PKG}" version >/dev/null 2>&1; then
-            if [ "${{ inputs.dry_run }}" = "true" ]; then
+            if [ "${DRY_RUN}" = "true" ]; then
               echo "::warning::${PKG} is already on the registry. A real release would stop here."
             else
               echo "::error::${PKG} is already on the registry. npm versions are immutable — bump the version."
@@ -212,23 +213,13 @@ jobs:
 
       - name: Pack (dry run)
         if: inputs.dry_run
-        run: npm pack -w ${{ steps.pkg.outputs.name }} --dry-run
+        env:
+          PKG_NAME: ${{ steps.pkg.outputs.name }}
+        run: npm pack -w "$PKG_NAME" --dry-run
 
-      # Trusted publishing needs npm >= 11.5.1; the pinned 12.0.2 installed at
-      # the top of this job satisfies it. There used to be an `npm install -g
-      # npm@12` step HERE instead, deliberately after the whole gate — see the
-      # note on `npm ci` above for why that was right at the time and why it is
-      # not any more.
+      # Trusted publishing needs npm >= 11.5.1; the pinned npm installed at the
+      # top of this job satisfies it.
       #
-      # What that step's comment established and this still relies on: npm 11
-      # warns about a package missing from `allowScripts` and still runs its
-      # script, npm 12 blocks it. npm 11 was the runway; npm 12 is the
-      # enforcement. Verified against both majors with a probe package.
-      #
-      # Nothing is installed past this point regardless, so the blocking default
-      # has nothing to block — `npm publish` runs this repo's own
-      # prepack/prepare, not a dependency's install script.
-
       # No NODE_AUTH_TOKEN, by design. This authenticates via the OIDC token
       # granted by `id-token: write` above, which requires a one-time setup on
       # npmjs.com: package settings -> Trusted Publisher -> GitHub Actions, with
@@ -250,17 +241,22 @@ jobs:
       # a prerelease identifier goes to `next` instead.
       - name: Assert publish is from a tag
         if: ${{ !inputs.dry_run }}
+        env:
+          REF_TYPE: ${{ github.ref_type }}
         run: |
-          if [ "${{ github.ref_type }}" != "tag" ]; then
-            echo "::error::Publishing is only permitted from a git tag, not a branch or commit. Current ref_type is '${{ github.ref_type }}'."
+          set -euo pipefail
+          if [ "${REF_TYPE}" != "tag" ]; then
+            echo "::error::Publishing is only permitted from a git tag, not a branch or commit. Current ref_type is '${REF_TYPE}'."
             exit 1
           fi
 
       - name: Publish to npm
         if: ${{ !inputs.dry_run }}
+        env:
+          PKG_NAME: ${{ steps.pkg.outputs.name }}
+          PKG_VERSION: ${{ steps.pkg.outputs.version }}
         run: |
-          PKG_NAME="${{ steps.pkg.outputs.name }}"
-          PKG_VERSION="${{ steps.pkg.outputs.version }}"
+          set -euo pipefail
           case "$PKG_VERSION" in
             *-*) DIST_TAG=next ;;
             *)   DIST_TAG=latest ;;
@@ -269,10 +265,13 @@ jobs:
           npm publish -w "$PKG_NAME" --tag "$DIST_TAG"
 
       - name: Summary
+        env:
+          PKG_NAME: ${{ steps.pkg.outputs.name }}
+          PKG_VERSION: ${{ steps.pkg.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          PKG_NAME="${{ steps.pkg.outputs.name }}"
-          PKG_VERSION="${{ steps.pkg.outputs.version }}"
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          set -euo pipefail
+          if [ "${DRY_RUN}" = "true" ]; then
             echo "### Dry run: ${PKG_NAME}@${PKG_VERSION} validated, not published" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "### Published ${PKG_NAME}@${PKG_VERSION}" >> "$GITHUB_STEP_SUMMARY"
@@ -305,6 +304,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Create the release
         env:
@@ -322,7 +322,7 @@ jobs:
 
           # The previous tag OF THIS PACKAGE, so the generated PR list covers
           # this package's interval. GitHub's own default is the previous
-          # release of any package, which interleaves shared and capture-kit.
+          # release of any package, which interleaves shared, client, and capture-kit.
           PREV="$(git tag --list "${SLUG}-v*" --sort=-v:refname | grep -vxF "$TAG" | head -n1 || true)"
 
           NOTES="Published to npm as [\`${PKG_NAME}@${PKG_VERSION}\`](https://www.npmjs.com/package/${PKG_NAME}/v/${PKG_VERSION}).
@@ -333,7 +333,7 @@ jobs:
           [ -n "$PREV" ] && ARGS+=(--notes-start-tag "$PREV")
           # Same rule as the npm dist-tag above: a prerelease version is a
           # prerelease here too. "Latest" on the release page tracks the
-          # contract package, so a capture-kit release does not take it.
+          # contract package, so client and capture-kit releases do not take it.
           case "$PKG_VERSION" in
             *-*) ARGS+=(--prerelease --latest=false) ;;
             *)   if [ "$SLUG" = shared ]; then ARGS+=(--latest); else ARGS+=(--latest=false); fi ;;

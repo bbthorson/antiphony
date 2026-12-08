@@ -7,6 +7,7 @@ export {
     type CreatePostResult,
     type GetRemoteThreadParams,
     type GetThreadParams,
+    type ListDidsParams,
     type ListPostsParams,
     type ListRemotePostsParams,
     type ReprocessPostInput,

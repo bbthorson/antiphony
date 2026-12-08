@@ -79,7 +79,7 @@ export const TOKENS = {
 /**
  * Calculates relative luminance for a given hex color code according to WCAG 2.1.
  */
-export function getRelativeLuminance(hex: string): number {
+function getRelativeLuminance(hex: string): number {
   const cleanHex = hex.replace(/^#/, '');
   const r = parseInt(cleanHex.substring(0, 2), 16) / 255;
   const g = parseInt(cleanHex.substring(2, 4), 16) / 255;

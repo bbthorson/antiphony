@@ -35,10 +35,10 @@ const FALLBACK_MIME = 'audio/mpeg';
 const ISOLATION_MODEL = 'elevenlabs/audio-isolation';
 
 /** Maximum audio duration for voice isolation (5 minutes = 300,000 ms). */
-export const MAX_DENOISE_DURATION_MS = 5 * 60 * 1000;
+const MAX_DENOISE_DURATION_MS = 5 * 60 * 1000;
 
 /** Maximum audio file size for voice isolation to avoid OOM in Workers isolate (20 MB). */
-export const MAX_DENOISE_BYTES = 20 * 1024 * 1024;
+const MAX_DENOISE_BYTES = 20 * 1024 * 1024;
 
 export const elevenLabsDenoiser: DenoiserPort = {
     async denoise(input: DenoiseInput): Promise<DenoiseResult> {

@@ -46,36 +46,24 @@ on:
 
 permissions:
     contents: read
+    deployments: read
 
 concurrency:
     group: deploy-docs
     cancel-in-progress: false
 
 jobs:
-    # Does this commit change anything the docs site is built from?
+    # Does anything the docs site is built from differ since the last
+    # successful `production-docs` deployment?
     #
-    # `workflow_run` has no `paths`, so the filter has to be a job. Plain git
-    # rather than a third-party paths-filter action, to keep the dependency
-    # surface of a DEPLOY workflow as small as possible.
+    # `workflow_run` has no `paths`, so the filter has to be a job. Plain git +
+    # `gh api` against GitHub Deployments rather than a third-party action, to
+    # keep the dependency surface of a DEPLOY workflow as small as possible.
     #
-    # ⚠️ `apps/core-api/openapi.json` IS A DOCS BUILD INPUT, AND THAT IS THE
-    # WHOLE REASON THIS FILTER NEEDED CARE.
-    # `npm run build -w @antiphony/docs` runs `copy-openapi.mjs --strict`
-    # first, which reads `apps/core-api/openapi.json` and FAILS the build if it
-    # is missing. So the API reference the site serves is generated from a file
-    # in ANOTHER app, and a filter of just `apps/docs/**` would publish a site
-    # whose reference silently lagged core-api's committed spec.
-    #
-    # Only that one file, not `apps/core-api/**`: the spec is a committed
-    # artefact and ci.yml regenerates it and fails on drift, so a schema change
-    # that matters is always accompanied by a change to this file. Filtering on
-    # the artefact is both narrower and more truthful than filtering on its
-    # source.
-    #
-    # This is exactly the class of coupling `deploy.yml`'s header warns about
-    # when it argues against reconstructing a path filter. The difference is
-    # that here it was findable — the build script says what it reads — so the
-    # filter is written from evidence rather than from memory.
+    # Diffing against the last successful deployment SHA (instead of `$SHA^`)
+    # handles rapid merges, cancelled CI runs, and multi-commit rebase merges
+    # alike — if an earlier docs change did not ship, the next green master
+    # run still sees it in `BASE_SHA..DEPLOY_SHA`.
     changes:
         # Only deploy a GREEN master. `workflow_run` fires on completion
         # regardless of outcome, so the conclusion is checked rather than
@@ -93,58 +81,78 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-                  # 2, not 0: the diff needs one parent and nothing more.
-                  fetch-depth: 2
+                  # Full history so the diff against the last deployed SHA resolves.
+                  fetch-depth: 0
+                  persist-credentials: false
 
             - id: filter
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  EVENT_NAME: ${{ github.event_name }}
+                  DEPLOY_ENV: production-docs
               run: |
-                  SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
-                  echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+                  set -euo pipefail
+                  echo "sha=${DEPLOY_SHA}" >> "$GITHUB_OUTPUT"
 
-                  # Diff against the first parent — for the merge commits (or
-                  # squash merges) that land on master, that is
-                  # master-before-the-merge, so the diff is the whole change
-                  # that just landed. (Assumes repo enforces merge/squash commits
-                  # and disallows rebase merges).
-                  #
-                  # A manual dispatch, or a commit whose parent we cannot reach,
-                  # BUILDS: a redundant build is recoverable, a skipped one ships
-                  # nothing while reporting success.
-                  if [ "${{ github.event_name }}" = "workflow_dispatch" ] \
-                     || ! git rev-parse -q --verify "$SHA^" >/dev/null; then
-                      echo "No usable diff base — building."
+                  # A manual dispatch always builds.
+                  if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+                      echo "Manual dispatch — building."
                       echo "build=true" >> "$GITHUB_OUTPUT"
                       exit 0
                   fi
 
-                  CHANGED=$(git diff --name-only "$SHA^" "$SHA")
+                  BASE_SHA=""
+                  while IFS=$'\t' read -r id sha; do
+                      [ -n "$id" ] || continue
+                      STATE="$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${id}/statuses?per_page=1" --jq '.[0].state // ""' 2>/dev/null || true)"
+                      if [ "$STATE" = "success" ]; then
+                          BASE_SHA="$sha"
+                          break
+                      fi
+                  done < <(gh api "repos/${GITHUB_REPOSITORY}/deployments?environment=${DEPLOY_ENV}&per_page=10" --jq '.[] | "\(.id)\t\(.sha)"' 2>/dev/null || true)
+
+                  # First deploy on this environment, re-running the live SHA, or
+                  # an unreachable base commit all fall back to building: a
+                  # redundant deploy is recoverable, a skipped one is silent drift.
+                  if [ -z "${BASE_SHA}" ] \
+                     || [ "${BASE_SHA}" = "${DEPLOY_SHA}" ] \
+                     || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+                      echo "No usable prior deployment base (${BASE_SHA:-none}) — building."
+                      echo "build=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+
+                  echo "Diffing ${BASE_SHA}..${DEPLOY_SHA}"
+                  CHANGED="$(git diff --name-only "${BASE_SHA}" "${DEPLOY_SHA}")"
                   echo "Changed files:"
                   echo "$CHANGED"
 
-                  # packages/capture-kit/: the homepage's "record a reply" turn
-                  # bundles its waveform and mime helpers.
-                  # lexicons/: the lexicon reference page is generated directly from lexicons/.
-                  if echo "$CHANGED" | grep -qE '^(apps/docs/|lexicons/|packages/capture-kit/|package(-lock)?\.json$|\.github/workflows/deploy-docs\.yml$)'; then
+                  # packages/capture-kit/: homepage "record a reply" demo bundles waveform and mime helpers.
+                  # packages/tokens/: brand.css @imports tokens.css directly.
+                  # lexicons/: the lexicon reference page is generated from lexicons/.
+                  # wrangler.jsonc: root Worker assets config deployed below.
+                  if echo "$CHANGED" | grep -qE '^(apps/docs/|lexicons/|packages/capture-kit/|packages/tokens/|wrangler\.jsonc$|package(-lock)?\.json$|\.nvmrc$|\.github/actions/setup-node/|\.github/workflows/deploy-docs\.yml$)'; then
                       echo "build=true" >> "$GITHUB_OUTPUT"
                   else
                       echo "build=false" >> "$GITHUB_OUTPUT"
-                      echo "::notice::Nothing the docs site is built from changed — skipping."
+                      echo "::notice::Nothing the docs site is built from changed since ${BASE_SHA} — skipping."
                   fi
 
     deploy:
         needs: [changes]
         if: needs.changes.outputs.build == 'true'
-        name: build · deploy
+        name: build · deploy · smoke
         runs-on: ubuntu-latest
         timeout-minutes: 15
-        # Recorded as a deployment against the `production` environment, so
-        # "what is live and since when" is answerable from the repo rather than from
-        # a provider console. Deliberately carries NO protection rules: a required
-        # reviewer here would pause a deploy waiting on the only person who could
-        # approve it. It exists for the history, and as the scope that holds
-        # environment-level secrets.
+        env:
+            DEPLOY_SHA: ${{ needs.changes.outputs.sha }}
+        # Recorded as a deployment against `production-docs`, isolated from
+        # core-api's `production` (which holds DATABASE_URL) and audio-rendition.
+        # Deliberately carries NO protection rules: a required reviewer here
+        # would pause a deploy waiting on the only person who could approve it.
         environment:
-            name: production
+            name: production-docs
             url: https://docs.antiphony.dev
         # The "a red CI must not ship" check moved to the `changes` job this
         # job now needs — without it the trigger would be strictly worse than
@@ -162,16 +170,23 @@ jobs:
               with:
                   # The commit the `changes` job resolved, not a second
                   # derivation of it.
-                  ref: ${{ needs.changes.outputs.sha }}
+                  ref: ${{ env.DEPLOY_SHA }}
+                  persist-credentials: false
 
             - uses: ./.github/actions/setup-node
 
             - run: npm ci
 
-            # `copy-openapi.mjs --strict` runs inside this build and fails it if
-            # core-api's spec is missing, which ties the published API reference
-            # to the contract CI just checked for drift.
+            - name: Stamp the build time
+              id: stamp
+              run: echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+            # Astro writes dist/build.json with COMMIT_SHA + BUILD_TIME via the
+            # `antiphony-build-stamp` hook in apps/docs/astro.config.mjs.
             - name: Build the docs site
+              env:
+                  COMMIT_SHA: ${{ env.DEPLOY_SHA }}
+                  BUILD_TIME: ${{ steps.stamp.outputs.time }}
               run: npm run build -w @antiphony/docs
 
             # Reads the ROOT wrangler.jsonc: an assets-only Worker whose
@@ -185,54 +200,34 @@ jobs:
                   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
                   CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
-            # Asserts the deploy actually changed what the domain serves.
-            #
-            # A static site has no `/health` to stamp with a commit, so there is
-            # no equivalent of core-api's SHA assertion. What there IS is the
-            # specific failure this workflow was written for: the live site
-            # serving the pre-migration stack. `wrangler dev` and `8787` appear
-            # throughout the current quick start and Firebase appears in it only
-            # in the past tense, so a page still describing emulators on port
-            # 8090 is the stale-deploy signature.
-            #
-            # Deliberately a content check rather than a 200 check: the old page
-            # returned 200 the whole time it was wrong.
-            - name: Verify the published site is the current stack
+            # Asserts this exact run's stamped build.json is live AND that the
+            # quick-start page serves the Workers/Postgres stack rather than a
+            # pre-migration Firebase build.
+            - name: Verify the published site is this build
               env:
+                  EXPECT_BUILD_TIME: ${{ steps.stamp.outputs.time }}
+                  BUILD_URL: https://docs.antiphony.dev/build.json
                   QUICK_START: https://docs.antiphony.dev/self-hosting/quick-start/
               run: |
                   set -euo pipefail
 
-                  # ── POLLED, because curl's --retry cannot help here ──────────
-                  # This was a single fetch with `--retry 5 --retry-delay 5
-                  # --retry-all-errors`, which retries on TRANSPORT failures —
-                  # and the failure this step exists to catch is not one. A
-                  # stale page returns 200 with the wrong content, so curl is
-                  # satisfied on the first attempt, the content check fails, and
-                  # the run goes red on a deploy that had merely not propagated.
-                  # The note directly above already says the old page "returned
-                  # 200 the whole time it was wrong"; the retry flags were
-                  # answering a different question from the assertion.
-                  #
-                  # So: re-FETCH on stale content, over the same 20 x 6s window
-                  # the other deploys in this repo use, and fail hard at the end.
                   for attempt in $(seq 1 20); do
-                    PAGE="$(curl -fsS --max-time 20 "$QUICK_START" || true)"
+                    STAMP="$(curl -fsS --max-time 20 "$BUILD_URL" || true)"
+                    echo "attempt ${attempt}: ${STAMP}"
 
-                    if printf '%s' "$PAGE" | grep -q '8787' \
-                       && ! printf '%s' "$PAGE" | grep -q 'firebase emulators:start'; then
-                      echo "docs.antiphony.dev is serving the Workers/Postgres quick start."
-                      exit 0
-                    fi
-
-                    if [ -z "$PAGE" ]; then
-                      echo "attempt ${attempt}: no response yet"
-                    else
-                      echo "attempt ${attempt}: page served, but still looks like the previous build"
+                    if [ -n "$STAMP" ] && printf '%s' "$STAMP" | jq -e --arg sha "$DEPLOY_SHA" --arg at "$EXPECT_BUILD_TIME" '.sha == $sha and .builtAt == $at' >/dev/null 2>&1; then
+                      PAGE="$(curl -fsS --max-time 20 "$QUICK_START" || true)"
+                      if printf '%s' "$PAGE" | grep -q '8787' \
+                         && ! printf '%s' "$PAGE" | grep -q 'firebase emulators:start'; then
+                        echo "docs.antiphony.dev is serving sha=${DEPLOY_SHA} builtAt=${EXPECT_BUILD_TIME} (Workers/Postgres quick start)."
+                        exit 0
+                      fi
+                      echo "::error::build.json matched this deploy, but quick-start content check failed."
+                      exit 1
                     fi
                     sleep 6
                   done
 
-                  echo "::error::docs.antiphony.dev quick start is not this build after 2 minutes."
-                  echo "::error::Expected it to mention port 8787 and NOT to document 'firebase emulators:start'. A page that serves 200 with the old content is the stale-deploy signature — the deploy may have succeeded while the domain still serves the previous version."
+                  echo "::error::docs.antiphony.dev/build.json did not report sha=${DEPLOY_SHA} builtAt=${EXPECT_BUILD_TIME} after 2 minutes."
+                  echo "::error::If sha matches but builtAt does not, the live site is serving an EARLIER deploy of this commit — this run's upload did not take."
                   exit 1

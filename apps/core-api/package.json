@@ -26,7 +26,6 @@
     "@atproto/lex-json": "^0.1.11",
     "@atproto/lex-schema": "^0.4.0",
     "@atproto/lex-space": "^0.1.0",
-    "@atproto/space": "^0.1.0",
     "@atproto/syntax": "^0.8.0",
     "@ipld/dag-cbor": "^11.0.0",
     "@neondatabase/serverless": "^1.2.2",
@@ -35,6 +34,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@atproto/space": "^0.1.0",
     "@electric-sql/pglite": "^0.6.1",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
@@ -47,6 +47,6 @@
     "wrangler": "^4.164.0"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   }
 }

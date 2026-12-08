@@ -55,7 +55,7 @@ export function resolveModel(envVar: string, fallback: string): string {
 }
 
 /** Raised for a non-2xx provider response, carrying the status for logging. */
-export class ElevenLabsError extends Error {
+class ElevenLabsError extends Error {
     constructor(
         readonly status: number,
         readonly endpoint: string,

@@ -18,7 +18,7 @@ import { getAppDid } from '../../lib/app-did.js';
  * `{ error, message }`).
  */
 
-export const ALLOWED_AUDIO_UPLOAD_TYPES = new Set([
+const ALLOWED_AUDIO_UPLOAD_TYPES = new Set([
     'audio/m4a',
     'audio/x-m4a',
     'audio/mp4',

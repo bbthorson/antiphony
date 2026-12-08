@@ -67,5 +67,3 @@ if (!process.env.SYSTEM_AUTH_TOKEN?.trim()) {
             'Fail-closed by design: an unauthenticated transcoder is an open one.',
     );
 }
-
-export { createApp };

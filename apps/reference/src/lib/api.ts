@@ -23,7 +23,7 @@ import type { BlobRef } from '@antiphony/shared/types/blob';
  * middleware, and this file doesn't change.
  */
 
-export class ApiError extends Error {
+class ApiError extends Error {
     constructor(message: string, readonly status: number, readonly code?: string) {
         super(message);
         this.name = 'ApiError';

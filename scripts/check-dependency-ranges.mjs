@@ -126,6 +126,21 @@ for (const dir of dirs) {
     }
 }
 
+// Ensure apps/audio-rendition/Dockerfile installs the exact npm version pinned
+// by root package.json's `packageManager` field.
+const expectedPm = (rootManifest.packageManager ?? '').split('+')[0];
+if (expectedPm) {
+    const dockerfile = readFileSync(join(root, 'apps/audio-rendition/Dockerfile'), 'utf8');
+    const pmMatch = dockerfile.match(/RUN\s+npm\s+install\s+--global\s+(npm@[^\s]+)/);
+    if (!pmMatch) {
+        failures.push(`apps/audio-rendition/Dockerfile does not pin npm matching packageManager (${expectedPm}).`);
+    } else if (pmMatch[1] !== expectedPm) {
+        failures.push(
+            `apps/audio-rendition/Dockerfile installs ${pmMatch[1]}, but package.json packageManager pins ${expectedPm}.`,
+        );
+    }
+}
+
 if (failures.length > 0) {
     console.error(`✗ ${failures.length} dependency range(s) not satisfied by package-lock.json:\n`);
     for (const f of failures) console.error(`  • ${f}`);

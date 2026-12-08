@@ -43,7 +43,7 @@ export function authorityCustodyUnproven(did: string): ServiceError {
 }
 
 /** The most registrations one page returns. */
-export const MAX_DID_PAGE = 200;
+const MAX_DID_PAGE = 200;
 
 /**
  * DidRegistryService — the DIDs a tenant may write under besides its app DID

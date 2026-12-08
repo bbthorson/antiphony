@@ -4,7 +4,7 @@ import type { TenantStatsDependencies } from '../ports/tenant-stats-dependencies
 const HOUR_MS = 60 * 60 * 1000;
 
 /** The two fixed windows. A `since` parameter is a later, additive change if a caller needs one. */
-export const STATS_WINDOW_MS = { last24h: 24 * HOUR_MS, last7d: 7 * 24 * HOUR_MS } as const;
+const STATS_WINDOW_MS = { last24h: 24 * HOUR_MS, last7d: 7 * 24 * HOUR_MS } as const;
 
 /**
  * TenantStatsService: how many posts the calling tenant has, in total and over

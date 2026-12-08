@@ -36,7 +36,7 @@ export async function cidForRecord(record: Record<string, unknown>): Promise<str
  * is bytes (the atproto data model's JSON encoding). A blob ref's `ref` is a
  * `$link`, so without this a record fetched from a PDS never hashes to its CID.
  */
-export function repoJsonToIpld(value: unknown): unknown {
+function repoJsonToIpld(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(repoJsonToIpld);
     if (value === null || typeof value !== 'object') return value;
     const obj = value as Record<string, unknown>;

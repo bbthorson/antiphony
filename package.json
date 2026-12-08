@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @antiphony/shared && npm run build -w @antiphony/client && npm run build -w @antiphony/capture-kit && npm run build -w @antiphony/audio-rendition",
+    "build": "npm run build -w @antiphony/shared && npm run build -w @antiphony/client && npm run build -w @antiphony/capture-kit && npm run build -w @antiphony/core && npm run build -w @antiphony/audio-rendition && npm run build -w @antiphony/reference",
     "//dev": "Runs core-api on the Workers runtime against local bindings. Put DATABASE_URL in apps/core-api/.dev.vars (gitignored) first \u2014 the database is a Worker secret, not a Hyperdrive binding.",
     "dev": "npm run dev -w @antiphony/core-api",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -24,8 +24,8 @@
     "test:lexicons": "node scripts/validate-lexicons.mjs",
     "//test:dependency-ranges": "Asserts every declared range is satisfied by the version package-lock.json resolves. Not redundant with `npm ci`: npm checks package.json against the lockfile's per-workspace manifest mirror, not the resolved tree, so a nested resolution can violate a declared range while `npm install` and `npm ci` both exit 0.",
     "test:dependency-ranges": "node scripts/check-dependency-ranges.mjs",
-    "//knip": "`--treat-config-hints-as-errors` is load-bearing: knip exits 0 on configuration hints (an `entry` pattern matching nothing, a redundant `ignore`), so without it config rot passes CI.",
-    "knip": "knip --treat-config-hints-as-errors"
+    "//knip": "`--treat-config-hints-as-errors` is load-bearing: knip exits 0 on configuration hints (an `entry` pattern matching nothing, a redundant `ignore`), so without it config rot passes CI. The second `--production --files --dependencies` pass catches dead production files and test-only dependencies in `dependencies` (with `!` project globs in knip.jsonc), and the third `--cycles` pass enforces zero circular imports including dynamic imports (`cycles: \"error\"` in knip.jsonc).",
+    "knip": "knip --treat-config-hints-as-errors && knip --production --files --dependencies --no-config-hints && knip --cycles --no-config-hints"
   },
   "//allowScripts": "npm 12+ runs a dependency's install script only if it is listed here (npm 10/11 ignore this field). esbuild fetches its platform binary (core-api cannot bundle without it); sharp backs Astro's image service in the docs build; fsevents is macOS-only. Entries are unpinned by name so a version bump does not re-block them. Add one with `npm install-scripts approve <pkg>`. npm 12 blocking workerd's postinstall is harmless: its binary arrives through a platform-specific optional dependency.",
   "allowScripts": {
