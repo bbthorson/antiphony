@@ -74,5 +74,10 @@ EXPOSE 8080
 # in any useful window, and there is nothing to lose by dropping one: the caller
 # treats a failure as "no rendition yet" and the work is idempotent, so the next
 # request rebuilds it.
+# Run as the unprivileged `node` user included in node:26-bookworm-slim: the
+# service spawns `ffmpeg` on downloaded audio and holds R2 write credentials,
+# and only writes temp workdirs under os.tmpdir().
+USER node
+
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "dist/index.js"]

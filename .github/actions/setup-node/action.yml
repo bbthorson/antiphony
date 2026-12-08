@@ -48,7 +48,7 @@ runs:
         - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
           with:
               # Single source of truth for the version — matches `engines.node`
-              # (>=22) and the Volta pin in the root package.json.
+              # (>=26) and the Volta pin in the root package.json.
               node-version-file: .nvmrc
               # ⚠️ `cache: npm` IS LOAD-BEARING AS AN EXPLICIT VALUE.
               #

@@ -12,7 +12,7 @@ import { logger } from './logger.js';
 let cachedRaw: string | undefined;
 let cachedDids: Set<string> | null = null;
 
-export function parseAllowedAppDids(
+function parseAllowedAppDids(
     raw: string | undefined = process.env.ANTIPHONY_ALLOWED_APP_DIDS,
 ): Set<string> {
     if (raw === cachedRaw && cachedDids !== null) return cachedDids;

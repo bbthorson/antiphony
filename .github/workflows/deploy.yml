@@ -31,7 +31,6 @@ name: Deploy core-api
 #
 #     npx wrangler secret put DATABASE_URL          -c apps/core-api/wrangler.jsonc
 #     npx wrangler secret put SYSTEM_AUTH_TOKEN     -c apps/core-api/wrangler.jsonc
-#     npx wrangler secret put ANTIPHONY_APP_TOKENS  -c apps/core-api/wrangler.jsonc
 #     npx wrangler secret put ELEVENLABS_API_KEY    -c apps/core-api/wrangler.jsonc
 #
 # ⚠️ DO NOT CREATE A HYPERDRIVE, AND DO NOT BIND ONE.
@@ -113,7 +112,7 @@ concurrency:
 
 jobs:
     deploy:
-        name: prove pins · deploy
+        name: check bundle · migrate · deploy · smoke
         runs-on: ubuntu-latest
         timeout-minutes: 15
         # Recorded as a deployment against the `production` environment, so
@@ -144,7 +143,8 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  ref: ${{ env.DEPLOY_SHA }}
+                  persist-credentials: false
 
             - uses: ./.github/actions/setup-node
 
@@ -207,10 +207,12 @@ jobs:
               # this deployment running" is exactly the question a migration
               # makes hard to answer from the tree alone.
               run: |
+                  set -euo pipefail
                   npm run deploy -w @antiphony/core-api -- \
                     --var "COMMIT_SHA:${DEPLOY_SHA}" \
-                    --var "BUILD_TIME:${{ steps.stamp.outputs.time }}"
+                    --var "BUILD_TIME:${BUILD_TIME}"
               env:
+                  BUILD_TIME: ${{ steps.stamp.outputs.time }}
                   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
                   CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
@@ -221,6 +223,7 @@ jobs:
                   EXPECT_BUILD_TIME: ${{ steps.stamp.outputs.time }}
                   HEALTH_URL: https://api.antiphony.dev/health
               run: |
+                  set -euo pipefail
                   # Asserts the SHA and the build time, not `"ok":true`.
                   #
                   # `ok:true` is true of ANY healthy deployment at this hostname,
@@ -260,8 +263,7 @@ jobs:
                   for attempt in $(seq 1 20); do
                     BODY="$(curl -fsS --max-time 10 "$HEALTH_URL" || true)"
                     echo "attempt ${attempt}: ${BODY}"
-                    if printf '%s' "$BODY" | grep -q "\"sha\":\"${DEPLOY_SHA}\"" \
-                       && printf '%s' "$BODY" | grep -q "\"deployedAt\":\"${EXPECT_BUILD_TIME}\""; then
+                    if [ -n "$BODY" ] && printf '%s' "$BODY" | jq -e --arg sha "$DEPLOY_SHA" --arg at "$EXPECT_BUILD_TIME" '.sha == $sha and .deployedAt == $at' >/dev/null 2>&1; then
                       echo "live Worker is ${DEPLOY_SHA}, deployed at ${EXPECT_BUILD_TIME} by this run"
 
                       # ── The processing toggles, from the pre-launch audit ─────
@@ -270,9 +272,9 @@ jobs:
                       # meaningful once we know this is our deploy. A production
                       # Worker running stubbed or inline processing is broken in
                       # a way `/health` will happily report as `ok:true`.
-                      printf '%s' "$BODY" | grep -q '"stubProcessing":false' \
+                      printf '%s' "$BODY" | jq -e '.toggles.stubProcessing == false' >/dev/null \
                         || { echo "::error::stubProcessing is true in production"; exit 1; }
-                      printf '%s' "$BODY" | grep -q '"inlineProcessing":false' \
+                      printf '%s' "$BODY" | jq -e '.toggles.inlineProcessing == false' >/dev/null \
                         || { echo "::error::inlineProcessing is true in production"; exit 1; }
 
                       # ── A WARNING, deliberately not a failure ────────────────
@@ -289,7 +291,7 @@ jobs:
                       # So: say something, loudly enough to appear in the run
                       # summary, and keep going.
                       for field in records blobs; do
-                        if ! printf '%s' "$BODY" | grep -q "\"${field}\":\"present\""; then
+                        if ! printf '%s' "$BODY" | jq -e --arg f "$field" '.[$f] == "present"' >/dev/null 2>&1; then
                           echo "::warning::/health reports ${field} not present — the deploy is fine, but the ${field} backend did not answer its presence probe. Worth a look if it persists."
                         fi
                       done

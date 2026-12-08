@@ -83,7 +83,7 @@ function scopedKey(key: ScopedSpaceKey, appDid: string): ScopedSpaceKey {
 }
 
 /** Reject a space key whose parts aren't atproto syntax (an NSID type, a record-key skey). */
-export function assertValidSpaceKey(key: SpaceKey): void {
+function assertValidSpaceKey(key: SpaceKey): void {
     if (!isValidNsid(key.type)) throw new ValidationError(`Invalid space type (must be an NSID): ${key.type}`);
     if (!isValidRecordKey(key.skey)) throw new ValidationError(`Invalid space key (must be a record key): ${key.skey}`);
 }
@@ -97,7 +97,7 @@ export function spaceUri(authority: string, key: SpaceKey): string {
 /** 409 — a space can't be deleted while any post is in it. */
 export const SPACE_NOT_EMPTY = 'SPACE_NOT_EMPTY';
 
-export class SpaceNotEmptyError extends ServiceError {
+class SpaceNotEmptyError extends ServiceError {
     constructor() {
         super('Space still holds posts; delete them first', 409, undefined, SPACE_NOT_EMPTY);
         this.name = 'SpaceNotEmptyError';

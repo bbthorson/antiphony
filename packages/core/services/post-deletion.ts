@@ -29,7 +29,7 @@ import { normalizeAtUri } from './space-uri';
  */
 
 /** Most posts one call removes. Bounds the call inside a Worker's CPU and subrequest limits. */
-export const DELETION_PAGE_SIZE = 200;
+const DELETION_PAGE_SIZE = 200;
 
 /** Queued blob CIDs one call drains on its way out. The cron drains the rest. */
 const DRAIN_BATCH = 500;

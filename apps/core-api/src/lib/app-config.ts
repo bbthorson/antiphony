@@ -148,7 +148,7 @@ export function playbackSecret(): string | undefined {
 }
 
 /** Minimum length for `ANTIPHONY_PLAYBACK_SECRET`: 32 characters, as for service tokens. */
-export const PLAYBACK_SECRET_MIN_LENGTH = 32;
+const PLAYBACK_SECRET_MIN_LENGTH = 32;
 
 /**
  * Antiphony's own DID — the only `aud` accepted on a signed service-auth token

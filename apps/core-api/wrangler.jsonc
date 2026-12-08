@@ -232,7 +232,7 @@
 	// one until `/health` reports `backend`.
 
 	// Non-secret configuration. Everything else — SYSTEM_AUTH_TOKEN,
-	// ANTIPHONY_APP_TOKENS, ELEVENLABS_API_KEY, DATABASE_URL, and the optional
+	// ELEVENLABS_API_KEY, DATABASE_URL, and the optional
 	// ANTIPHONY_PLAYBACK_SECRET (signs playback URLs for audio in a space;
 	// without it the deployment refuses to create spaces) and the optional
 	// ANTIPHONY_SERVICE_SIGNING_KEY (below) — is a Worker
@@ -259,11 +259,6 @@
 	// serves the document only when the secret derives the var, so that order
 	// means it never advertises a key the service does not hold. With either
 	// one absent the path stays a 404, as it was before the document existed.
-	//
-	// ANTIPHONY_APP_DIDS is a var rather than a secret: DIDs are public by
-	// construction, and keeping it here is what lets the CI deploy gate
-	// (`npm run validate:pins`) prove the pins in the config about to ship
-	// without needing access to anything secret.
 	"vars": {
 		"ANTIPHONY_PUBLIC_BASE_URL": "https://api.antiphony.dev",
 		"ANTIPHONY_R2_BUCKET": "antiphony-r2-bucket",

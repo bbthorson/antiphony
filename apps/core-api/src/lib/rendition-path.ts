@@ -52,7 +52,7 @@ import { isSafeTenantSegment } from './blob-path.js';
  * or `m4a` is an entry here plus a vector in the service, and needs no route,
  * schema, or view change. That is the property the derived path was chosen for.
  */
-export const RENDITION_FORMATS = {
+const RENDITION_FORMATS = {
     mp3: { extension: 'mp3', mimeType: 'audio/mpeg' },
 } as const satisfies Record<string, { extension: string; mimeType: string }>;
 

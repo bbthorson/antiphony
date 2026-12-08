@@ -11,7 +11,7 @@ Antiphony used to ship a Firestore-backed composition root and a Firebase-emulat
 
 ## Prerequisites
 
-- **Node.js 22+** (see `.nvmrc`)
+- **Node.js 26+** (see `.nvmrc`)
 - **A Postgres database reachable over HTTPS.** The SQL client is `@neondatabase/serverless` in HTTP mode, which POSTs to `https://<host>/sql` rather than opening a TCP connection — so a plain `localhost` Postgres will not answer it. A free [Neon](https://neon.tech) branch is the path of least resistance, and using a throwaway branch per developer is the intended shape.
 - **A domain you control**, serving a `did:web` document over HTTPS — see [step 3](#3-pin-your-tenants-app-did). This is the one prerequisite you can't fake locally.
 

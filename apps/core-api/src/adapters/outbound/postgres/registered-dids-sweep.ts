@@ -9,7 +9,7 @@ import { revalidateRegisteredDids, type EnsurePinOptions } from '../../../lib/ap
  * is reached over a few runs; a write under any DID still re-proves custody on
  * its own (`ensureDidCustody`), so a DID missed this hour is never unguarded.
  */
-export const REGISTERED_DID_SWEEP_LIMIT = 500;
+const REGISTERED_DID_SWEEP_LIMIT = 500;
 
 /**
  * The hourly custody sweep over `tenant_dids` (migration 0004): load the

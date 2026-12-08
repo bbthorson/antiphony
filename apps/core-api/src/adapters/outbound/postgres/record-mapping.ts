@@ -70,7 +70,7 @@ export function splitRecord(record: AudioPostRecord): SplitRecord {
  * not fail a whole list query. The caller
  * logs and skips.
  */
-export function hydrateRow(row: PostRow): AudioPostRecord | null {
+function hydrateRow(row: PostRow): AudioPostRecord | null {
     const base = row.record as Record<string, unknown>;
     const candidate: Record<string, unknown> = { ...base };
 

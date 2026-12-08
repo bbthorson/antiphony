@@ -132,7 +132,7 @@ export function buildRecordUri(parts: {
 }
 
 /** Reject a placement whose parts aren't valid atproto syntax (NSID, record key, DID). */
-export function assertValidPlacement(space: SpacePlacement): void {
+function assertValidPlacement(space: SpacePlacement): void {
     if (!isValidNsid(space.type)) throw new ValidationError(`Invalid space type (must be an NSID): ${space.type}`);
     if (!isValidRecordKey(space.skey)) throw new ValidationError(`Invalid space key (must be a record key): ${space.skey}`);
     if (!isValidDid(space.authorSegment)) {
@@ -161,7 +161,7 @@ export interface ParsedPostUri {
  * DID when it names none (every post written before a tenant could act under
  * another DID).
  */
-export function authorityOf(
+function authorityOf(
     record: Pick<AudioPostRecord, 'originAppId' | 'authority'>,
     getAppDid: (originAppId: string) => string,
 ): string {
@@ -257,7 +257,7 @@ class ReplyCidMismatchError extends ServiceError {
 }
 
 /** Same space: the same type, key and author segment. */
-export function samePlacement(a: SpacePlacement | undefined, b: SpacePlacement | undefined): boolean {
+function samePlacement(a: SpacePlacement | undefined, b: SpacePlacement | undefined): boolean {
     if (!a || !b) return a === b;
     return a.type === b.type && a.skey === b.skey && a.authorSegment === b.authorSegment;
 }

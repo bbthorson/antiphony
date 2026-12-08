@@ -56,13 +56,6 @@ import { logger } from './logger.js';
  */
 
 /**
- * Which stages this deployment can actually perform right now. Defined in core
- * alongside `capabilitiesOf`; re-exported here so existing importers of this
- * module are unaffected.
- */
-export type { ProcessingCapabilities };
-
-/**
  * Exported for the queue worker route, which builds its own
  * `AudioProcessingService` outside any request that resolved providers already.
  * Still called per invocation rather than memoized — see the module docstring.

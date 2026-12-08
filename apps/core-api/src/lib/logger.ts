@@ -133,5 +133,3 @@ export const logger = {
 export function correlationId(): string {
     return crypto.randomUUID();
 }
-
-export type Logger = typeof logger;

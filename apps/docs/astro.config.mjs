@@ -1,4 +1,5 @@
 // @ts-check
+import { writeFile } from 'node:fs/promises';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
@@ -6,6 +7,19 @@ import starlight from '@astrojs/starlight';
 export default defineConfig({
 	site: 'https://docs.antiphony.dev',
 	integrations: [
+		{
+			name: 'antiphony-build-stamp',
+			hooks: {
+				'astro:build:done': async ({ dir }) => {
+					const stamp = {
+						service: 'antiphony-docs',
+						sha: process.env.COMMIT_SHA ?? 'dev',
+						builtAt: process.env.BUILD_TIME ?? null,
+					};
+					await writeFile(new URL('build.json', dir), `${JSON.stringify(stamp)}\n`);
+				},
+			},
+		},
 		starlight({
 			title: 'Antiphony',
 			description: 'Open infrastructure and an AT Protocol lexicon for audio call-and-response.',

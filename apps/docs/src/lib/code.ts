@@ -31,7 +31,7 @@ const TOKEN_RE =
 	/(\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)(\s*:)?|\b(\d+)\b|\b(const|await|true|false|import|from|export|function|return)\b/g;
 
 /** A deliberately small highlighter: comments, strings, keys, numbers, keywords. */
-export function tokenize(line: string): Token[] {
+function tokenize(line: string): Token[] {
 	const out: Token[] = [];
 	let last = 0;
 	TOKEN_RE.lastIndex = 0;
