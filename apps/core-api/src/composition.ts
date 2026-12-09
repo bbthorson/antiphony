@@ -4,6 +4,7 @@ import { DidRegistryService } from '@antiphony/core/services/did-registry';
 import { PostDeletionService } from '@antiphony/core/services/post-deletion';
 import { RemotePostService } from '@antiphony/core/services/remote-posts';
 import { TenantStatsService } from '@antiphony/core/services/tenant-stats';
+import { ProcessingHealthService } from '@antiphony/core/services/processing-health';
 import { TenantService } from '@antiphony/core/services/tenants';
 import { makeStorageService, type StorageService } from '@antiphony/core/services/storage';
 import type { AudioPostDependencies } from '@antiphony/core/ports/audio-posts-dependencies';
@@ -31,6 +32,7 @@ import { webhookNotifier } from './adapters/outbound/webhook/notifier.js';
 import { postgresAudioProcessingDependencies } from './adapters/outbound/postgres/audio-processing-dependencies.js';
 import { postgresRemotePostDependencies } from './adapters/outbound/postgres/remote-posts-dependencies.js';
 import { postgresTenantStatsDependencies } from './adapters/outbound/postgres/tenant-stats-dependencies.js';
+import { postgresProcessingHealthDependencies } from './adapters/outbound/postgres/processing-health-dependencies.js';
 import { postgresTenantDependencies } from './adapters/outbound/postgres/tenant-dependencies.js';
 import { postgresRemoteProcessingDependencies } from './adapters/outbound/postgres/remote-processing-dependencies.js';
 import { publicRepo } from './adapters/outbound/atproto/public-repo.js';
@@ -90,6 +92,8 @@ export interface Services {
     remotePostService: RemotePostService;
     /** Counts of the tenant's own posts (specs/tenancy-stats.md). */
     tenantStatsService: TenantStatsService;
+    /** The operator's view of the tenant's audio processing (specs/processing-health.md). */
+    processingHealthService: ProcessingHealthService;
     /** ATProto-native tenant registrations (dev.antiphony.tenant.register). */
     tenantService: TenantService;
     /** Outbound DID-signed webhook notifier. */
@@ -249,6 +253,7 @@ export function createServices(env: RuntimeEnv): Services {
     }
 
     const audioPostDeps = postgresAudioPostDependencies(sql, storage);
+    const audioProcessingDeps = postgresAudioProcessingDependencies(sql, storage);
     const tenantDeps = postgresTenantDependencies(sql);
     const notifier = webhookNotifier(logger, tenantDeps);
 
@@ -271,11 +276,14 @@ export function createServices(env: RuntimeEnv): Services {
             spaceRepo(),
         ),
         tenantStatsService: new TenantStatsService(postgresTenantStatsDependencies(sql)),
+        processingHealthService: new ProcessingHealthService(
+            postgresProcessingHealthDependencies(sql, audioProcessingDeps),
+        ),
         tenantService: new TenantService(tenantDeps),
         notifier,
         storage,
         audioPostDeps,
-        audioProcessingDeps: postgresAudioProcessingDependencies(sql, storage),
+        audioProcessingDeps,
         remoteProcessingDeps: postgresRemoteProcessingDependencies(sql, storage),
         idempotencyStore: postgresIdempotencyStore(sql),
         sql,

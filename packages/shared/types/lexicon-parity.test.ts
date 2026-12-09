@@ -24,6 +24,16 @@ import {
 import { ProcessingRequestSchema, ProcessingViewSchema } from './processing';
 import { ScopedSpaceKeySchema, SpaceKeySchema } from './spaces';
 import { PostStatsSchema, StatCountsSchema, StatWindowsSchema, TenantStatsSchema } from './stats';
+import {
+    ProcessingHealthSchema,
+    ProcessingIssueListSchema,
+    ProcessingIssueSchema,
+    ProcessingStageCountsSchema,
+    ProcessingStageErrorViewSchema,
+    RedriveProcessingRequestSchema,
+    RedriveProcessingResultSchema,
+    StageStatusCountsSchema,
+} from './processing-health';
 import { RegisterTenantRequestSchema, TenantViewSchema } from './tenants';
 import {
     DeleteRemotePostResultSchema,
@@ -409,6 +419,17 @@ const CASES: ParityCase[] = [
     { lexicon: 'dev.antiphony.tenant.defs#windows', schema: StatWindowsSchema },
     { lexicon: 'dev.antiphony.tenant.defs#postStats', schema: PostStatsSchema },
     { lexicon: 'dev.antiphony.tenant.getStats#main', part: 'output', schema: TenantStatsSchema },
+
+    // Processing health (specs/processing-health.md).
+    { lexicon: 'dev.antiphony.tenant.defs#stageStatusCounts', schema: StageStatusCountsSchema },
+    { lexicon: 'dev.antiphony.tenant.defs#processingStageCounts', schema: ProcessingStageCountsSchema },
+    { lexicon: 'dev.antiphony.tenant.defs#processingStageError', schema: ProcessingStageErrorViewSchema },
+    { lexicon: 'dev.antiphony.tenant.defs#processingIssue', schema: ProcessingIssueSchema },
+    { lexicon: 'dev.antiphony.tenant.defs#processingIssueList', schema: ProcessingIssueListSchema },
+    { lexicon: 'dev.antiphony.tenant.getProcessingHealth#main', part: 'output', schema: ProcessingHealthSchema },
+    { lexicon: 'dev.antiphony.tenant.redriveProcessing#main', part: 'input', schema: RedriveProcessingRequestSchema },
+    { lexicon: 'dev.antiphony.tenant.redriveProcessing#main', part: 'output', schema: RedriveProcessingResultSchema },
+
     { lexicon: 'dev.antiphony.tenant.defs#tenantView', schema: TenantViewSchema },
     { lexicon: 'dev.antiphony.tenant.defs#tenantDidView', schema: TenantDidViewSchema },
     { lexicon: 'dev.antiphony.tenant.register#main', part: 'input', schema: RegisterTenantRequestSchema },

@@ -22,6 +22,7 @@ import {
     UnregisterRemotePostRequestSchema,
 } from 'shared/types/remote-posts';
 import { RegisterTenantRequestSchema } from 'shared/types/tenants';
+import { RedriveProcessingRequestSchema } from 'shared/types/processing-health';
 import { postUriOf } from '@antiphony/core/services/audio-posts';
 import { rateLimit, RATE_LIMITS, actingActorKey, readCallerKey } from '../../../middleware/rate-limit.js';
 import {
@@ -442,6 +443,51 @@ export function xrpcRoute(): Hono {
         requireServiceToken(),
         rateLimit(RATE_LIMITS.read),
         async (c) => c.json(await servicesFor(c.env as Record<string, unknown> | undefined).tenantStatsService.getStats(getOriginAppId(c))),
+    );
+
+    // -----------------------------------------------------------------------
+    // Query: dev.antiphony.tenant.getProcessingHealth
+    // -----------------------------------------------------------------------
+    app.get(
+        `/${XRPC_NSID.GetProcessingHealth}`,
+        // Tenant-level and viewer-less, exactly as getStats: the token names the
+        // tenant, so no tenant's posts but its own can be asked about.
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.read),
+        async (c) =>
+            c.json(
+                await servicesFor(c.env as Record<string, unknown> | undefined).processingHealthService.getHealth(
+                    getOriginAppId(c),
+                ),
+            ),
+    );
+
+    // -----------------------------------------------------------------------
+    // Procedure: dev.antiphony.tenant.redriveProcessing
+    // -----------------------------------------------------------------------
+    app.post(
+        `/${XRPC_NSID.RedriveProcessing}`,
+        // A service token, not an author: this is the operator's action, and it
+        // must reach a post whose author the tenant cannot act as (a phone
+        // caller's voicemail). It requests no stage the post did not already
+        // request, which is what makes that safe to grant at tenant level.
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.writeAggregate),
+        rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
+        xrpcBodyLimit(4 * 1024),
+        async (c) => {
+            const parsed = parseInput(c, RedriveProcessingRequestSchema, await c.req.json());
+            if (!parsed.ok) return parsed.response;
+            const env = c.env as Record<string, unknown> | undefined;
+            const originAppId = getOriginAppId(c);
+            const { dispatch, stages } = await servicesFor(env).processingHealthService.redrive(
+                originAppId,
+                parsed.value.id,
+                { retryFailed: parsed.value.retryFailed },
+            );
+            if (dispatch) await dispatchProcessing(originAppId, parsed.value.id, env);
+            return c.json({ dispatched: dispatch, stages });
+        },
     );
 
     // -----------------------------------------------------------------------

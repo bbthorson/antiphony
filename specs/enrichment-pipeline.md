@@ -186,6 +186,10 @@ decision cheaply. This section exists so the pipeline does not quietly foreclose
   knows a stage is billable. **Deliberately deferred** — the service has a single
   operator (its author) for the foreseeable term, so there is nothing to meter. Revisit
   before a second tenant is onboarded, not before the stage ships.
+- **Operator visibility — ✅ resolved.** A failed stage now records why
+  (`ProcessingState.errors`), and `dev.antiphony.tenant.getProcessingHealth` /
+  `redriveProcessing` let a tenant's operator see and re-queue stuck and failed posts
+  ([`processing-health.md`](./processing-health.md)).
 - **Durable worker — ✅ resolved.** Once the outstanding piece of the original
   scope, it now exists: processing is dispatched onto a Cloudflare Queue and
   consumed by the `queue` handler in `apps/core-api/src/worker.ts`, behind the

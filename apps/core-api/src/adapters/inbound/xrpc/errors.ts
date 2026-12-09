@@ -15,6 +15,7 @@ import {
     DIDS_UNAVAILABLE,
 } from '@antiphony/core/services/did-registry';
 import { SPACE_NOT_EMPTY } from '@antiphony/core/services/spaces';
+import { NO_PROCESSING_REQUESTED } from '@antiphony/core/services/processing-health';
 import {
     INVALID_CURSOR,
     REMOTE_BLOB_SPACE_MISMATCH,
@@ -111,6 +112,7 @@ const SYMBOL_BY_CODE: Record<string, string> = {
     [DID_UNREACHABLE]: 'DidUnreachable',
     [DIDS_UNAVAILABLE]: 'DidsUnavailable',
     [DID_IN_USE]: 'DidInUse',
+    [NO_PROCESSING_REQUESTED]: 'NoProcessingRequested',
     // dev.antiphony.audio.listRemotePosts: a cursor this service didn't issue.
     [INVALID_CURSOR]: 'InvalidCursor',
     // The remote-post methods (registerPost, getRemotePost, reprocessRemotePost,

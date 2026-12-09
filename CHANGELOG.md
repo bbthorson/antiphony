@@ -8,6 +8,29 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.1] — 2026-12-09
+
+Operator visibility into audio processing ([`specs/processing-health.md`](./specs/processing-health.md)).
+Additive, so patch. Carried by `@antiphony/shared` `0.18.0` and `@antiphony/client` `0.4.0`.
+
+### Added
+
+- **`dev.antiphony.tenant.getProcessingHealth`** (query, tenant JWT): per-stage status counts over
+  the last 7 days, posts stuck in `pending` past 30 minutes with no live runner, and posts with a
+  failed stage, each with its recorded reason. Names posts by id, never by author.
+- **`dev.antiphony.tenant.redriveProcessing`** (procedure, tenant JWT): re-queue one post's pending
+  processing, and with `retryFailed` its failed stages too. Requests no new stage, so it needs no
+  acting actor and reaches posts whose author the tenant cannot act as.
+- **Failure reasons.** A stage that fails records why on the post's internal processing state
+  (`ProcessingState.errors`, at most 300 characters); a later success removes it. Not on the post view.
+- `@antiphony/shared/types/processing-health` and `@antiphony/client` `getProcessingHealth` /
+  `redriveProcessing`.
+
+### Fixed
+
+- The `process()` doc said a declined lease must not be retried; the queue consumer hands it back
+  after 60 seconds, and each hand-back counts toward `max_retries`. The comment now says so.
+
 ## [0.12.0] — 2026-12-06
 
 Full cutover to the `/xrpc/*` API surface and ATProto-native ES256/ES256K service auth. Breaking,

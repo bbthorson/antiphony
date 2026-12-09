@@ -20,6 +20,11 @@ import type {
     UnregisterRemotePostRequest,
 } from '@antiphony/shared/types/remote-posts';
 import type { TenantStats } from '@antiphony/shared/types/stats';
+import type {
+    ProcessingHealth,
+    RedriveProcessingRequest,
+    RedriveProcessingResult,
+} from '@antiphony/shared/types/processing-health';
 import type { TenantDidView } from '@antiphony/shared/types/dids';
 import type { RegisterTenantRequest, TenantView } from '@antiphony/shared/types/tenants';
 import type {
@@ -176,6 +181,8 @@ export interface AntiphonyClient {
     listDids(params?: ListDidsParams, opts?: CallOptions): Promise<TenantDidListView>;
     unregisterDid(input: UnregisterDidXrpcRequest, opts?: CallOptions): Promise<{ deleted: boolean }>;
     getStats(opts?: CallOptions): Promise<TenantStats>;
+    getProcessingHealth(opts?: CallOptions): Promise<ProcessingHealth>;
+    redriveProcessing(input: RedriveProcessingRequest, opts?: CallOptions): Promise<RedriveProcessingResult>;
     describeServer(opts?: CallOptions): Promise<DescribeServerResult>;
 }
 
@@ -345,6 +352,8 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
             query(XRPC_NSID.ListDids, { limit: params?.limit, cursor: params?.cursor }, opts),
         unregisterDid: (input, opts) => procedure(XRPC_NSID.UnregisterDid, input, opts),
         getStats: (opts) => query(XRPC_NSID.GetStats, undefined, opts),
+        getProcessingHealth: (opts) => query(XRPC_NSID.GetProcessingHealth, undefined, opts),
+        redriveProcessing: (input, opts) => procedure(XRPC_NSID.RedriveProcessing, input, opts),
         describeServer: (opts) => query(XRPC_NSID.DescribeServer, undefined, opts),
     };
 }

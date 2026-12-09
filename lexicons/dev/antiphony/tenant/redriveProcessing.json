@@ -1,0 +1,51 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.tenant.redriveProcessing",
+    "description": "Queue processing again for one of the calling tenant's posts, as its operator. For a post stuck in `pending`, or, when asked, one with a failed stage.",
+    "defs": {
+        "main": {
+            "type": "procedure",
+            "description": "Re-dispatches the post's outstanding processing. Requests no stage the post did not already request. With `retryFailed`, stages that settled `failed` return to `pending` first, which spends again on a billable stage. Needs the tenant's service token and no acting actor: unlike reprocessPost it is not an author action, so it can reach a post whose author is not a user the tenant can act as.",
+            "input": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {
+                        "id": {
+                            "type": "string",
+                            "maxLength": 128,
+                            "description": "The post's id (the rkey of its at:// URI)."
+                        },
+                        "retryFailed": {
+                            "type": "boolean",
+                            "description": "Also return `failed` stages to `pending`. Defaults to false."
+                        }
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["dispatched", "stages"],
+                    "properties": {
+                        "dispatched": {
+                            "type": "boolean",
+                            "description": "Whether a processing job was queued. False when no stage was left pending."
+                        },
+                        "stages": {
+                            "type": "ref",
+                            "ref": "dev.antiphony.audio.defs#processingView",
+                            "description": "The post's stage statuses after the redrive was applied."
+                        }
+                    }
+                }
+            },
+            "errors": [
+                { "name": "RecordNotFound" },
+                { "name": "NoProcessingRequested" }
+            ]
+        }
+    }
+}

@@ -119,6 +119,148 @@
                     "description": "When this DID was registered."
                 }
             }
+        },
+        "stageStatusCounts": {
+            "type": "object",
+            "description": "How many posts have one processing stage in each status. A post that never requested the stage is not counted.",
+            "required": ["pending", "ready", "failed", "skipped"],
+            "properties": {
+                "pending": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Requested and not yet settled."
+                },
+                "ready": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Completed."
+                },
+                "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Attempted and errored."
+                },
+                "skipped": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Requested, but this deployment has no provider for it."
+                }
+            }
+        },
+        "processingStageCounts": {
+            "type": "object",
+            "description": "Status counts for every processing stage. Every stage is present, with zeros when no post requested it.",
+            "required": ["transcribe", "denoise", "trim", "waveform", "assess"],
+            "properties": {
+                "transcribe": {
+                    "type": "ref",
+                    "ref": "#stageStatusCounts",
+                    "description": "Counts for the `transcribe` stage."
+                },
+                "denoise": {
+                    "type": "ref",
+                    "ref": "#stageStatusCounts",
+                    "description": "Counts for the `denoise` stage."
+                },
+                "trim": {
+                    "type": "ref",
+                    "ref": "#stageStatusCounts",
+                    "description": "Counts for the `trim` stage."
+                },
+                "waveform": {
+                    "type": "ref",
+                    "ref": "#stageStatusCounts",
+                    "description": "Counts for the `waveform` stage."
+                },
+                "assess": {
+                    "type": "ref",
+                    "ref": "#stageStatusCounts",
+                    "description": "Counts for the `assess` stage."
+                }
+            }
+        },
+        "processingStageError": {
+            "type": "object",
+            "description": "Why a processing stage last failed, as recorded when it settled `failed`. Removed when the stage next settles `ready`.",
+            "required": ["stage", "message", "at"],
+            "properties": {
+                "stage": {
+                    "type": "string",
+                    "knownValues": ["denoise", "trim", "transcribe", "waveform", "assess"],
+                    "description": "The stage that failed."
+                },
+                "message": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": "The failure, as the provider or the pipeline reported it. Truncated, never a stack trace."
+                },
+                "at": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "When the stage failed."
+                }
+            }
+        },
+        "processingIssue": {
+            "type": "object",
+            "description": "One of the tenant's posts whose processing needs attention: stuck, or with a failed stage. Names the post by id; never by author.",
+            "required": ["id", "kind", "createdAt", "updatedAt", "stages", "errors"],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "description": "The post's id (the rkey of its at:// URI)."
+                },
+                "kind": {
+                    "type": "string",
+                    "knownValues": ["prompt", "reply"],
+                    "description": "Whether the post starts a thread or answers one."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "When the post was created."
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "When the post's processing state last changed."
+                },
+                "stages": {
+                    "type": "ref",
+                    "ref": "dev.antiphony.audio.defs#processingView",
+                    "description": "The post's per-stage status."
+                },
+                "errors": {
+                    "type": "array",
+                    "maxLength": 5,
+                    "items": { "type": "ref", "ref": "#processingStageError" },
+                    "description": "Recorded reasons for the stages currently `failed`. Empty for a failure recorded before reasons were kept."
+                },
+                "leaseUntil": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "When a runner's claim on the post expires. Present while a runner holds it, or after one died holding it."
+                }
+            }
+        },
+        "processingIssueList": {
+            "type": "object",
+            "description": "How many posts match, and the newest of them.",
+            "required": ["count", "items"],
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Every matching post, not only those listed."
+                },
+                "items": {
+                    "type": "array",
+                    "maxLength": 50,
+                    "items": { "type": "ref", "ref": "#processingIssue" },
+                    "description": "Up to 50 matching posts, most recently changed first."
+                }
+            }
         }
     }
 }
