@@ -18,7 +18,7 @@ The canonical XRPC families under `/xrpc/*`:
 - **Hosted audio (`dev.antiphony.audio.*`)** — `uploadAudio`, `createPost`, `getPost`, `getThread`, `listPosts`, `reprocessPost`, `getPlaybackUrl`, `deletePost`, and `eraseAuthor`. One record type (`dev.antiphony.audio.post`); `reply` presence is prompt-vs-reply.
 - **Remote posts (`dev.antiphony.audio.*`)** — `registerPost`, `getRemotePost`, `getRemotePosts`, `listRemotePosts`, `getRemoteThread`, `reprocessRemotePost`, `unregisterPost`, and `recheckRemoteSpace`, for posts whose records live in another repo.
 - **Spaces (`dev.antiphony.space.*`)** — `putSpace`, `getSpace`, and `deleteSpace`, for permissioned places whose audio plays only from signed, expiring URLs.
-- **Tenancy & DIDs (`dev.antiphony.tenant.*`)** — `register`, `getRegistration`, `getStats`, and multi-DID registration (`registerDid`, `getDid`, `listDids`, `unregisterDid`).
+- **Tenancy & DIDs (`dev.antiphony.tenant.*`)** — `register`, `getRegistration`, `getStats`, `getProcessingHealth`, `redriveProcessing`, and multi-DID registration (`registerDid`, `getDid`, `listDids`, `unregisterDid`).
 - **Server metadata (`dev.antiphony.server.describeServer`)** — Public deployment identity and service DID.
 
 And one plain HTTP media route:
@@ -108,6 +108,12 @@ Antiphony rechecks each public remote post hourly, sending `remote.gone` or `rem
 ## Counting your posts
 
 `GET /xrpc/dev.antiphony.tenant.getStats` answers how many posts your app has (`posts` and `remotePosts`, split into `totals`, `windows.last24h`, and `windows.last7d`, plus `asOf`), requiring only a tenant JWT (no acting actor).
+
+## Checking on audio processing
+
+`GET /xrpc/dev.antiphony.tenant.getProcessingHealth` reports on your app's audio processing: per-stage status counts for posts created in the last 7 days (`stages`), posts stuck in `pending` (`stuck`), and posts with a failed stage, each with the reason it failed (`failed`). Posts are named by id, never by author. It needs only a tenant JWT.
+
+`POST /xrpc/dev.antiphony.tenant.redriveProcessing` with `{ "id": "<postId>" }` puts one post's processing back on the queue. It requests no stage the post did not already request; pass `"retryFailed": true` to also re-run stages that failed, which spends again on billable stages.
 
 ## Response & error format
 

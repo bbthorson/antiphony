@@ -4,7 +4,9 @@ import {
     BYTE_MUTATING_STAGES,
     DERIVED_STAGES,
     PROCESSING_STAGES,
+    MAX_STAGE_ERROR_LENGTH,
     type ProcessingStage,
+    type ProcessingStageErrors,
     type ProcessingStageMap,
     type ProcessingState,
 } from 'shared/types/processing';
@@ -146,6 +148,29 @@ export const PROCESSING_LEASE_MS = 20 * 60 * 1000;
  */
 const UNNAMED_DENOISER = 'unnamed';
 
+/** A processing-state patch, as `patchProcessingState` takes it. */
+type StatePatch = Partial<Omit<ProcessingState, 'updatedAt'>>;
+
+/** The reason recorded when the pass could not read the audio it was to work on. */
+const SOURCE_UNREADABLE = 'the source audio blob could not be read';
+
+/**
+ * The failure reason stored for a stage: the error's message, bounded.
+ *
+ * Bounded because a provider error can carry its response body, and this is
+ * stored on the post row. The stack is not kept — it names our files, not the
+ * cause, and the log line for the same failure has it.
+ */
+export function stageErrorMessage(err: unknown): string {
+    const raw =
+        typeof err === 'string'
+            ? err
+            : err instanceof Error && err.message
+              ? err.message
+              : 'stage threw without a message';
+    return raw.length > MAX_STAGE_ERROR_LENGTH ? `${raw.slice(0, MAX_STAGE_ERROR_LENGTH - 1)}…` : raw;
+}
+
 /**
  * AudioProcessingService — runs one post's opted-in audio processing (see specs/enrichment-pipeline.md).
  *
@@ -255,15 +280,19 @@ export class AudioProcessingService {
      * dispatcher inherits it — the hazard belongs to `process()`, not to a
      * transport. Losing the claim is a normal outcome, not an error: it means
      * another runner is already doing this work (or there is none to do), so
-     * this returns cleanly and the caller must not retry. Retrying would only
-     * spin against a held lease.
+     * this returns cleanly rather than throwing. It is not a failure to retry
+     * at once — that would only spin against a held lease — but a transport
+     * may hand the job back with a delay, so a holder that dies without
+     * releasing does not take the job with it. The queue consumer does exactly
+     * that (`worker.ts`, 60s).
      *
      * Returns whether this call ACQUIRED the lease and ran the stages (`true`)
      * or found it already held / nothing to claim and did nothing (`false`).
-     * Both are 200s to the queue — neither is retryable — but the two are not
-     * the same event, and an at-least-once queue makes the declined case a
-     * routine redelivery rather than an edge. The boolean is what lets the
-     * worker log which one happened instead of reporting every delivery as work.
+     * Neither is an error, but the two are not the same event, and an
+     * at-least-once queue makes the declined case a routine redelivery rather
+     * than an edge. The boolean is what lets the worker tell them apart: it
+     * acks a pass that ran, and hands a declined one back with a delay. Note
+     * that each delayed hand-back counts toward the consumer's `max_retries`.
      */
     async process(originAppId: string, postId: string): Promise<boolean> {
         const leaseUntil = new Date(this.deps.now().getTime() + PROCESSING_LEASE_MS);
@@ -408,6 +437,25 @@ export class AudioProcessingService {
             return [...derivedBlobCids];
         };
 
+        // Why each stage last failed. Kept as a whole map for the pass and
+        // written back whole, because the store's patch is a shallow merge:
+        // writing `errors: { trim }` would drop a recorded `denoise`. Safe for
+        // the same reason as `derivedBlobCids` above — the lease.
+        const errors: ProcessingStageErrors = { ...(post.processing.errors ?? {}) };
+        const failed = (stage: ProcessingStage, err: unknown): StatePatch => {
+            errors[stage] = { message: stageErrorMessage(err), at: this.deps.now() };
+            const patch: StatePatch = { errors: { ...errors } };
+            patch[stage] = 'failed';
+            return patch;
+        };
+        // A stage that now succeeds stops carrying its old reason. Empty when
+        // there was none, so a clean pass writes nothing extra.
+        const cleared = (stage: ProcessingStage): StatePatch => {
+            if (!errors[stage]) return {};
+            delete errors[stage];
+            return { errors: { ...errors } };
+        };
+
         // A `ready` link being re-applied is marked `pending` BEFORE it runs,
         // for the same reason derived recompute is: if this pass dies partway,
         // a retry must find outstanding work. Left `ready`, it would compute
@@ -428,7 +476,7 @@ export class AudioProcessingService {
             // `skipped` above.
             const denoiser = this.providers.denoiser!;
             if (!working) {
-                await this.settle(originAppId, postId, subject, { denoise: 'failed' });
+                await this.settle(originAppId, postId, subject, failed('denoise', SOURCE_UNREADABLE));
             } else {
                 try {
                     const cleaned = await denoiser.denoise({
@@ -445,6 +493,7 @@ export class AudioProcessingService {
                     working = { bytes: cleaned.bytes, mimeType: cleaned.mimeType };
                     variantChanged = true;
                     await this.settle(originAppId, postId, subject, {
+                        ...cleared('denoise'),
                         denoise: 'ready',
                         processedBlobCid,
                         derivedBlobCids: recordDerived(processedBlobCid),
@@ -460,8 +509,8 @@ export class AudioProcessingService {
                         // one post can meet two denoisers.
                         denoiseModel: cleaned.model ?? UNNAMED_DENOISER,
                     });
-                } catch {
-                    await this.settle(originAppId, postId, subject, { denoise: 'failed' });
+                } catch (err) {
+                    await this.settle(originAppId, postId, subject, failed('denoise', err));
                 }
             }
         }
@@ -476,7 +525,7 @@ export class AudioProcessingService {
             // Non-null for the same reason as the denoiser above.
             const trimmer = this.providers.trimmer!;
             if (!working) {
-                await this.settle(originAppId, postId, subject, { trim: 'failed' });
+                await this.settle(originAppId, postId, subject, failed('trim', SOURCE_UNREADABLE));
             } else {
                 try {
                     const trimmed = await trimmer.trim({
@@ -492,6 +541,7 @@ export class AudioProcessingService {
                     working = { bytes: trimmed.bytes, mimeType: trimmed.mimeType };
                     variantChanged = true;
                     await this.settle(originAppId, postId, subject, {
+                        ...cleared('trim'),
                         trim: 'ready',
                         processedBlobCid,
                         derivedBlobCids: recordDerived(processedBlobCid),
@@ -501,8 +551,8 @@ export class AudioProcessingService {
                         // `embed.durationMs`. Step 7 reconciles the two.
                         processedDurationMs: trimmed.durationMs,
                     });
-                } catch {
-                    await this.settle(originAppId, postId, subject, { trim: 'failed' });
+                } catch (err) {
+                    await this.settle(originAppId, postId, subject, failed('trim', err));
                 }
             }
         }
@@ -588,7 +638,7 @@ export class AudioProcessingService {
                 await this.settle(originAppId, postId, subject, { transcribe: 'skipped' });
             } else if (!working) {
                 transcribeOutcome = 'failed';
-                await this.settle(originAppId, postId, subject, { transcribe: 'failed' });
+                await this.settle(originAppId, postId, subject, failed('transcribe', SOURCE_UNREADABLE));
             } else {
                 try {
                     const result = await this.providers.transcriber.transcribe({
@@ -607,10 +657,10 @@ export class AudioProcessingService {
                     });
                     freshTranscriptText = transcriptTextOf(result.transcript);
                     transcribeOutcome = 'ready';
-                    await this.settle(originAppId, postId, subject, { transcribe: 'ready' });
-                } catch {
+                    await this.settle(originAppId, postId, subject, { ...cleared('transcribe'), transcribe: 'ready' });
+                } catch (err) {
                     transcribeOutcome = 'failed';
-                    await this.settle(originAppId, postId, subject, { transcribe: 'failed' });
+                    await this.settle(originAppId, postId, subject, failed('transcribe', err));
                 }
             }
         }
@@ -620,7 +670,12 @@ export class AudioProcessingService {
             if (!this.providers.assessor) {
                 await this.settle(originAppId, postId, subject, { assess: 'skipped' });
             } else if (transcribeOutcome === 'failed') {
-                await this.settle(originAppId, postId, subject, { assess: 'failed' });
+                await this.settle(
+                    originAppId,
+                    postId,
+                    subject,
+                    failed('assess', 'transcribe failed in this pass, so there was no transcript to assess'),
+                );
             } else if (transcribeOutcome === 'skipped') {
                 await this.settle(originAppId, postId, subject, { assess: 'skipped' });
             } else {
@@ -691,9 +746,9 @@ export class AudioProcessingService {
                             model: result.model,
                             createdAt: this.deps.now(),
                         });
-                        await this.settle(originAppId, postId, subject, { assess: 'ready' });
-                    } catch {
-                        await this.settle(originAppId, postId, subject, { assess: 'failed' });
+                        await this.settle(originAppId, postId, subject, { ...cleared('assess'), assess: 'ready' });
+                    } catch (err) {
+                        await this.settle(originAppId, postId, subject, failed('assess', err));
                     }
                 }
             }
@@ -709,7 +764,7 @@ export class AudioProcessingService {
             if (!this.providers.waveform) {
                 await this.settle(originAppId, postId, subject, { waveform: 'skipped' });
             } else if (!working) {
-                await this.settle(originAppId, postId, subject, { waveform: 'failed' });
+                await this.settle(originAppId, postId, subject, failed('waveform', SOURCE_UNREADABLE));
             } else {
                 try {
                     const result = await this.providers.waveform.waveform({
@@ -722,11 +777,12 @@ export class AudioProcessingService {
                     // and then find nothing, with no pending stage left to
                     // make a retry fix it.
                     await this.settle(originAppId, postId, subject, {
+                        ...cleared('waveform'),
                         waveform: 'ready',
                         waveformPeaks: result.peaks,
                     });
-                } catch {
-                    await this.settle(originAppId, postId, subject, { waveform: 'failed' });
+                } catch (err) {
+                    await this.settle(originAppId, postId, subject, failed('waveform', err));
                 }
             }
         }

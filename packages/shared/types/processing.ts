@@ -104,6 +104,39 @@ export const ProcessingStageMapSchema = z.object({
 export type ProcessingStageMap = z.infer<typeof ProcessingStageMapSchema>;
 
 /**
+ * The longest stage failure message kept. Provider errors can carry a response
+ * body; this bounds what one failure costs the row it is stored on.
+ */
+export const MAX_STAGE_ERROR_LENGTH = 300;
+
+/**
+ * Why a stage last settled `failed`, and when.
+ *
+ * Before this existed, a stage that failed left nothing but the word `failed`:
+ * the service caught the provider's error and dropped it. That made every
+ * failure a log search, and an operator could not tell an oversize upload
+ * refused by the denoiser from an expired API key.
+ */
+export const ProcessingStageErrorSchema = z.object({
+    message: z.string().max(MAX_STAGE_ERROR_LENGTH),
+    at: TimestampSchema,
+});
+export type ProcessingStageError = z.infer<typeof ProcessingStageErrorSchema>;
+
+/**
+ * Per-stage failure reasons. A stage's key is written when it settles `failed`
+ * and removed when it next settles `ready`.
+ */
+export const ProcessingStageErrorsSchema = z.object({
+    transcribe: ProcessingStageErrorSchema.optional(),
+    denoise: ProcessingStageErrorSchema.optional(),
+    trim: ProcessingStageErrorSchema.optional(),
+    waveform: ProcessingStageErrorSchema.optional(),
+    assess: ProcessingStageErrorSchema.optional(),
+});
+export type ProcessingStageErrors = z.infer<typeof ProcessingStageErrorsSchema>;
+
+/**
  * An opt-in request resolved against a deployment's capabilities: the initial
  * per-stage state plus the settings the async worker needs to honour it.
  *
@@ -197,6 +230,18 @@ export const ProcessingStateSchema = ResolvedProcessingSchema.extend({
      * a view can never carry a larger payload than the record allows.
      */
     waveformPeaks: z.array(z.number().int().min(0).max(100)).max(1000).optional(),
+    /**
+     * Why each currently-`failed` stage failed (see `ProcessingStageErrorSchema`).
+     *
+     * Written as a whole object rather than merged per key, because the store's
+     * patch is a shallow jsonb merge: the service keeps the full map for the
+     * pass and writes it back, which is safe because the lease makes that pass
+     * the only writer.
+     *
+     * Internal, like the variant fields: `toProcessingView` projects stages
+     * only. Operators read it through `dev.antiphony.tenant.getProcessingHealth`.
+     */
+    errors: ProcessingStageErrorsSchema.optional(),
     /**
      * When the current runner's exclusive claim on this post expires.
      *

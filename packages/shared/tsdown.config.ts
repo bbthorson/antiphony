@@ -44,6 +44,7 @@ const entry = [
   // observability to get at four stage names. Every module `index.ts`
   // re-exports belongs here.
   'types/processing.ts',
+  'types/processing-health.ts',
   'types/records.ts',
   'types/remote-posts.ts',
   'types/spaces.ts',

@@ -92,6 +92,8 @@ adapter and lexicon tooling that exist), [`cross-repo-design.md`](./cross-repo-d
 | space management | procedure / query | `PUT`/`GET /spaces/{type}/{skey}` | tenant | new (D-9) |
 | DID registry | procedure / query | `PUT`/`GET`/`DELETE /dids/{did}`, `GET /dids` ([`did-plc-and-multi-did-tenancy.md`](./did-plc-and-multi-did-tenancy.md)) | tenant | new |
 | `dev.antiphony.tenant.getStats` | query | `GET /stats` ([`tenancy-stats.md`](./tenancy-stats.md)) | tenant | exists |
+| `dev.antiphony.tenant.getProcessingHealth` | query | none, XRPC-only ([`processing-health.md`](./processing-health.md)) | tenant | exists (0.12.1) |
+| `dev.antiphony.tenant.redriveProcessing` | procedure | none, XRPC-only ([`processing-health.md`](./processing-health.md)) | tenant | exists (0.12.1) |
 | `dev.antiphony.audio.registerPost` | procedure | `PUT /remote-posts` ([`audio-service-mode.md`](./audio-service-mode.md)) | tenant | exists (0.10.8); always 200, where REST tells 201 from 200 |
 | `dev.antiphony.audio.getRemotePost` | query | `GET /remote-posts?uri=` | tenant | exists (0.10.8) |
 | `dev.antiphony.audio.getRemoteThread` | query | `GET /remote-posts/thread?root=` | tenant | exists (0.10.8); `{ root?, replies, cursor? }` |

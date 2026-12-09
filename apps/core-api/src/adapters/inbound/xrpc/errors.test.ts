@@ -101,6 +101,7 @@ describe('the named errors the lexicons declare', () => {
         'DID_UNREACHABLE',
         'DIDS_UNAVAILABLE',
         'DID_IN_USE',
+        'NO_PROCESSING_REQUESTED',
     ];
 
     it('are each produced from a domain code, so a declared name is one a client can actually receive', () => {

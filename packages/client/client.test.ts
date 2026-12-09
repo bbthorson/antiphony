@@ -166,6 +166,25 @@ describe('createAntiphonyClient', () => {
         ]);
     });
 
+    it('covers getProcessingHealth (a GET) and redriveProcessing (a POST with its input)', async () => {
+        const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ ok: true })));
+        const client = createAntiphonyClient({
+            baseUrl: 'https://api.antiphony.dev',
+            signServiceAuth: async () => 'jwt',
+            fetch: fetchMock,
+        });
+
+        await client.getProcessingHealth();
+        await client.redriveProcessing({ id: 'p1', retryFailed: true });
+
+        const [healthCall, redriveCall] = fetchMock.mock.calls;
+        expect(new URL(healthCall![0] as string).pathname).toBe('/xrpc/dev.antiphony.tenant.getProcessingHealth');
+        expect((healthCall![1] as RequestInit).method).toBe('GET');
+        expect(new URL(redriveCall![0] as string).pathname).toBe('/xrpc/dev.antiphony.tenant.redriveProcessing');
+        expect((redriveCall![1] as RequestInit).method).toBe('POST');
+        expect(JSON.parse((redriveCall![1] as RequestInit).body as string)).toEqual({ id: 'p1', retryFailed: true });
+    });
+
     it('covers getSpace, putSpace, and deleteSpace', async () => {
         const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ deleted: true })));
         const client = createAntiphonyClient({

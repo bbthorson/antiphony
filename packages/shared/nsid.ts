@@ -69,6 +69,8 @@ export const XRPC_NSID = {
     GetRemotePosts: 'dev.antiphony.audio.getRemotePosts',
     // Counts for the calling tenancy (specs/tenancy-stats.md).
     GetStats: 'dev.antiphony.tenant.getStats',
+    // Processing health for the calling tenancy (specs/processing-health.md).
+    GetProcessingHealth: 'dev.antiphony.tenant.getProcessingHealth',
     // Tenant registration (ATProto-native DID registration).
     GetTenantRegistration: 'dev.antiphony.tenant.getRegistration',
     RegisterTenant: 'dev.antiphony.tenant.register',
@@ -91,6 +93,9 @@ export const XRPC_NSID = {
     ReprocessRemotePost: 'dev.antiphony.audio.reprocessRemotePost',
     UnregisterPost: 'dev.antiphony.audio.unregisterPost',
     RecheckRemoteSpace: 'dev.antiphony.audio.recheckRemoteSpace',
+    // Operator redrive of one post's processing (specs/processing-health.md).
+    // Tenant-level: a service token, no acting actor.
+    RedriveProcessing: 'dev.antiphony.tenant.redriveProcessing',
     // Spaces (specs/spaces.md). Tenant-level.
     GetSpace: 'dev.antiphony.space.getSpace',
     PutSpace: 'dev.antiphony.space.putSpace',

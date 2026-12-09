@@ -3,6 +3,7 @@ import {
     AudioProcessingService,
     PROCESSING_EXECUTION_CEILING_MS,
     PROCESSING_LEASE_MS,
+    stageErrorMessage,
     type ProcessingProviders,
 } from './audio-processing';
 import { buildPostUri } from './audio-posts';
@@ -14,7 +15,7 @@ import type {
 } from 'shared/types/audio';
 import { QUALITY_SET, RELEVANCE_SET } from '../assess/question-sets';
 import type { AssessorPort } from '../ports/assessor';
-import { BYTE_MUTATING_STAGES, type ProcessingState } from 'shared/types/processing';
+import { BYTE_MUTATING_STAGES, MAX_STAGE_ERROR_LENGTH, type ProcessingState } from 'shared/types/processing';
 
 const AUDIO_CID = 'bafkreioriginal';
 const CLEANED_CID = 'bafkreicleaned';
@@ -326,7 +327,7 @@ describe('AudioProcessingService.process', () => {
         const { deps, patches, saved } = makeDeps(post);
         await new AudioProcessingService(deps, failingDenoise).process('vox-pop', 'p1');
 
-        expect(patches).toContainEqual({ denoise: 'failed' });
+        expect(patches).toContainEqual(expect.objectContaining({ denoise: 'failed' }));
         // Transcription still ran (on the original audio, since denoise failed).
         expect(saved).toHaveLength(1);
         const call = vi.mocked(failingDenoise.transcriber!.transcribe).mock.calls[0][0];
@@ -413,7 +414,7 @@ describe('AudioProcessingService.process', () => {
             const { deps, patches } = makeDeps(post);
             await new AudioProcessingService(deps, failing).process('vox-pop', 'p1');
 
-            expect(patches).toContainEqual({ denoise: 'failed' });
+            expect(patches).toContainEqual(expect.objectContaining({ denoise: 'failed' }));
             expect(patches.some((patch) => 'denoiseModel' in patch)).toBe(false);
         });
     });
@@ -439,7 +440,87 @@ describe('AudioProcessingService.process', () => {
         const post = makePost({ processing: { transcribe: 'pending', updatedAt: new Date() } });
         const { deps, patches } = makeDeps(post, { readBlobBytes: vi.fn(async () => null) });
         await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
-        expect(patches).toContainEqual({ transcribe: 'failed' });
+        expect(patches).toContainEqual(expect.objectContaining({ transcribe: 'failed' }));
+    });
+
+    describe('failure reasons', () => {
+        const NOW = new Date('2026-07-03T00:00:00Z');
+
+        it('records why a stage failed, from the provider error', async () => {
+            const post = makePost({ processing: { denoise: 'pending', updatedAt: new Date() } });
+            const failing = providers({
+                denoiser: { denoise: vi.fn(async () => { throw new Error('ElevenLabs 401: invalid api key'); }) },
+            });
+            const { deps, patches } = makeDeps(post);
+            await new AudioProcessingService(deps, failing).process('vox-pop', 'p1');
+
+            expect(patches).toEqual([
+                { denoise: 'failed', errors: { denoise: { message: 'ElevenLabs 401: invalid api key', at: NOW } } },
+            ]);
+        });
+
+        it('records an unreadable source as the reason', async () => {
+            const post = makePost({ processing: { transcribe: 'pending', updatedAt: new Date() } });
+            const { deps, patches } = makeDeps(post, { readBlobBytes: vi.fn(async () => null) });
+            await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
+
+            expect(patches).toEqual([
+                {
+                    transcribe: 'failed',
+                    errors: { transcribe: { message: 'the source audio blob could not be read', at: NOW } },
+                },
+            ]);
+        });
+
+        it('keeps every recorded reason, since the store merges only the top level', async () => {
+            const earlier = { message: 'trim timed out', at: new Date('2026-07-01T00:00:00Z') };
+            const post = makePost({
+                processing: { transcribe: 'pending', trim: 'failed', errors: { trim: earlier }, updatedAt: new Date() },
+            });
+            const failing = providers({
+                transcriber: { transcribe: vi.fn(async () => { throw new Error('stt down'); }) },
+            });
+            const { deps, patches } = makeDeps(post);
+            await new AudioProcessingService(deps, failing).process('vox-pop', 'p1');
+
+            expect(patches).toEqual([
+                {
+                    transcribe: 'failed',
+                    errors: { trim: earlier, transcribe: { message: 'stt down', at: NOW } },
+                },
+            ]);
+        });
+
+        it('clears a stage\'s reason when it next succeeds, and leaves the others', async () => {
+            const denoiseErr = { message: 'provider down', at: new Date('2026-07-01T00:00:00Z') };
+            const trimErr = { message: 'trim timed out', at: new Date('2026-07-01T00:00:00Z') };
+            const post = makePost({
+                processing: {
+                    denoise: 'pending',
+                    trim: 'failed',
+                    errors: { denoise: denoiseErr, trim: trimErr },
+                    updatedAt: new Date(),
+                },
+            });
+            const { deps, patches } = makeDeps(post);
+            await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
+
+            expect(patches[0]).toMatchObject({ denoise: 'ready', errors: { trim: trimErr } });
+            expect(patches[0].errors).not.toHaveProperty('denoise');
+        });
+
+        it('writes no errors key on a clean pass', async () => {
+            const post = makePost({ processing: { transcribe: 'pending', updatedAt: new Date() } });
+            const { deps, patches } = makeDeps(post);
+            await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
+            expect(patches).toEqual([{ transcribe: 'ready' }]);
+        });
+
+        it('bounds a long provider message', async () => {
+            expect(stageErrorMessage(new Error('x'.repeat(1000)))).toHaveLength(MAX_STAGE_ERROR_LENGTH);
+            expect(stageErrorMessage('plain reason')).toBe('plain reason');
+            expect(stageErrorMessage({})).toBe('stage threw without a message');
+        });
     });
 
     describe('trim', () => {
@@ -633,7 +714,7 @@ describe('AudioProcessingService.process', () => {
             }));
             await new AudioProcessingService(deps, failing).process('vox-pop', 'p1');
 
-            expect(patches).toEqual([{ trim: 'failed' }]);
+            expect(patches).toEqual([expect.objectContaining({ trim: 'failed' })]);
             expect(deps.writeDerivedBlob).not.toHaveBeenCalled();
         });
 
@@ -723,7 +804,7 @@ describe('AudioProcessingService.process', () => {
 
             // No new variant ⇒ the existing transcript still describes the
             // audio being served, so recomputing it would only bill again.
-            expect(patches).toContainEqual({ denoise: 'failed' });
+            expect(patches).toContainEqual(expect.objectContaining({ denoise: 'failed' }));
             expect(patches).not.toContainEqual({ transcribe: 'pending' });
             expect(saved).toEqual([]);
         });
@@ -836,7 +917,7 @@ describe('AudioProcessingService.process', () => {
 
             // No `waveformPeaks` key at all: a failed decode must leave the
             // client's original peaks in place rather than blanking them.
-            expect(patches).toEqual([{ waveform: 'failed' }]);
+            expect(patches).toEqual([expect.objectContaining({ waveform: 'failed' })]);
         });
 
         it('does not suppress peaks when transcribe fails', async () => {
@@ -851,7 +932,7 @@ describe('AudioProcessingService.process', () => {
             });
             await new AudioProcessingService(deps, failing).process('vox-pop', 'p1');
 
-            expect(patches).toContainEqual({ transcribe: 'failed' });
+            expect(patches).toContainEqual(expect.objectContaining({ transcribe: 'failed' }));
             expect(patches).toContainEqual({ waveform: 'ready', waveformPeaks: [0, 50, 100] });
         });
     });
@@ -1108,7 +1189,10 @@ describe('AudioProcessingService.process', () => {
             }).process('vox-pop', 'p1');
 
             expect(assessor.assess).not.toHaveBeenCalled();
-            expect(patches).toEqual([{ transcribe: 'failed' }, { assess: 'failed' }]);
+            expect(patches).toEqual([
+                expect.objectContaining({ transcribe: 'failed' }),
+                expect.objectContaining({ assess: 'failed' }),
+            ]);
         });
 
         it('still runs assess when the transcript is empty (silence)', async () => {

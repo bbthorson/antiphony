@@ -1,0 +1,50 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.tenant.getProcessingHealth",
+    "description": "Report on the calling tenant's audio processing: stage status counts, posts stuck in processing, and posts with a failed stage. Takes no parameters: the tenant is the one the service token names.",
+    "defs": {
+        "main": {
+            "type": "query",
+            "description": "Returns processing health for the calling tenant's hosted posts. Needs the tenant's service token and no acting actor. Names posts by id so an operator can act on them, never by author. Every figure was taken at the one read time `asOf`.",
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["asOf", "windowStart", "stages", "stuck", "failed", "stuckAfterMinutes"],
+                    "properties": {
+                        "asOf": {
+                            "type": "string",
+                            "format": "datetime",
+                            "description": "The read time every figure was taken at."
+                        },
+                        "windowStart": {
+                            "type": "string",
+                            "format": "datetime",
+                            "description": "Start of the 7 day window `stages` and `failed` cover: posts created at or after it."
+                        },
+                        "stages": {
+                            "type": "ref",
+                            "ref": "dev.antiphony.tenant.defs#processingStageCounts",
+                            "description": "Per-stage status counts over posts created in the window."
+                        },
+                        "stuck": {
+                            "type": "ref",
+                            "ref": "dev.antiphony.tenant.defs#processingIssueList",
+                            "description": "Posts, of any age, with a stage still `pending` whose processing state has not changed for `stuckAfterMinutes` and that no live runner holds."
+                        },
+                        "failed": {
+                            "type": "ref",
+                            "ref": "dev.antiphony.tenant.defs#processingIssueList",
+                            "description": "Posts created in the window with at least one stage `failed`."
+                        },
+                        "stuckAfterMinutes": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "How long a pending post must sit unchanged to count as stuck."
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
