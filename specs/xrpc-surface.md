@@ -131,7 +131,7 @@ a helper for it belongs in the client package (§5).
 
 | Tier | Who | Credential | Methods |
 | :--- | :--- | :--- | :--- |
-| **Tenant** | Vox Pop, Bardcast, any app with an account | today a service-token bearer; later the app DID's signed service auth (`X-Antiphony-Service-Auth`, now observation-only) | everything in §3.1 |
+| **Tenant** | Vox Pop, Bardcast, any app with an account | an AT Protocol inter-service JWT in `Authorization: Bearer`, signed by the app DID's `#atproto` key (since #279; the service token and `X-Antiphony-Service-Auth` are gone) | everything in §3.1 |
 | **Acting actor** | the tenant's end user, asserted by the tenant | `X-Antiphony-Acting-Actor` (+ `-Did`) on top of the tenant tier | procedures, viewer-scoped reads |
 | **Public** | anyone | none | reads of flat (public) records, `describeServer` |
 | **atproto service** | another atproto service (AppView, PDS proxying for a user) | atproto inter-service JWT: `iss` a DID, `aud` Antiphony's DID, `lxm` the method | public reads, later anything a tenant delegates |

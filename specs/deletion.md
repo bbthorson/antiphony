@@ -278,8 +278,9 @@ calls it after erasing a prompt whose reply space kept nothing.
 - If an acting actor is sent, it is logged with the request id for the tenant's
   own audit, and not stored. The ledger keeps no actor, because the actor of an
   erasure is often the person being erased.
-- **Signed service auth** (`X-Antiphony-Service-Auth`) stays observation-only;
-  nothing here changes that.
+- **Service auth** is the tenant's AT Protocol inter-service JWT, as on every
+  other tenant method ([`service-auth.md`](./service-auth.md)); deletion adds
+  nothing to it.
 - **Authority.** The ledger's URI uses the same authority the post's URI had (the
   tenant's pinned DID today; an org's DID once multi-authority writes exist).
   Deleting changes no authority and no DID document.
