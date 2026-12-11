@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import { generateServiceKey } from './service-key.js';
 import { assertRequiredConfig, publicBaseUrl, publicDidWeb, serviceDid, servicePublicKey, serviceSigningKey } from './app-config.js';
 
 /**
@@ -95,6 +96,44 @@ describe('assertRequiredConfig', () => {
                 ANTIPHONY_PROCESSING_INLINE: 'true',
             }),
         ).toThrow(/ANTIPHONY_PROCESSING_STUB and ANTIPHONY_PROCESSING_INLINE are not permitted/);
+    });
+
+    describe('service key settings', () => {
+        const base = { ANTIPHONY_PUBLIC_BASE_URL: 'https://api.antiphony.dev', ANTIPHONY_PDS_HOST: 'api.antiphony.dev' };
+
+        it('starts without any service key: absence is reported by /health, not by refusing to start', () => {
+            expect(() => assertRequiredConfig(base)).not.toThrow();
+        });
+
+        it('starts with well-formed keys', async () => {
+            const key = await generateServiceKey();
+            const previous = await generateServiceKey();
+            expect(() =>
+                assertRequiredConfig({
+                    ...base,
+                    ANTIPHONY_SERVICE_SIGNING_KEY: key.privateKeyHex,
+                    ANTIPHONY_SERVICE_PUBLIC_KEY: key.publicKeyMultibase,
+                    ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY: previous.publicKeyMultibase,
+                }),
+            ).not.toThrow();
+        });
+
+        it('refuses a signing key that is not 64 hex characters, without echoing it', () => {
+            const bad = 'not-a-key-but-a-secret-value';
+            expect(() => assertRequiredConfig({ ...base, ANTIPHONY_SERVICE_SIGNING_KEY: bad })).toThrow(
+                /ANTIPHONY_SERVICE_SIGNING_KEY is not a 64-character hex/,
+            );
+            expect(() => assertRequiredConfig({ ...base, ANTIPHONY_SERVICE_SIGNING_KEY: bad })).not.toThrow(bad);
+        });
+
+        it('refuses a public or previous key that is not a Multikey', () => {
+            expect(() => assertRequiredConfig({ ...base, ANTIPHONY_SERVICE_PUBLIC_KEY: 'abc' })).toThrow(
+                /ANTIPHONY_SERVICE_PUBLIC_KEY is not a multibase Multikey/,
+            );
+            expect(() => assertRequiredConfig({ ...base, ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY: 'abc' })).toThrow(
+                /ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY is not a multibase Multikey/,
+            );
+        });
     });
 
     it('allows stub and inline in non-production environments', () => {

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { signPlayback } from '../../../lib/playback-signature.js';
 import { signedAudioPlaybackUrl } from '../../../lib/audio-url.js';
+import { configureServiceIdentity } from '../../../lib/testing/service-identity.js';
+import { generateServiceKey } from '../../../lib/service-key.js';
 
 /**
  * Tests for `GET /api/v1/audio?url=...`.
@@ -418,19 +420,21 @@ describe('GET /api/v1/audio?format= — transcode on miss', () => {
 });
 
 describe('GET /api/v1/audio — private audio in a space', () => {
-    const SECRET = 'test-playback-secret-0123456789abcdef';
     const PATH = 'blobs/app-1/bafyreicid';
     const PRIVATE = { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' };
     const now = () => Math.floor(Date.now() / 1000);
-    const signed = async (exp = now() + 3600, path = PATH) =>
-        `/api/v1/audio?url=${encodeURIComponent(PATH)}&exp=${exp}&sig=${await signPlayback(path, exp, SECRET)}`;
+    let identity: Awaited<ReturnType<typeof configureServiceIdentity>>;
+    const signed = async (exp = now() + 3600, path = PATH, privateKeyHex = identity.key.privateKeyHex) =>
+        `/api/v1/audio?url=${encodeURIComponent(PATH)}&exp=${exp}&sig=${await signPlayback(path, exp, privateKeyHex)}`;
 
-    beforeEach(() => {
+    beforeEach(async () => {
         vi.resetAllMocks();
         extractObjectPath.mockReturnValue(null);
-        process.env.ANTIPHONY_PLAYBACK_SECRET = SECRET;
+        identity = await configureServiceIdentity();
     });
     afterEach(() => {
+        identity.restore();
+        delete process.env.ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY;
         delete process.env.ANTIPHONY_PLAYBACK_SECRET;
         renditionService = undefined;
     });
@@ -490,12 +494,51 @@ describe('GET /api/v1/audio — private audio in a space', () => {
         expect((await app().request(`${minted.pathname}${minted.search}`)).status).toBe(404);
     });
 
-    it('refuses everything private when the deployment has no secret', async () => {
+    it('refuses everything private when the deployment has no service key to verify with', async () => {
         const url = await signed();
-        delete process.env.ANTIPHONY_PLAYBACK_SECRET;
+        delete process.env.ANTIPHONY_SERVICE_PUBLIC_KEY;
         openStream.mockResolvedValue(read([1, 2, 3], { metadata: PRIVATE }));
 
         expect((await app().request(url)).status).toBe(404);
+    });
+
+    it('refuses a URL signed by a key it does not publish', async () => {
+        const stranger = await generateServiceKey();
+        openStream.mockImplementation(async () => read([1, 2, 3], { metadata: PRIVATE }));
+
+        expect((await app().request(await signed(now() + 600, PATH, stranger.privateKeyHex))).status).toBe(404);
+    });
+
+    it('plays a URL signed by the previous key while a rotation is configured', async () => {
+        const previous = await generateServiceKey();
+        openStream.mockImplementation(async () => read([1, 2, 3], { metadata: PRIVATE }));
+        const url = await signed(now() + 600, PATH, previous.privateKeyHex);
+
+        expect((await app().request(url)).status).toBe(404);
+        process.env.ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY = previous.publicKeyMultibase;
+        expect((await app().request(url)).status).toBe(200);
+    });
+
+    it('still plays an outstanding v1 URL while the legacy secret is set, and not after', async () => {
+        const secret = 'test-playback-secret-0123456789abcdef';
+        const exp = now() + 600;
+        const hmac = await crypto.subtle.importKey(
+            'raw',
+            new TextEncoder().encode(secret),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['sign'],
+        );
+        const raw = new Uint8Array(
+            await crypto.subtle.sign('HMAC', hmac, new TextEncoder().encode(`antiphony-playback-v1\n${PATH}\n${exp}`)),
+        );
+        const sig = Buffer.from(raw).toString('base64url');
+        const url = `/api/v1/audio?url=${encodeURIComponent(PATH)}&exp=${exp}&sig=${sig}`;
+        openStream.mockImplementation(async () => read([1, 2, 3], { metadata: PRIVATE }));
+
+        expect((await app().request(url)).status).toBe(404);
+        process.env.ANTIPHONY_PLAYBACK_SECRET = secret;
+        expect((await app().request(url)).status).toBe(200);
     });
 
     it('checks the canonical blob before reading or building a rendition', async () => {

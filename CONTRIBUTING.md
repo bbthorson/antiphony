@@ -37,9 +37,11 @@ DATABASE_URL="postgresql://…@ep-….neon.tech/neondb?sslmode=require"
 ANTIPHONY_APP_TOKENS="local:a-local-dev-token-at-least-32-chars-long"
 ANTIPHONY_APP_DIDS="local:did:web:your-domain.example"
 ANTIPHONY_PUBLIC_BASE_URL="http://localhost:8787"
-# Optional: signs playback URLs for audio in a space. Without it, creating a
-# space is a 503. At least 32 characters: `openssl rand -base64 48`.
-ANTIPHONY_PLAYBACK_SECRET="a-local-playback-secret-at-least-32-chars"
+# Optional: the service identity. Spaces need it (playback URLs for audio in
+# a space are signed with it); without it, creating a space is a 503. Generate
+# both with `npm run generate:service-key -w @antiphony/core-api`.
+ANTIPHONY_SERVICE_SIGNING_KEY="<64 hex characters>"
+ANTIPHONY_SERVICE_PUBLIC_KEY="z…"
 ```
 
 Then:

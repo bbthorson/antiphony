@@ -1,4 +1,5 @@
 import { httpsUrl } from '@antiphony/shared/types/url';
+import { looksLikePrivateKeyHex, looksLikePublicKeyMultibase } from './service-key.js';
 
 /**
  * App-level config for core-api.
@@ -90,14 +91,35 @@ export function assertRequiredConfig(env: NodeJS.ProcessEnv = process.env): void
         );
     }
 
-    // A playback secret short enough to guess would make every "private" space
-    // URL forgeable. Refuse to start rather than sign with it.
+    // A legacy playback secret short enough to guess would make every v1 URL
+    // forgeable, and the proxy still accepts v1 while it is set. Refuse to start
+    // rather than verify with it.
     const secret = env.ANTIPHONY_PLAYBACK_SECRET?.trim();
     if (secret && secret.length < PLAYBACK_SECRET_MIN_LENGTH) {
         throw new Error(
             `[app-config] ANTIPHONY_PLAYBACK_SECRET must be at least ${PLAYBACK_SECRET_MIN_LENGTH} characters. ` +
-                'It signs playback URLs for audio in a space; generate one with `openssl rand -base64 48`.',
+                'It is only needed while v1 playback URLs may still be outstanding; delete it otherwise.',
         );
+    }
+
+    // The service key signs webhooks and playback URLs. A value with the wrong
+    // SHAPE can never work, so it stops the deployment here rather than showing
+    // up later as spaces being unavailable. A MISSING key does not: no setting
+    // says a deployment hosts spaces, and refusing to start would take flat
+    // audio down with them. Absence and a private/public mismatch (which needs
+    // async key derivation) are reported by `/health` and `serviceIdentity()`.
+    const signingKey = env.ANTIPHONY_SERVICE_SIGNING_KEY?.trim();
+    if (signingKey && !looksLikePrivateKeyHex(signingKey)) {
+        throw new Error(
+            '[app-config] ANTIPHONY_SERVICE_SIGNING_KEY is not a 64-character hex P-256 private key. ' +
+                'Generate one with `npm run generate:service-key -w @antiphony/core-api`.',
+        );
+    }
+    for (const name of ['ANTIPHONY_SERVICE_PUBLIC_KEY', 'ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY'] as const) {
+        const value = env[name]?.trim();
+        if (value && !looksLikePublicKeyMultibase(value)) {
+            throw new Error(`[app-config] ${name} is not a multibase Multikey (z…).`);
+        }
     }
 
     // Security/operational guards: processing stubs and inline processing are for
@@ -133,21 +155,22 @@ export function publicBaseUrl(): string | undefined {
 }
 
 /**
- * The secret that signs playback URLs for audio in a space
- * (`ANTIPHONY_PLAYBACK_SECRET`, a Worker secret; lib/playback-signature.ts).
+ * The legacy HMAC key for v1 playback URLs (`ANTIPHONY_PLAYBACK_SECRET`, a
+ * Worker secret; lib/playback-signature.ts).
  *
- * Optional: a deployment that never uses spaces needs no secret, and flat audio
- * never touches it. Without it the deployment refuses to create a space (503),
- * so it can never store private audio it couldn't serve. `assertRequiredConfig()`
- * rejects a value too short to be a real key.
+ * Verification only. Playback URLs are now signed with the service key (v2),
+ * and this secret has no say in whether spaces are available. While it is set
+ * the proxy still accepts v1 URLs, so those handed out before v2 play until
+ * they expire (an hour). Delete it after that; the code that reads it goes
+ * next (specs/playback-signing-with-service-did.md § 4).
  *
  * Read lazily, like `publicBaseUrl()`.
  */
-export function playbackSecret(): string | undefined {
+export function legacyPlaybackSecret(): string | undefined {
     return process.env.ANTIPHONY_PLAYBACK_SECRET?.trim() || undefined;
 }
 
-/** Minimum length for `ANTIPHONY_PLAYBACK_SECRET`: 32 characters, as for service tokens. */
+/** Minimum length for the legacy `ANTIPHONY_PLAYBACK_SECRET`: 32 characters, as for service tokens. */
 const PLAYBACK_SECRET_MIN_LENGTH = 32;
 
 /**
@@ -230,6 +253,26 @@ export function serviceSigningKey(): string | undefined {
  */
 export function servicePublicKey(): string | undefined {
     return process.env.ANTIPHONY_SERVICE_PUBLIC_KEY?.trim() || undefined;
+}
+
+/**
+ * The service's previous public key (`ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY`, a
+ * public var), set only while rotating the service key.
+ *
+ * Playback URLs live for an hour, so a URL signed just before a rotation must
+ * keep playing after it. The proxy accepts signatures by this key as well as
+ * the current one. It is verification-only and not published in the DID
+ * document. Remove it an hour after the rotation.
+ *
+ * Read lazily, like `publicBaseUrl()`.
+ */
+function servicePreviousPublicKey(): string | undefined {
+    return process.env.ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY?.trim() || undefined;
+}
+
+/** The Multikeys a v2 playback signature may be made by: current, then previous. */
+export function playbackVerificationKeys(): string[] {
+    return [servicePublicKey(), servicePreviousPublicKey()].filter((k): k is string => k !== undefined);
 }
 
 /**

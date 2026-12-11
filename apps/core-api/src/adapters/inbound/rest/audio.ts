@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { rateLimit, RATE_LIMITS } from '../../../middleware/rate-limit.js';
 import { servicesFor } from '../../../composition.js';
 import { errorEnvelope } from '../../../lib/error-envelope.js';
-import { playbackSecret } from '../../../lib/app-config.js';
+import { legacyPlaybackSecret, playbackVerificationKeys } from '../../../lib/app-config.js';
 import { blobSpaceOf } from '../../../lib/blob-space.js';
 import { PLAYBACK_URL_TTL_SECONDS, verifyPlayback } from '../../../lib/playback-signature.js';
 import {
@@ -173,7 +173,13 @@ app.get(
 
     // Signed ⇒ Antiphony minted this URL for this canonical blob, so it plays
     // whatever the blob's visibility. Unsigned (or expired) ⇒ public audio only.
-    const signed = await verifyPlayback({ objectPath, exp, sig, secret: playbackSecret() });
+    const signed = await verifyPlayback({
+        objectPath,
+        exp,
+        sig,
+        publicKeys: playbackVerificationKeys(),
+        legacySecret: legacyPlaybackSecret(),
+    });
     const notFound = () =>
         c.json(errorEnvelope(c, format ? `No ${format} rendition available for this audio` : 'Audio not found'), 404);
 

@@ -8,6 +8,39 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased] — playback signed with the service DID
+
+Spaces depend on the service identity instead of a separate secret
+([`specs/playback-signing-with-service-did.md`](./specs/playback-signing-with-service-did.md)).
+No route, field or URL shape changes, so the contract version does not move.
+
+### Changed
+
+- **Playback URLs for audio in a space are signed with the service key.** `sig` is ES256 with
+  the `#atproto` key of the deployment's DID document over `antiphony-playback-v2\n{objectPath}\n{exp}`:
+  compact, low-S, base64url (86 characters, was 43). Anyone can verify one against
+  `/.well-known/did.json`. The URL keeps its shape (`url`, `exp`, `sig`), so clients that detect
+  signed URLs by `exp` and `sig` are unaffected.
+- **Spaces need a published DID document**, not `ANTIPHONY_PLAYBACK_SECRET`. Without one,
+  `putSpace` answers `503` (`SpacesUnavailable`) with the reason, and spaced audio gets no URL,
+  as before.
+- **Startup refuses a malformed service key** (`ANTIPHONY_SERVICE_SIGNING_KEY` not 64 hex
+  characters, or a public key that is not a `z…` Multikey). A missing key still starts.
+- Webhooks and playback share one signer (`lib/service-signing-keypair.ts`).
+
+### Added
+
+- **`GET /health` reports `spaces`**: `{ status: "ready" }`, or `{ status: "unavailable", reason }`
+  naming the missing or mismatched setting, never its value.
+- **`ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY`** (var, optional): during a key rotation the proxy
+  also accepts playback URLs signed by this key, for the hour they live.
+
+### Deprecated
+
+- **`ANTIPHONY_PLAYBACK_SECRET`.** No longer signs anything or gates spaces. While it is set the
+  proxy still accepts the HMAC URLs it signed, so links issued before the upgrade play until they
+  expire. Delete it an hour after deploying; the v1 verifier is then removed.
+
 ## [0.12.1] — 2026-12-09
 
 Operator visibility into audio processing ([`specs/processing-health.md`](./specs/processing-health.md)).

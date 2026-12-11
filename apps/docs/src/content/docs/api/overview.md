@@ -81,7 +81,7 @@ The author segment of a space URI is chosen per post with `spaceAuthor`:
 - `authority` (the default): your app's DID (or registered group DID).
 - `actor`: the acting person's own DID, from `X-Antiphony-Acting-Actor-Did`.
 
-A deployment without `ANTIPHONY_PLAYBACK_SECRET` answers `503` (`SpacesUnavailable`) to `putSpace`.
+Signed URLs are signed with the deployment's service key, the `#atproto` key in its DID document (`/.well-known/did.json`): ES256 over `antiphony-playback-v2\n{objectPath}\n{exp}`, low-S, base64url. Anyone can verify one against that document, but treat the URL as opaque. A deployment without a published DID document answers `503` (`SpacesUnavailable`) to `putSpace`, and its `GET /health` says why under `spaces`.
 
 ## DIDs your app acts for
 

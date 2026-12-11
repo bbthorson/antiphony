@@ -232,10 +232,8 @@
 	// one until `/health` reports `backend`.
 
 	// Non-secret configuration. Everything else — SYSTEM_AUTH_TOKEN,
-	// ELEVENLABS_API_KEY, DATABASE_URL, and the optional
-	// ANTIPHONY_PLAYBACK_SECRET (signs playback URLs for audio in a space;
-	// without it the deployment refuses to create spaces) and the optional
-	// ANTIPHONY_SERVICE_SIGNING_KEY (below) — is a Worker
+	// ELEVENLABS_API_KEY, DATABASE_URL, and ANTIPHONY_SERVICE_SIGNING_KEY
+	// (below) — is a Worker
 	// SECRET, set with `wrangler secret put`, and must never appear in this
 	// file.
 	//
@@ -259,6 +257,15 @@
 	// serves the document only when the secret derives the var, so that order
 	// means it never advertises a key the service does not hold. With either
 	// one absent the path stays a 404, as it was before the document existed.
+	//
+	// Spaces need this identity: playback URLs for audio in a space are signed
+	// with this key, so without a published document `putSpace` is a 503 and
+	// `/health` reports `spaces.status: "unavailable"` with the reason. The old
+	// ANTIPHONY_PLAYBACK_SECRET no longer decides that; while it is set the
+	// proxy only keeps accepting the HMAC URLs it signed. Rotating the key:
+	// set ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY to the current public key
+	// first, so URLs signed in the last hour keep playing, and remove it an
+	// hour after (specs/playback-signing-with-service-did.md § 3).
 	"vars": {
 		"ANTIPHONY_PUBLIC_BASE_URL": "https://api.antiphony.dev",
 		"ANTIPHONY_R2_BUCKET": "antiphony-r2-bucket",

@@ -36,10 +36,10 @@ import { servicesFor } from '../../../composition.js';
 import { getOriginAppId } from '../../../lib/origin-app.js';
 import { runIdempotent } from '../../../lib/idempotent-create.js';
 import { getAppDid } from '../../../lib/app-did.js';
-import { playbackSecret } from '../../../lib/app-config.js';
 import { audioPlaybackUrl, signedAudioPlaybackUrl } from '../../../lib/audio-url.js';
 import { SERVICE_INFO } from '../../../lib/service-info.js';
 import { serviceDidDocument } from '../../../lib/service-did-document.js';
+import { spacesReadiness } from '../../../lib/spaces-readiness.js';
 import { resolveInitialProcessing, hasPendingStage, dispatchProcessing } from '../../../lib/audio-processing.js';
 import { xrpcError, xrpcErrorHandler, xrpcSymbol } from './errors.js';
 import {
@@ -895,9 +895,13 @@ export function xrpcRoute(): Hono {
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(16 * 1024),
         async (c) => {
-            if (!playbackSecret()) {
+            // A space's audio plays only from URLs signed with the service
+            // key, so without a working service identity a space would hold
+            // audio nobody could play. Refuse before storing anything.
+            const readiness = await spacesReadiness();
+            if (readiness.status !== 'ready') {
                 throw new ServiceError(
-                    'Spaces are unavailable: this deployment has no ANTIPHONY_PLAYBACK_SECRET',
+                    `Spaces are unavailable: ${readiness.reason}`,
                     503,
                     undefined,
                     'SPACES_UNAVAILABLE',

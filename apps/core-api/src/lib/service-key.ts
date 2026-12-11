@@ -66,6 +66,11 @@ export async function derivePublicKeyMultibase(privateKeyHex: string): Promise<s
     }
 }
 
+/** Whether a value has the shape of the private key secret (64 lowercase hex), without importing it. */
+export function looksLikePrivateKeyHex(value: string): boolean {
+    return PRIVATE_KEY_HEX.test(value);
+}
+
 /** Whether a value has the shape of a multibase Multikey, without decoding it. */
 export function looksLikePublicKeyMultibase(value: string): boolean {
     return PUBLIC_KEY_MULTIBASE.test(value);
