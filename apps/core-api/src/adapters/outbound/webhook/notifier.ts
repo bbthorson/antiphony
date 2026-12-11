@@ -1,4 +1,4 @@
-import { P256Keypair } from '@atproto/crypto';
+import { serviceSigningKeypair } from '../../../lib/service-signing-keypair.js';
 import type { Logger } from '@antiphony/core/ports/logger';
 import type { TenantDependencies } from '@antiphony/core/ports/tenant-dependencies';
 import type {
@@ -38,18 +38,6 @@ function bytesToBase64Url(bytes: Uint8Array): string {
     let binary = '';
     for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-let cachedKeypair: { hex: string; keypair: Promise<P256Keypair> } | undefined;
-
-async function loadSigningKeypair(privateKeyHex: string): Promise<P256Keypair> {
-    if (cachedKeypair?.hex !== privateKeyHex) {
-        cachedKeypair = {
-            hex: privateKeyHex,
-            keypair: P256Keypair.import(privateKeyHex),
-        };
-    }
-    return cachedKeypair.keypair;
 }
 
 export function webhookNotifier(
@@ -185,7 +173,7 @@ async function deliver(
     const body = JSON.stringify(payload);
     let signature: string;
     try {
-        const keypair = await loadSigningKeypair(privateKeyHex);
+        const keypair = await serviceSigningKeypair(privateKeyHex);
         const sigBytes = await keypair.sign(new TextEncoder().encode(body));
         signature = `es256=${bytesToBase64Url(sigBytes)}`;
     } catch (err) {

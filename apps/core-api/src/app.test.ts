@@ -33,6 +33,8 @@ process.env.LOG_LEVEL = 'silent';
 // Dynamic, so the mock above is registered before app.ts pulls the composition
 // root in at module scope.
 const { app } = await import('./app.js');
+const { configureServiceIdentity } = await import('./lib/testing/service-identity.js');
+const { generateServiceKey } = await import('./lib/service-key.js');
 
 // The `parseAllowedOrigins` suite that stood here went with the CORS
 // middleware — see the note at the top of app.ts. Its replacement is the
@@ -128,5 +130,44 @@ describe('GET /health', () => {
             stubProcessing: false,
             inlineProcessing: false,
         });
+    });
+
+    it('reports spaces unavailable, with the reason, when there is no service identity', async () => {
+        const res = await app().fetch(new Request('http://localhost/health'));
+        const body = await res.json();
+        expect(body.spaces).toEqual({
+            status: 'unavailable',
+            reason: expect.stringMatching(/ANTIPHONY_SERVICE_SIGNING_KEY is unset/),
+        });
+    });
+
+    it('reports spaces ready once the service identity is configured, and never shows a key', async () => {
+        const identity = await configureServiceIdentity();
+        try {
+            const res = await app().fetch(new Request('http://localhost/health'));
+            const text = await res.text();
+            expect(JSON.parse(text).spaces).toEqual({ status: 'ready' });
+            expect(text).not.toContain(identity.key.privateKeyHex);
+        } finally {
+            identity.restore();
+        }
+    });
+
+    it('reports a key mismatch by setting name, never by value', async () => {
+        const identity = await configureServiceIdentity();
+        const other = await generateServiceKey();
+        process.env.ANTIPHONY_SERVICE_PUBLIC_KEY = other.publicKeyMultibase;
+        try {
+            const res = await app().fetch(new Request('http://localhost/health'));
+            const text = await res.text();
+            expect(JSON.parse(text).spaces).toEqual({
+                status: 'unavailable',
+                reason: expect.stringMatching(/ANTIPHONY_SERVICE_PUBLIC_KEY does not match/),
+            });
+            expect(text).not.toContain(identity.key.privateKeyHex);
+            expect(text).not.toContain(other.publicKeyMultibase);
+        } finally {
+            identity.restore();
+        }
     });
 });

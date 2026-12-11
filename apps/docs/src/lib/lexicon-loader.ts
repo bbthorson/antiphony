@@ -177,6 +177,7 @@ const CURATED_GROUPS: Record<
 			'dev.antiphony.audio.getThread',
 			'dev.antiphony.audio.listPosts',
 			'dev.antiphony.audio.getPlaybackUrl',
+			'dev.antiphony.audio.getAudio',
 			'dev.antiphony.audio.uploadAudio',
 			'dev.antiphony.audio.createPost',
 			'dev.antiphony.audio.reprocessPost',

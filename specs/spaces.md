@@ -339,9 +339,10 @@ API contract 0.8.0 (`CHANGELOG.md`).
   store has never seen is allowed on a flat post, as before. Derived blobs from processing
   inherit the post's space.
 - **Signed playback.** Audio in a space plays only from the proxy URL plus `exp` (Unix
-  seconds) and `sig`, an HMAC-SHA256 over `antiphony-playback-v1\n{objectPath}\n{exp}`
-  keyed by `ANTIPHONY_PLAYBACK_SECRET` (`apps/core-api/src/lib/playback-signature.ts`),
-  valid for an hour. Hydration (`AudioEmbedView.url`) and `getPlaybackUrl` mint it; the
+  seconds) and `sig`, valid for an hour (`apps/core-api/src/lib/playback-signature.ts`).
+  *Amended 2026-12-11:* `sig` is now ES256 with the service's `#atproto` key over
+  `antiphony-playback-v2\n{objectPath}\n{exp}`, not an HMAC keyed by
+  `ANTIPHONY_PLAYBACK_SECRET`; see [`playback-signing-with-service-did.md`](./playback-signing-with-service-did.md). Hydration (`AudioEmbedView.url`) and `getPlaybackUrl` mint it; the
   tenant decides who sees the view, which is the managing app's decision. Every spaced
   post is signed, whatever its space's read policy, including `public`: one rule, and
   a public space costs only a URL that expires. `format` is not signed, so a holder of
@@ -353,13 +354,15 @@ API contract 0.8.0 (`CHANGELOG.md`).
   one extra R2 `head` on an unsigned rendition request, public ones included. Private
   responses are `Cache-Control: private, max-age={seconds left on the signature}`; public
   ones stay `public, immutable`.
-- **Fails closed without a secret.** The secret is optional (32 characters minimum when
-  set). Without it `PUT /spaces` is a 503 (`SPACES_UNAVAILABLE`), so a deployment can't
-  store private audio it couldn't serve, and if it's removed later, spaced audio gets no
-  URL rather than an unsigned one.
+- **Fails closed without a signing key.** Without one `putSpace` is a 503
+  (`SPACES_UNAVAILABLE`), so a deployment can't store private audio it couldn't serve, and
+  if it's removed later, spaced audio gets no URL rather than an unsigned one. *Amended
+  2026-12-11:* the key is the service identity (a published DID document), not
+  `ANTIPHONY_PLAYBACK_SECRET`, and `/health` reports `spaces` readiness.
 - **Not yet.** Read policies other than "the tenant decides" are stored but not enforced
   by Antiphony: that's Phase 3, along with the protocol surface. A signed URL can't be
-  revoked before it expires. Rotating the secret invalidates every outstanding URL.
+  revoked before it expires. Rotating the service key keeps outstanding URLs playing only
+  while `ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY` names the old key.
 - **Tests:** `rest/spaces.test.ts`, the private-audio suite in `rest/audio.test.ts`,
   "into a space" in `rest/audio-upload.test.ts`, the signed `getPlaybackUrl` cases in
   `xrpc/index.test.ts`, `lib/playback-signature.test.ts`, the metadata cases in

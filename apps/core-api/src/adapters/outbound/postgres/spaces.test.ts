@@ -3,6 +3,8 @@ import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import { postgresSpaceDependencies } from './space-dependencies.js';
 import type { AudioPostRecord } from 'shared/types/audio';
+import { configureServiceIdentity } from '../../../lib/testing/service-identity.js';
+import { generateServiceKey } from '../../../lib/service-key.js';
 
 vi.mock('../../../lib/app-did.js', () => ({
     getAppDid: () => 'did:web:bardcast.example',
@@ -138,14 +140,20 @@ describe('spaces (migration 0002)', () => {
             process.env.ANTIPHONY_PUBLIC_BASE_URL = 'https://api.antiphony.test';
             try {
                 expect(await deps.resolveAudioUrl('bardcast', 'bafkreiaudio', { type: SPACE.type, skey: SPACE.skey })).toBeNull();
-                process.env.ANTIPHONY_PLAYBACK_SECRET = 'test-playback-secret-0123456789abcdef';
-                const url = await deps.resolveAudioUrl('bardcast', 'bafkreiaudio', { type: SPACE.type, skey: SPACE.skey });
-                expect(url).toMatch(/^https:\/\/api\.antiphony\.test\/api\/v1\/audio\?url=blobs%2Fbardcast%2Fbafkreiaudio&exp=\d+&sig=[A-Za-z0-9_-]+$/);
+                const identity = await configureServiceIdentity();
+                try {
+                    const url = await deps.resolveAudioUrl('bardcast', 'bafkreiaudio', { type: SPACE.type, skey: SPACE.skey });
+                    expect(url).toMatch(/^https:\/\/api\.antiphony\.test\/api\/v1\/audio\?url=blobs%2Fbardcast%2Fbafkreiaudio&exp=\d+&sig=[A-Za-z0-9_-]{86}$/);
+                    // A key the DID document would not publish signs nothing.
+                    process.env.ANTIPHONY_SERVICE_PUBLIC_KEY = (await generateServiceKey()).publicKeyMultibase;
+                    expect(await deps.resolveAudioUrl('bardcast', 'bafkreiaudio', { type: SPACE.type, skey: SPACE.skey })).toBeNull();
+                } finally {
+                    identity.restore();
+                }
                 expect(await deps.resolveAudioUrl('bardcast', 'bafkreiaudio')).toBe(
                     'https://api.antiphony.test/api/v1/audio?url=blobs%2Fbardcast%2Fbafkreiaudio',
                 );
             } finally {
-                delete process.env.ANTIPHONY_PLAYBACK_SECRET;
                 if (priorBase === undefined) delete process.env.ANTIPHONY_PUBLIC_BASE_URL;
                 else process.env.ANTIPHONY_PUBLIC_BASE_URL = priorBase;
             }

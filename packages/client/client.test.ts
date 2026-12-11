@@ -98,6 +98,33 @@ describe('createAntiphonyClient', () => {
         expect((init.headers as Record<string, string>)['idempotency-key']).toBe('up-1');
     });
 
+    it('reads audio bytes with service auth, passing a range, and throws on an XRPC error', async () => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(new Response(new Uint8Array([1, 2]), { status: 206 }))
+            .mockResolvedValueOnce(jsonRes({ error: 'RecordNotFound', message: 'No audio for cid: bafy2' }, 404));
+        const client = createAntiphonyClient({
+            baseUrl: 'https://api.antiphony.dev',
+            signServiceAuth: async () => 'jwt',
+            fetch: fetchMock,
+        });
+
+        const res = await client.getAudio({ cid: 'bafy1', format: 'mp3', range: 'bytes=0-1' }, { actor: 'u1' });
+
+        expect(res.status).toBe(206);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2]));
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        const parsed = new URL(url);
+        expect(parsed.pathname).toBe('/xrpc/dev.antiphony.audio.getAudio');
+        expect(parsed.searchParams.get('cid')).toBe('bafy1');
+        expect(parsed.searchParams.get('format')).toBe('mp3');
+        const headers = init.headers as Record<string, string>;
+        expect(headers['authorization']).toBe('Bearer jwt');
+        expect(headers['range']).toBe('bytes=0-1');
+
+        await expect(client.getAudio({ cid: 'bafy2' })).rejects.toMatchObject({ status: 404, code: 'RecordNotFound' });
+    });
+
     it('supports public calls without a signer (describeServer, getPost)', async () => {
         const fetchMock = vi.fn().mockResolvedValue(
             jsonRes({ service: 'antiphony-core-api', version: '0.10.9', status: 'ok' }),

@@ -125,6 +125,14 @@ export interface UploadAudioInput {
     remoteSpace?: string;
 }
 
+export interface GetAudioParams {
+    cid: string;
+    /** A derived rendition instead of the stored bytes. */
+    format?: 'mp3';
+    /** A single `bytes=start-end` range, sent as the `Range` header. */
+    range?: string;
+}
+
 export interface ListRemotePostsParams {
     repo?: string;
     space?: string;
@@ -150,6 +158,13 @@ export interface AntiphonyClient {
     getThread(params: GetThreadParams, opts?: CallOptions): Promise<ThreadPage>;
     listPosts(params?: ListPostsParams, opts?: CallOptions): Promise<PostListView>;
     getPlaybackUrl(cid: string, opts?: CallOptions): Promise<{ url: string }>;
+    /**
+     * The bytes of a blob this tenant stored, in a space or not, with its own
+     * service auth. Resolves to the streaming `Response` (200, or 206 for a
+     * range) and throws `AntiphonyClientError` otherwise. For server reads;
+     * give browsers a `getPlaybackUrl` URL instead.
+     */
+    getAudio(params: GetAudioParams, opts?: CallOptions): Promise<Response>;
 
     // Hosted audio procedures
     createPost(input: CreateAudioPostRequest, opts?: CallOptions): Promise<CreatePostResult>;
@@ -290,6 +305,18 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
                 opts,
             ),
         getPlaybackUrl: (cid, opts) => query(XRPC_NSID.GetPlaybackUrl, { cid }, opts),
+        getAudio: async (params, opts) => {
+            const res = await fetchImpl(
+                buildUrl(config.baseUrl, XRPC_NSID.GetAudio, { cid: params.cid, format: params.format }),
+                {
+                    method: 'GET',
+                    headers: await headersFor(XRPC_NSID.GetAudio, opts, params.range ? { range: params.range } : {}),
+                    signal: opts?.signal,
+                },
+            );
+            if (res.ok) return res;
+            return parseResponse<never>(res);
+        },
 
         createPost: (input, opts) => procedure(XRPC_NSID.CreatePost, input, opts),
         reprocessPost: (input, opts) => procedure(XRPC_NSID.ReprocessPost, input, opts),

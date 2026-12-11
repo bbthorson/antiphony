@@ -36,10 +36,13 @@ import { servicesFor } from '../../../composition.js';
 import { getOriginAppId } from '../../../lib/origin-app.js';
 import { runIdempotent } from '../../../lib/idempotent-create.js';
 import { getAppDid } from '../../../lib/app-did.js';
-import { playbackSecret } from '../../../lib/app-config.js';
 import { audioPlaybackUrl, signedAudioPlaybackUrl } from '../../../lib/audio-url.js';
+import { blobObjectPath } from '../../../lib/blob-path.js';
+import { asRenditionFormat, RENDITION_FORMAT_NAMES } from '../../../lib/rendition-path.js';
+import { serveAudio } from '../audio-read-operation.js';
 import { SERVICE_INFO } from '../../../lib/service-info.js';
 import { serviceDidDocument } from '../../../lib/service-did-document.js';
+import { spacesReadiness } from '../../../lib/spaces-readiness.js';
 import { resolveInitialProcessing, hasPendingStage, dispatchProcessing } from '../../../lib/audio-processing.js';
 import { xrpcError, xrpcErrorHandler, xrpcSymbol } from './errors.js';
 import {
@@ -106,6 +109,27 @@ export const ListPostsQuerySchema = z.object({
 
 export const GetPlaybackUrlQuerySchema = z.object({
     cid: z.string().min(1),
+});
+
+export const GetAudioQuerySchema = z.object({
+    cid: z.string().min(1),
+    // Narrowed through the same closed set as the audio proxy's `format`, so a
+    // new rendition format needs no change here.
+    format: z
+        .string()
+        .optional()
+        .transform((value, ctx) => {
+            if (value === undefined) return undefined;
+            const format = asRenditionFormat(value);
+            if (!format) {
+                ctx.addIssue({
+                    code: 'custom',
+                    message: `Unsupported format. Supported: ${RENDITION_FORMAT_NAMES.join(', ')}`,
+                });
+                return z.NEVER;
+            }
+            return format;
+        }),
 });
 
 export const GetDidQuerySchema = z.object({
@@ -335,6 +359,54 @@ export function xrpcRoute(): Hono {
                 );
             }
             return c.json({ url });
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Query: dev.antiphony.audio.getAudio
+    // -----------------------------------------------------------------------
+    // The tenant reading its own bytes with its own service auth
+    // (specs/playback-signing-with-service-did.md § 5), so servers never pass a
+    // browser's signed playback URL around. Shares the proxy's read path
+    // (audio-read-operation.ts): renditions, ranges and transcoding behave the
+    // same, and only the access decision differs.
+    app.get(
+        `/${XRPC_NSID.GetAudio}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.readAggregate),
+        rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
+        async (c) => {
+            const parsed = parseInput(c, GetAudioQuerySchema, {
+                cid: c.req.query('cid'),
+                format: c.req.query('format'),
+            });
+            if (!parsed.ok) return parsed.response;
+
+            const { cid, format } = parsed.value;
+            const notFound = () =>
+                c.json(
+                    xrpcError(
+                        'RecordNotFound',
+                        format ? `No ${format} rendition available for cid: ${cid}` : `No audio for cid: ${cid}`,
+                    ),
+                    404,
+                );
+            // Tenancy-scoped by construction, as for getPlaybackUrl: the path
+            // is built from the credential's `originAppId`, so a cid stored by
+            // another tenant resolves to a path this caller's app never wrote.
+            // That is also why it may read audio in a space: the tenant is the
+            // space's managing app, and this request is its own decision.
+            const objectPath = blobObjectPath(getOriginAppId(c), cid);
+            if (!objectPath) return notFound();
+
+            return serveAudio(c, {
+                services: servicesFor(c.env as Record<string, unknown> | undefined),
+                objectPath,
+                format: format ?? null,
+                access: { kind: 'tenant' },
+                notFound,
+                forbidden: notFound,
+            });
         },
     );
 
@@ -895,9 +967,13 @@ export function xrpcRoute(): Hono {
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(16 * 1024),
         async (c) => {
-            if (!playbackSecret()) {
+            // A space's audio plays only from URLs signed with the service
+            // key, so without a working service identity a space would hold
+            // audio nobody could play. Refuse before storing anything.
+            const readiness = await spacesReadiness();
+            if (readiness.status !== 'ready') {
                 throw new ServiceError(
-                    'Spaces are unavailable: this deployment has no ANTIPHONY_PLAYBACK_SECRET',
+                    `Spaces are unavailable: ${readiness.reason}`,
                     503,
                     undefined,
                     'SPACES_UNAVAILABLE',

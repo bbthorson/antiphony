@@ -1,6 +1,7 @@
-import { playbackSecret, publicBaseUrl } from './app-config.js';
+import { publicBaseUrl, serviceSigningKey } from './app-config.js';
 import { blobObjectPath } from './blob-path.js';
 import { PLAYBACK_URL_TTL_SECONDS, signPlayback } from './playback-signature.js';
+import { serviceIdentity } from './service-did-document.js';
 
 /**
  * Build the playback URL for a stored blob — the value that lands in
@@ -48,12 +49,13 @@ export function audioPlaybackUrl(originAppId: string, blobCid: string): string |
 
 /**
  * The playback URL for audio in a space: the same proxy URL plus `exp` and
- * `sig` (lib/playback-signature.ts), valid for `PLAYBACK_URL_TTL_SECONDS`.
+ * `sig` (lib/playback-signature.ts, v2), valid for `PLAYBACK_URL_TTL_SECONDS`.
  *
- * Null when it can't be produced, including when the deployment has no
- * `ANTIPHONY_PLAYBACK_SECRET`. That is the fail-closed answer: the caller omits
- * the embed, exactly as for an unset base URL, rather than ever handing out an
- * unsigned link to private audio.
+ * Null when it can't be produced, including when the deployment has no working
+ * service identity (`serviceIdentity()`: a published DID document whose key it
+ * holds). That is the fail-closed answer: the caller omits the embed, exactly
+ * as for an unset base URL, rather than ever handing out an unsigned link to
+ * private audio, or one signed by a key nobody can look up.
  */
 export async function signedAudioPlaybackUrl(
     originAppId: string,
@@ -62,10 +64,11 @@ export async function signedAudioPlaybackUrl(
 ): Promise<string | null> {
     const unsigned = audioPlaybackUrl(originAppId, blobCid);
     const objectPath = blobObjectPath(originAppId, blobCid);
-    const secret = playbackSecret();
-    if (!unsigned || !objectPath || !secret) return null;
+    if (!unsigned || !objectPath) return null;
+    if (!(await serviceIdentity()).ready) return null;
+    const privateKeyHex = serviceSigningKey();
+    if (!privateKeyHex) return null;
     const exp = Math.floor(nowMs / 1000) + PLAYBACK_URL_TTL_SECONDS;
-    const sig = await signPlayback(objectPath, exp, secret);
+    const sig = await signPlayback(objectPath, exp, privateKeyHex);
     return `${unsigned}&exp=${exp}&sig=${sig}`;
 }
-

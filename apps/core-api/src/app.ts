@@ -8,6 +8,7 @@ import { systemProcessAudioRoute } from './adapters/inbound/rest/system-process-
 import { xrpcRoute } from './adapters/inbound/xrpc/index.js';
 import { servicesFor } from './composition.js';
 import { serviceDidDocument } from './lib/service-did-document.js';
+import { spacesReadiness } from './lib/spaces-readiness.js';
 import { cachedDataPresence, type R2ListLike } from './lib/data-presence.js';
 
 /**
@@ -86,6 +87,10 @@ export function app(): Hono {
                 sql: services.sql,
                 bucket: bindings?.BLOBS as R2ListLike | undefined,
             })),
+            // Whether this deployment can hold spaces, with the reason when it
+            // can't. A missing service key once left spaces unavailable with
+            // nothing reporting it (specs/playback-signing-with-service-did.md).
+            spaces: await spacesReadiness(),
             toggles: {
                 stubProcessing: process.env.ANTIPHONY_PROCESSING_STUB === 'true',
                 inlineProcessing: process.env.ANTIPHONY_PROCESSING_INLINE === 'true',

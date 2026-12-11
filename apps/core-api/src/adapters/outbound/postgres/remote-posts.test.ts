@@ -15,6 +15,7 @@ import { r2BlobStore } from '../r2/blob-store.js';
 import { createFakeBucket, type FakeBucket } from '../r2/testing/fake-bucket.js';
 import { cidForBytes, cidForRepoRecord } from '../../../lib/cid.js';
 import { blobSpaceMetadata } from '../../../lib/blob-space.js';
+import { configureServiceIdentity } from '../../../lib/testing/service-identity.js';
 
 /**
  * Remote posts (migrations 0006, 0008 and 0009, specs/audio-service-mode.md
@@ -236,7 +237,7 @@ describe('remote posts (migration 0006)', () => {
         }
 
         it('stores the space, how it was verified, and the author as the repo; plays signed', async () => {
-            process.env.ANTIPHONY_PLAYBACK_SECRET = 'test-playback-secret-0123456789abcdef';
+            const identity = await configureServiceIdentity();
             try {
                 await uploadForSpace(MP4);
                 const { row } = await push(MP4);
@@ -249,7 +250,7 @@ describe('remote posts (migration 0006)', () => {
                 expect(view).toMatchObject({ space: SPACE, verified: 'pushed', deletionCheck: 'tenant' });
                 expect(view.embed?.url).toMatch(/sig=/);
             } finally {
-                delete process.env.ANTIPHONY_PLAYBACK_SECRET;
+                identity.restore();
             }
         });
 

@@ -60,7 +60,7 @@ npx wrangler secret put SYSTEM_AUTH_TOKEN
 npx wrangler secret put ELEVENLABS_API_KEY
 npx wrangler secret put DATABASE_URL
 npx wrangler secret put RENDITION_SERVICE_TOKEN         # optional
-npx wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY   # optional, see below
+npx wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY   # needed for spaces, see below
 ```
 
 - **`DATABASE_URL`** is Neon's **pooled** (`-pooler`) connection string, the one real database
@@ -71,8 +71,11 @@ npx wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY   # optional, see below
 - **`ANTIPHONY_ALLOWED_APP_DIDS` is a var, not a secret.** DIDs are public; apps authenticate by
   signing ES256/ES256K ATProto service-auth JWTs with their `#atproto` key and registering via
   `dev.antiphony.tenant.register`.
-- **`ANTIPHONY_SERVICE_SIGNING_KEY`** (optional) publishes Antiphony's own DID document at
-  `/.well-known/did.json`. Set the secret first, then the public key:
+- **`ANTIPHONY_SERVICE_SIGNING_KEY`** is the deployment's identity. It publishes Antiphony's own
+  DID document at `/.well-known/did.json`, signs webhooks, and signs playback URLs for audio in a
+  space. Without it a deployment serves flat audio but can't hold spaces: `putSpace` is a 503,
+  and `/health` reports `spaces.status: "unavailable"` with the reason. Set the secret first,
+  then the public key:
 
   ```bash
   npm run generate:service-key -w @antiphony/core-api   # prints both values; writes nothing
@@ -83,7 +86,11 @@ npx wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY   # optional, see below
 
   The route answers only when the secret derives the var. With either one missing it stays a
   404, so the document never advertises a key the service doesn't hold. Keep the private key
-  in a password manager and nowhere else.
+  in a password manager and nowhere else. Check `/health` shows `"spaces":{"status":"ready"}`
+  after deploying.
+- **`ANTIPHONY_PLAYBACK_SECRET`** is deprecated. If a deployment has it, leave it for an hour
+  after upgrading (the proxy still accepts the URLs it signed until they expire), then
+  `npx wrangler secret delete ANTIPHONY_PLAYBACK_SECRET -c apps/core-api/wrangler.jsonc`.
 
 Cloudflare secrets can't be read back. That's why the schema apply (§4) runs from a shell
 with its own copy of `DATABASE_URL`.

@@ -62,6 +62,8 @@ export const XRPC_NSID = {
     GetThread: 'dev.antiphony.audio.getThread',
     ListPosts: 'dev.antiphony.audio.listPosts',
     GetPlaybackUrl: 'dev.antiphony.audio.getPlaybackUrl',
+    // The tenant's own read of its stored bytes (specs/playback-signing-with-service-did.md § 5).
+    GetAudio: 'dev.antiphony.audio.getAudio',
     // Remote posts (specs/audio-service-mode.md): records held in other repos.
     GetRemotePost: 'dev.antiphony.audio.getRemotePost',
     GetRemoteThread: 'dev.antiphony.audio.getRemoteThread',
