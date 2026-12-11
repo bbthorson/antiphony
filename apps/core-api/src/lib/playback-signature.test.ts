@@ -116,16 +116,12 @@ describe('v2 playback signatures (service key)', () => {
     });
 });
 
-describe('v1 playback signatures (legacy HMAC, verified only)', () => {
-    const SECRET = 'test-playback-secret-0123456789abcdef';
-
-    it('verifies an outstanding v1 URL while the secret is set', async () => {
+describe('v1 playback signatures (the removed HMAC)', () => {
+    it('refuses a v1 URL, whatever secret signed it', async () => {
         const exp = NOW + 60;
-        const sig = await signV1(PATH, exp, SECRET);
-        const input = { objectPath: PATH, exp: String(exp), sig, publicKeys: [key.publicKeyMultibase], nowSeconds: NOW };
-        expect(await verifyPlayback({ ...input, legacySecret: SECRET })).toBe(true);
-        expect(await verifyPlayback(input)).toBe(false);
-        expect(await verifyPlayback({ ...input, legacySecret: `${SECRET}x` })).toBe(false);
-        expect(await verifyPlayback({ ...input, legacySecret: SECRET, nowSeconds: exp + 1 })).toBe(false);
+        const sig = await signV1(PATH, exp, 'test-playback-secret-0123456789abcdef');
+        expect(
+            await verifyPlayback({ objectPath: PATH, exp: String(exp), sig, publicKeys: [key.publicKeyMultibase], nowSeconds: NOW }),
+        ).toBe(false);
     });
 });

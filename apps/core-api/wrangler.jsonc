@@ -260,9 +260,8 @@
 	//
 	// Spaces need this identity: playback URLs for audio in a space are signed
 	// with this key, so without a published document `putSpace` is a 503 and
-	// `/health` reports `spaces.status: "unavailable"` with the reason. The old
-	// ANTIPHONY_PLAYBACK_SECRET no longer decides that; while it is set the
-	// proxy only keeps accepting the HMAC URLs it signed. Rotating the key:
+	// `/health` reports `spaces.status: "unavailable"` with the reason. (The old
+	// ANTIPHONY_PLAYBACK_SECRET is no longer read at all.) Rotating the key:
 	// set ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY to the current public key
 	// first, so URLs signed in the last hour keep playing, and remove it an
 	// hour after (specs/playback-signing-with-service-did.md § 3).

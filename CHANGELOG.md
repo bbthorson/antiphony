@@ -8,6 +8,21 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.3] — 2026-12-11
+
+Closes the playback-signing transition
+([`specs/playback-signing-with-service-did.md`](./specs/playback-signing-with-service-did.md) § 4).
+Patch: the only URLs it stops accepting were v1 URLs, never minted since 0.12.2 and all expired
+an hour after it shipped, so no URL a client can hold changes meaning.
+
+### Removed
+
+- **v1 playback signatures** (HMAC-SHA256 keyed by `ANTIPHONY_PLAYBACK_SECRET`). The audio proxy
+  verifies only v2 (ES256 with the service key). A 32-byte `sig` is invalid, which for audio in a
+  space means 404, like any other bad signature.
+- **`ANTIPHONY_PLAYBACK_SECRET`.** No longer read, including its startup length check. A deployment
+  that still has it set starts normally; delete it.
+
 ## [0.12.2] — 2026-12-11
 
 Playback for audio in a space is signed with the service DID, spaces depend on the service

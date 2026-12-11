@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { rateLimit, RATE_LIMITS } from '../../../middleware/rate-limit.js';
 import { servicesFor } from '../../../composition.js';
 import { errorEnvelope } from '../../../lib/error-envelope.js';
-import { legacyPlaybackSecret, playbackVerificationKeys } from '../../../lib/app-config.js';
+import { playbackVerificationKeys } from '../../../lib/app-config.js';
 import { verifyPlayback } from '../../../lib/playback-signature.js';
 import { asRenditionFormat, RENDITION_FORMAT_NAMES } from '../../../lib/rendition-path.js';
 import { serveAudio } from '../audio-read-operation.js';
@@ -151,7 +151,6 @@ app.get(
         exp,
         sig,
         publicKeys: playbackVerificationKeys(),
-        legacySecret: legacyPlaybackSecret(),
     });
 
     return serveAudio(c, {

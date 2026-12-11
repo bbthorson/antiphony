@@ -91,17 +91,6 @@ export function assertRequiredConfig(env: NodeJS.ProcessEnv = process.env): void
         );
     }
 
-    // A legacy playback secret short enough to guess would make every v1 URL
-    // forgeable, and the proxy still accepts v1 while it is set. Refuse to start
-    // rather than verify with it.
-    const secret = env.ANTIPHONY_PLAYBACK_SECRET?.trim();
-    if (secret && secret.length < PLAYBACK_SECRET_MIN_LENGTH) {
-        throw new Error(
-            `[app-config] ANTIPHONY_PLAYBACK_SECRET must be at least ${PLAYBACK_SECRET_MIN_LENGTH} characters. ` +
-                'It is only needed while v1 playback URLs may still be outstanding; delete it otherwise.',
-        );
-    }
-
     // The service key signs webhooks and playback URLs. A value with the wrong
     // SHAPE can never work, so it stops the deployment here rather than showing
     // up later as spaces being unavailable. A MISSING key does not: no setting
@@ -153,25 +142,6 @@ export function publicBaseUrl(): string | undefined {
     const raw = process.env.ANTIPHONY_PUBLIC_BASE_URL?.trim();
     return raw ? raw.replace(/\/+$/, '') : undefined;
 }
-
-/**
- * The legacy HMAC key for v1 playback URLs (`ANTIPHONY_PLAYBACK_SECRET`, a
- * Worker secret; lib/playback-signature.ts).
- *
- * Verification only. Playback URLs are now signed with the service key (v2),
- * and this secret has no say in whether spaces are available. While it is set
- * the proxy still accepts v1 URLs, so those handed out before v2 play until
- * they expire (an hour). Delete it after that; the code that reads it goes
- * next (specs/playback-signing-with-service-did.md § 4).
- *
- * Read lazily, like `publicBaseUrl()`.
- */
-export function legacyPlaybackSecret(): string | undefined {
-    return process.env.ANTIPHONY_PLAYBACK_SECRET?.trim() || undefined;
-}
-
-/** Minimum length for the legacy `ANTIPHONY_PLAYBACK_SECRET`: 32 characters, as for service tokens. */
-const PLAYBACK_SECRET_MIN_LENGTH = 32;
 
 /**
  * Antiphony's own DID — the only `aud` accepted on a signed service-auth token
