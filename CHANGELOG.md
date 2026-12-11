@@ -8,11 +8,14 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased] — playback signed with the service DID
+## [0.12.2] — 2026-12-11
 
-Spaces depend on the service identity instead of a separate secret
+Playback for audio in a space is signed with the service DID, spaces depend on the service
+identity instead of a separate secret, and tenants read their own bytes with service auth
 ([`specs/playback-signing-with-service-did.md`](./specs/playback-signing-with-service-did.md)).
-No route, field or URL shape changes, so the contract version does not move.
+Additive, so patch: one new query and a new `/health` field; no existing route, field or URL shape
+changes. Carried by `@antiphony/shared`
+`0.19.0` and `@antiphony/client` `0.5.0`.
 
 ### Changed
 
@@ -30,6 +33,10 @@ No route, field or URL shape changes, so the contract version does not move.
 
 ### Added
 
+- **`dev.antiphony.audio.getAudio`** (query, service auth): streams a blob the tenant stored, in a
+  space or not, with optional `format=mp3` and single-range support; `Cache-Control: private,
+  no-store`. For server reads (downloads, transcodes), so signed playback URLs stay with the
+  browsers that play them. Shares the audio proxy's read path. `@antiphony/client` `getAudio`.
 - **`GET /health` reports `spaces`**: `{ status: "ready" }`, or `{ status: "unavailable", reason }`
   naming the missing or mismatched setting, never its value.
 - **`ANTIPHONY_SERVICE_PREVIOUS_PUBLIC_KEY`** (var, optional): during a key rotation the proxy

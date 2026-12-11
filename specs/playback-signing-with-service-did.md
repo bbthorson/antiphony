@@ -1,10 +1,12 @@
 # Sign playback with the service DID, and let tenants read bytes with service auth
 
 **Status:** partial. Proposed and decided 2026-12-11. Built 2026-12-11 on
-`claude/charming-brown-xh293g`: §§ 1–4 (v2 signing, spaces readiness in `/health` and
-`putSpace`, rotation, the v1 transition). Not built: § 5 (`getAudio`) and step 4 of the order of
-work. Amends the signed-playback part of [`spaces.md`](./spaces.md) (Phase 2) and leaves its
-Phase 3 plan alone.
+`claude/charming-brown-xh293g`: §§ 1–5 (v2 signing, spaces readiness in `/health` and
+`putSpace`, rotation, the v1 transition, and `getAudio`), as contract 0.12.2 with
+`@antiphony/shared` 0.19.0 and `@antiphony/client` 0.5.0. Not done: step 4 of the order of work
+(deleting `ANTIPHONY_PLAYBACK_SECRET`, then the v1 verifier), and Vox Pop's move to `getAudio`.
+Amends the signed-playback part of [`spaces.md`](./spaces.md) (Phase 2) and leaves its Phase 3
+plan alone.
 
 ## Why
 
@@ -114,11 +116,13 @@ setting. The secret no longer has any effect on whether spaces are available.
 
 ### 5. Tenants read their own bytes: `dev.antiphony.audio.getAudio`
 
-A query (`cid`, optional `format: "mp3"`) behind `requireServiceToken()`, tenancy-scoped by
+A query (`cid`, optional `format: "mp3"`, `lexicons/dev/antiphony/audio/getAudio.json`) behind `requireServiceToken()`, tenancy-scoped by
 `originAppId` like `getPlaybackUrl`, that streams the bytes with single-range support. It serves
 flat and spaced audio alike, so a tenant has one read path. The tenant is the space's managing
-app, so its signed request is the access decision, as it already is for `getPlaybackUrl`. A
-`format` request can start a transcode, so it shares the proxy's transcode path and its limits.
+app, so its signed request is the access decision, as it already is for `getPlaybackUrl`. It
+shares the proxy's read path (`apps/core-api/src/adapters/inbound/audio-read-operation.ts`), so
+renditions, ranges and on-demand transcodes behave the same and only the access decision differs.
+Responses are `Cache-Control: private, no-store`.
 
 Signed URLs then exist only at the last step: a tenant asks for one for a browser that is about to
 play the audio. When Phase 3 lands, the protocol's credential-gated `getBlob` is how *other* apps

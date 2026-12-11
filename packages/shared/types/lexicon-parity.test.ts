@@ -593,6 +593,7 @@ const NOT_COMPARED: Record<string, string> = {
     'dev.antiphony.audio.getThread#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.listPosts#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.getPlaybackUrl#main:parameters': PARAMS_ELSEWHERE,
+    'dev.antiphony.audio.getAudio#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.listRemotePosts#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.getRemotePosts#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.getRemotePost#main:parameters': PARAMS_ELSEWHERE,

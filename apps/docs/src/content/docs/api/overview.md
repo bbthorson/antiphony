@@ -15,7 +15,7 @@ Every endpoint lives in **`apps/core-api`** — the open-core service. Apps buil
 
 The canonical XRPC families under `/xrpc/*`:
 
-- **Hosted audio (`dev.antiphony.audio.*`)** — `uploadAudio`, `createPost`, `getPost`, `getThread`, `listPosts`, `reprocessPost`, `getPlaybackUrl`, `deletePost`, and `eraseAuthor`. One record type (`dev.antiphony.audio.post`); `reply` presence is prompt-vs-reply.
+- **Hosted audio (`dev.antiphony.audio.*`)** — `uploadAudio`, `createPost`, `getPost`, `getThread`, `listPosts`, `reprocessPost`, `getPlaybackUrl`, `getAudio`, `deletePost`, and `eraseAuthor`. One record type (`dev.antiphony.audio.post`); `reply` presence is prompt-vs-reply.
 - **Remote posts (`dev.antiphony.audio.*`)** — `registerPost`, `getRemotePost`, `getRemotePosts`, `listRemotePosts`, `getRemoteThread`, `reprocessRemotePost`, `unregisterPost`, and `recheckRemoteSpace`, for posts whose records live in another repo.
 - **Spaces (`dev.antiphony.space.*`)** — `putSpace`, `getSpace`, and `deleteSpace`, for permissioned places whose audio plays only from signed, expiring URLs.
 - **Tenancy & DIDs (`dev.antiphony.tenant.*`)** — `register`, `getRegistration`, `getStats`, `getProcessingHealth`, `redriveProcessing`, and multi-DID registration (`registerDid`, `getDid`, `listDids`, `unregisterDid`).
@@ -76,6 +76,7 @@ A **space** is an [atproto space](https://github.com/bbthorson/antiphony/blob/ma
 2. **Upload into it** — pass `spaceType` and `skey` query parameters on `POST /xrpc/dev.antiphony.audio.uploadAudio`. The response's `space` says where the blob lives. **The first upload of a given set of bytes decides this**, so re-uploading identical bytes can't make private audio public, or the reverse.
 3. **Post into it** — `POST /xrpc/dev.antiphony.audio.createPost` with `space: { type, skey }`. The space must exist (`404`), the audio must live in the same space, and a flat post can't use audio that lives in one (`400` either way). A reply's placement is never less private than its parent's.
 4. **Play it** — post views carry a signed `embed.audio.url`, and `GET /xrpc/dev.antiphony.audio.getPlaybackUrl` signs on request. Fetch a fresh one rather than storing it. Without a valid signature the proxy answers `404`. Responses are `Cache-Control: private` and never cached past the signature.
+5. **Read it on your server** — `GET /xrpc/dev.antiphony.audio.getAudio?cid=…` (optional `format=mp3`, and a `Range` header) streams the bytes with your service auth, for audio in a space or not. Use it to download, transcode or forward audio. Signed URLs are for the browser that plays the audio, so don't fetch one server-side and pass its signature around.
 
 The author segment of a space URI is chosen per post with `spaceAuthor`:
 - `authority` (the default): your app's DID (or registered group DID).

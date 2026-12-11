@@ -1,0 +1,36 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.audio.getAudio",
+    "description": "Read the bytes of a stored audio blob, for the tenant that stored it. The server-side counterpart of getPlaybackUrl: a tenant that needs the audio itself (to download, transcode or forward it) asks here with its own service auth, rather than fetching a playback URL and carrying its signature around. Playback URLs are for browsers.",
+    "defs": {
+        "main": {
+            "type": "query",
+            "description": "Streams one blob within the caller's tenancy, or a rendition of it. Serves audio in a space as well as public audio: the caller is the space's managing app, so its signed request is the access decision. Supports a single `Range: bytes=` header (206), and responds `Cache-Control: private, no-store`.",
+            "parameters": {
+                "type": "params",
+                "required": ["cid"],
+                "properties": {
+                    "cid": {
+                        "type": "string",
+                        "format": "cid",
+                        "description": "Content address of the audio blob, as carried on dev.antiphony.embed.audio#audio."
+                    },
+                    "format": {
+                        "type": "string",
+                        "knownValues": ["mp3"],
+                        "description": "A derived rendition instead of the stored bytes. May build the rendition on first request. Unsupported values are refused with InvalidRequest."
+                    }
+                }
+            },
+            "output": {
+                "encoding": "*/*"
+            },
+            "errors": [
+                {
+                    "name": "RecordNotFound",
+                    "description": "No blob with this CID in the caller's tenancy, or no rendition could be produced in the requested format."
+                }
+            ]
+        }
+    }
+}

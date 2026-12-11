@@ -5,6 +5,7 @@ import { join, resolve, dirname } from 'node:path';
 import type { z } from 'zod';
 import {
     GetDidQuerySchema,
+    GetAudioQuerySchema,
     GetPlaybackUrlQuerySchema,
     GetPostQuerySchema,
     GetThreadQuerySchema,
@@ -92,6 +93,7 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
     'dev.antiphony.audio.getThread': GetThreadQuerySchema,
     'dev.antiphony.audio.listPosts': ListPostsQuerySchema,
     'dev.antiphony.audio.getPlaybackUrl': GetPlaybackUrlQuerySchema,
+    'dev.antiphony.audio.getAudio': GetAudioQuerySchema,
     'dev.antiphony.audio.listRemotePosts': ListRemotePostsQuerySchema,
     'dev.antiphony.audio.getRemotePosts': GetRemotePostsQuerySchema,
     'dev.antiphony.audio.getRemotePost': GetRemotePostQuerySchema,

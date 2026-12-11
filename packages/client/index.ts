@@ -5,6 +5,7 @@ export {
     type AntiphonyClientConfig,
     type CallOptions,
     type CreatePostResult,
+    type GetAudioParams,
     type GetRemoteThreadParams,
     type GetThreadParams,
     type ListDidsParams,

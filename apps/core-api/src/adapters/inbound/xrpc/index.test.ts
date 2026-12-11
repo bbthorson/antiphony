@@ -42,7 +42,10 @@ const didRegistryService = {
 const storage = {
     stat: vi.fn(),
     uploadFile: vi.fn(),
+    openStream: vi.fn(),
 };
+/** Set per test that needs on-demand renditions; `servicesFor` reads it per request. */
+let renditionService: { ensure: ReturnType<typeof vi.fn> } | undefined;
 
 /**
  * An in-memory `IdempotencyStore` with the port's real semantics (atomic claim,
@@ -101,6 +104,7 @@ vi.mock('../../../composition.js', () => ({
         spaceService,
         didRegistryService,
         storage,
+        renditionService,
         idempotencyStore,
         audioPostDeps: { getBlobSpace },
         tenantService: {
@@ -433,6 +437,105 @@ describe('dev.antiphony.audio.getPlaybackUrl', () => {
 
         expect(res.status).toBe(404);
         expect((await res.json()).error).toBe('RecordNotFound');
+    });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('dev.antiphony.audio.getAudio', () => {
+    const PATH = 'blobs/did:web:test-app.example/bafyaudio';
+    const PRIVATE = { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' };
+    function stream(bytes: number[], over: Record<string, unknown> = {}) {
+        return {
+            body: new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new Uint8Array(bytes));
+                    controller.close();
+                },
+            }),
+            size: bytes.length,
+            totalSize: bytes.length,
+            mimeType: 'audio/webm',
+            ...over,
+        };
+    }
+    const getAudio = (query: string, headers: Record<string, string> = {}) =>
+        app().request(`/xrpc/dev.antiphony.audio.getAudio?${query}`, { headers: { ...anonHeaders(), ...headers } });
+
+    afterEach(() => {
+        renditionService = undefined;
+    });
+
+    it('requires service auth', async () => {
+        const res = await app().request('/xrpc/dev.antiphony.audio.getAudio?cid=bafyaudio');
+        expect(res.status).toBe(401);
+        expect(storage.openStream).not.toHaveBeenCalled();
+    });
+
+    it("streams the caller's own audio in a space, with no signature, and never lets it be cached", async () => {
+        storage.openStream.mockResolvedValueOnce(stream([1, 2, 3], { metadata: PRIVATE }));
+
+        const res = await getAudio('cid=bafyaudio');
+
+        expect(res.status).toBe(200);
+        expect(storage.openStream).toHaveBeenCalledWith(PATH, undefined);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+        expect(res.headers.get('content-type')).toBe('audio/webm');
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+    });
+
+    it('streams public audio the same way', async () => {
+        storage.openStream.mockResolvedValueOnce(stream([4, 5]));
+
+        const res = await getAudio('cid=bafyaudio');
+
+        expect(res.status).toBe(200);
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+    });
+
+    it('serves a single range', async () => {
+        storage.openStream.mockResolvedValueOnce(stream([2, 3], { totalSize: 10 }));
+
+        const res = await getAudio('cid=bafyaudio', { range: 'bytes=2-3' });
+
+        expect(res.status).toBe(206);
+        expect(storage.openStream).toHaveBeenCalledWith(PATH, { offset: 2, length: 2 });
+        expect(res.headers.get('content-range')).toBe('bytes 2-3/10');
+    });
+
+    it('builds a rendition of private audio on a miss, without the public-audio check', async () => {
+        const ensure = vi.fn(async () => true);
+        renditionService = { ensure };
+        storage.openStream
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(stream([9], { mimeType: 'application/octet-stream' }));
+
+        const res = await getAudio('cid=bafyaudio&format=mp3');
+
+        expect(res.status).toBe(200);
+        expect(storage.stat).not.toHaveBeenCalled();
+        expect(ensure).toHaveBeenCalledWith({ originAppId: 'did:web:test-app.example', cid: 'bafyaudio', format: 'mp3' });
+        expect(storage.openStream).toHaveBeenLastCalledWith('renditions/did:web:test-app.example/bafyaudio.mp3', undefined);
+        expect(res.headers.get('content-type')).toBe('audio/mpeg');
+    });
+
+    it('answers RecordNotFound for audio this tenancy does not have', async () => {
+        storage.openStream.mockResolvedValueOnce(null);
+
+        const res = await getAudio('cid=bafyaudio');
+
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'RecordNotFound', message: 'No audio for cid: bafyaudio' });
+    });
+
+    it('refuses an unsupported format and an unsafe cid before reading anything', async () => {
+        const bad = await getAudio('cid=bafyaudio&format=wav');
+        expect(bad.status).toBe(400);
+        expect((await bad.json()).error).toBe('InvalidRequest');
+
+        const unsafe = await getAudio(`cid=${encodeURIComponent('../other/bafy')}`);
+        expect(unsafe.status).toBe(404);
+        expect(storage.openStream).not.toHaveBeenCalled();
     });
 });
 
