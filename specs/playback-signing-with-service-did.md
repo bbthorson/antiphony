@@ -1,10 +1,10 @@
 # Sign playback with the service DID, and let tenants read bytes with service auth
 
-**Status:** partial. Proposed and decided 2026-12-11. Built 2026-12-11 on
-`claude/charming-brown-xh293g`: §§ 1–5 (v2 signing, spaces readiness in `/health` and
-`putSpace`, rotation, the v1 transition, and `getAudio`), as contract 0.12.2 with
-`@antiphony/shared` 0.19.0 and `@antiphony/client` 0.5.0. Not done: step 4 of the order of work
-(deleting `ANTIPHONY_PLAYBACK_SECRET`, then the v1 verifier), and Vox Pop's move to `getAudio`.
+**Status:** done. Proposed and decided 2026-12-11. Built 2026-12-11: §§ 1–5 (v2 signing,
+spaces readiness in `/health` and `putSpace`, rotation, the v1 transition, and `getAudio`), as
+contract 0.12.2 with `@antiphony/shared` 0.19.0 and `@antiphony/client` 0.5.0. Vox Pop reads its
+bytes through `getAudio` the same day. Step 4 closed the transition: v1 and
+`ANTIPHONY_PLAYBACK_SECRET` were removed in contract 0.12.3, one TTL after v2 shipped.
 Amends the signed-playback part of [`spaces.md`](./spaces.md) (Phase 2) and leaves its Phase 3
 plan alone.
 
@@ -109,10 +109,10 @@ this.
 
 ### 4. The v1 transition
 
-v1 URLs (HMAC-SHA256 keyed by `ANTIPHONY_PLAYBACK_SECRET`) are never minted again. The proxy keeps
-verifying them while that secret is set, so URLs already handed out keep playing until they
-expire. The secret is then deleted from the deployment, and a later change removes v1 and the
-setting. The secret no longer has any effect on whether spaces are available.
+v1 URLs (HMAC-SHA256 keyed by `ANTIPHONY_PLAYBACK_SECRET`) are never minted again. The proxy kept
+verifying them while that secret was set, so URLs already handed out kept playing until they
+expired. *Done 2026-12-11 (contract 0.12.3):* one TTL later v1 and the setting were removed, and a
+32-byte signature is now simply invalid. The secret is ignored if it is still set.
 
 ### 5. Tenants read their own bytes: `dev.antiphony.audio.getAudio`
 
@@ -135,7 +135,7 @@ model.
 1. `/health` reports spaces readiness, and readiness means the service identity.
 2. v2 signing, verifying v1 while the secret is set.
 3. `getAudio`, `@antiphony/shared` minor bump, then tell tenants.
-4. After one TTL in production: delete `ANTIPHONY_PLAYBACK_SECRET`; then remove v1 in code.
+4. After one TTL in production: delete `ANTIPHONY_PLAYBACK_SECRET`; then remove v1 in code. (Done, 0.12.3.)
 
 ## Effect on tenants
 

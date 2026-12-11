@@ -519,7 +519,7 @@ describe('GET /api/v1/audio — private audio in a space', () => {
         expect((await app().request(url)).status).toBe(200);
     });
 
-    it('still plays an outstanding v1 URL while the legacy secret is set, and not after', async () => {
+    it('refuses a v1 (HMAC) URL even with the old secret still in the environment', async () => {
         const secret = 'test-playback-secret-0123456789abcdef';
         const exp = now() + 600;
         const hmac = await crypto.subtle.importKey(
@@ -538,7 +538,7 @@ describe('GET /api/v1/audio — private audio in a space', () => {
 
         expect((await app().request(url)).status).toBe(404);
         process.env.ANTIPHONY_PLAYBACK_SECRET = secret;
-        expect((await app().request(url)).status).toBe(200);
+        expect((await app().request(url)).status).toBe(404);
     });
 
     it('checks the canonical blob before reading or building a rendition', async () => {

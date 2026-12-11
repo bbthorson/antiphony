@@ -559,9 +559,8 @@ describe('dev.antiphony.space.putSpace', () => {
         expect(spaceService.putSpace).not.toHaveBeenCalled();
     });
 
-    it('stores the space once the deployment can sign playback URLs, with no playback secret', async () => {
+    it('stores the space once the deployment can sign playback URLs', async () => {
         const identity = await configureServiceIdentity();
-        delete process.env.ANTIPHONY_PLAYBACK_SECRET;
         spaceService.putSpace.mockResolvedValueOnce({ type: 'game.bardcast.space.campaign', skey: 'thornwood' });
         try {
             const res = await putSpace();

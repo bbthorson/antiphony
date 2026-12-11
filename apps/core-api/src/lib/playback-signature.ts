@@ -13,7 +13,7 @@ import { serviceSigningKeypair } from './service-signing-keypair.js';
  * Why not the protocol's space credentials: a browser's `<audio src>` can't
  * attach an HTTP message signature.
  *
- * ## v2, the one minted
+ * ## The signature (v2)
  *
  * ES256 over `antiphony-playback-v2\n{objectPath}\n{exp}` with this service's
  * `#atproto` key (`ANTIPHONY_SERVICE_SIGNING_KEY`), in atproto's form: compact
@@ -26,18 +26,16 @@ import { serviceSigningKeypair } from './service-signing-keypair.js';
  * 0.14 ms, against 2 ms for `@atproto/crypto`'s verifier), because the proxy
  * verifies on every range request.
  *
- * ## v1, verified only
- *
- * HMAC-SHA256 over `antiphony-playback-v1\n…` keyed by
- * `ANTIPHONY_PLAYBACK_SECRET`. Never minted now; accepted while that secret is
- * set so URLs handed out before v2 play until they expire. To be removed.
+ * v1 (an HMAC keyed by `ANTIPHONY_PLAYBACK_SECRET`) is gone: it was verified
+ * for one TTL after v2 shipped, so that URLs already handed out kept playing,
+ * and then removed. A 32-byte v1 signature is now simply not a valid one.
  *
  * ## No version parameter
  *
- * The version is inside the signed message, and the two are told apart by
- * signature length (32 bytes HMAC, 64 bytes ES256). A `v` query parameter
- * would be unsigned and redundant, and tenants that rebuild the URL from
- * `url`, `exp` and `sig` (Vox Pop's `fetchAntiphonyAudio`) would drop it.
+ * The version is inside the signed message. A `v` query parameter would be
+ * unsigned and redundant, and a client that rebuilds the URL from `url`, `exp`
+ * and `sig` would drop it. A future v3 would be told apart the way v1 and v2
+ * were, by the shape of `sig`.
  *
  * `format` (an mp3 rendition, say) is deliberately outside the signature: it
  * selects another encoding of the same bytes, so a holder of a valid URL may
@@ -49,14 +47,13 @@ export const PLAYBACK_URL_TTL_SECONDS = 3600;
 
 const encoder = new TextEncoder();
 
-const HMAC_SIGNATURE_BYTES = 32;
 const ES256_SIGNATURE_BYTES = 64;
 
 /** The order of P-256, halved: a low-S signature has `s <= N / 2`. */
 const P256_HALF_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n >> 1n;
 
-function message(version: 'v1' | 'v2', objectPath: string, exp: number): Uint8Array<ArrayBuffer> {
-    return encoder.encode(`antiphony-playback-${version}\n${objectPath}\n${exp}`);
+function message(objectPath: string, exp: number): Uint8Array<ArrayBuffer> {
+    return encoder.encode(`antiphony-playback-v2\n${objectPath}\n${exp}`);
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -102,26 +99,21 @@ function verifyKey(publicKeyMultibase: string): Promise<CryptoKey | null> {
 /** Sign a playback URL (v2) with the service's P-256 key, as the hex the secret holds. */
 export async function signPlayback(objectPath: string, exp: number, privateKeyHex: string): Promise<string> {
     const keypair = await serviceSigningKeypair(privateKeyHex);
-    return toBase64Url(await keypair.sign(message('v2', objectPath, exp)));
-}
-
-async function hmacKey(secret: string): Promise<CryptoKey> {
-    return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    return toBase64Url(await keypair.sign(message(objectPath, exp)));
 }
 
 /**
  * Whether `sig` is a valid, unexpired signature for this object. `nowSeconds`
  * is injectable for tests. Any malformed input is simply not valid.
  *
- * `publicKeys` are the Multikeys a v2 signature may be made by: the published
- * key and, during a rotation, the previous one. `legacySecret` enables v1.
+ * `publicKeys` are the Multikeys a signature may be made by: the published
+ * key and, during a rotation, the previous one.
  */
 export async function verifyPlayback(input: {
     objectPath: string;
     exp: string | undefined;
     sig: string | undefined;
     publicKeys: readonly string[];
-    legacySecret?: string | undefined;
     nowSeconds?: number;
 }): Promise<boolean> {
     const { objectPath } = input;
@@ -130,23 +122,14 @@ export async function verifyPlayback(input: {
     const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
     if (exp < now) return false;
     const sig = fromBase64Url(input.sig);
-    if (!sig) return false;
+    if (!sig || sig.length !== ES256_SIGNATURE_BYTES || !isLowS(sig)) return false;
 
-    if (sig.length === ES256_SIGNATURE_BYTES) {
-        if (!isLowS(sig)) return false;
-        const data = message('v2', objectPath, exp);
-        for (const publicKey of input.publicKeys) {
-            const key = await verifyKey(publicKey);
-            if (key && (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, data))) {
-                return true;
-            }
+    const data = message(objectPath, exp);
+    for (const publicKey of input.publicKeys) {
+        const key = await verifyKey(publicKey);
+        if (key && (await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, data))) {
+            return true;
         }
-        return false;
     }
-
-    if (sig.length === HMAC_SIGNATURE_BYTES && input.legacySecret) {
-        return crypto.subtle.verify('HMAC', await hmacKey(input.legacySecret), sig, message('v1', objectPath, exp));
-    }
-
     return false;
 }

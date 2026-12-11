@@ -88,8 +88,8 @@ npx wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY   # needed for spaces, see
   404, so the document never advertises a key the service doesn't hold. Keep the private key
   in a password manager and nowhere else. Check `/health` shows `"spaces":{"status":"ready"}`
   after deploying.
-- **`ANTIPHONY_PLAYBACK_SECRET`** is deprecated. If a deployment has it, leave it for an hour
-  after upgrading (the proxy still accepts the URLs it signed until they expire), then
+- **`ANTIPHONY_PLAYBACK_SECRET`** is no longer read (since contract 0.12.3). If a deployment
+  still has it, delete it:
   `npx wrangler secret delete ANTIPHONY_PLAYBACK_SECRET -c apps/core-api/wrangler.jsonc`.
 
 Cloudflare secrets can't be read back. That's why the schema apply (§4) runs from a shell
