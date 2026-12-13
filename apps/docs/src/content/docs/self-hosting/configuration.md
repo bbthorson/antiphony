@@ -28,6 +28,7 @@ Workers is the only supported host: there is no Node entry point. The values are
 | `CLIENT_IP_SOURCE` | Source for resolving the client IP: `'cf'` (reads `CF-Connecting-IP` on Workers) or `'forwarded'` (reads `X-Forwarded-For`). Defaults to `'forwarded'` if unset. |
 | `LOG_LEVEL` | One of `debug`, `info`, `warn`, `error`, `silent`. Defaults to `info` in production, `debug` otherwise. |
 | `NODE_ENV` | Standard environment flag (`production` in deploys). |
+| `SERVICE_NAME` | Optional. The service name in error reports (`serviceContext.service`). Set it per deployment, e.g. `antiphony-core-api`; unset, reports say `unknown`. On Cloud Run, `K_SERVICE` is used instead. |
 
 :::note[There is no `ANTIPHONY_BACKEND` flag]
 Which store backs the ports is decided by **which bindings are present**, not by a variable naming one. A deployment therefore cannot ask for Postgres and forget to attach the database. `GET /health` reports the answer as `backend`, alongside `records` and `blobs` presence signals (cached for 60s to prevent probing hot-loops), `spaces` (`{ status: "ready" }`, or `{ status: "unavailable", reason }` naming the missing or mismatched service-key setting), and the active `toggles` state (`stubProcessing`, `inlineProcessing`).
