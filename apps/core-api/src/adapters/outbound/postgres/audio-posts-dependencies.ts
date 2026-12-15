@@ -183,6 +183,17 @@ export function postgresAudioPostDependencies(
             return rows.length > 0 ? hydrateRows(rows)[0] ?? null : null;
         },
 
+        async getPostsByIds(originAppId: string, ids: string[]): Promise<AudioPostRecord[]> {
+            const wanted = ids.filter((id) => id?.trim());
+            if (wanted.length === 0) return [];
+            // Tenancy in the predicate, as in `getPostById`.
+            const rows = await sql.query<PostRow>(
+                `select ${SELECT_COLS} from posts where id = any($1::text[]) and origin_app_id = $2`,
+                [wanted, originAppId],
+            );
+            return hydrateRows(rows);
+        },
+
         async getPublicPostById(id: string): Promise<AudioPostRecord | null> {
             if (!id?.trim()) return null;
             // Flat posts only (`record->'space' is null`): a space post is

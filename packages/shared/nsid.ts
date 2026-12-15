@@ -59,6 +59,7 @@ export const EMBED_NSID = {
 export const XRPC_NSID = {
     // Queries (GET).
     GetPost: 'dev.antiphony.audio.getPost',
+    GetPosts: 'dev.antiphony.audio.getPosts',
     GetThread: 'dev.antiphony.audio.getThread',
     ListPosts: 'dev.antiphony.audio.listPosts',
     GetPlaybackUrl: 'dev.antiphony.audio.getPlaybackUrl',

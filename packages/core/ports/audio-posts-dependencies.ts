@@ -76,6 +76,14 @@ export interface AudioPostDependencies {
      */
     getPostById(originAppId: string, id: string): Promise<AudioPostRecord | null>;
 
+    /**
+     * Fetch several posts by id, scoped to `originAppId`, in one read. Answers
+     * the ones that exist in this tenant, in no particular order; an id that is
+     * missing or belongs to another origin app is simply absent. A failed read
+     * throws: an absent post must mean "not there", never "not loaded".
+     */
+    getPostsByIds(originAppId: string, ids: string[]): Promise<AudioPostRecord[]>;
+
     /** List an author's posts within an origin app, newest first, cursor-paginated. */
     queryByAuthor(
         originAppId: string,

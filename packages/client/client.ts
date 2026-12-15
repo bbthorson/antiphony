@@ -1,5 +1,5 @@
 import { XRPC_NSID } from '@antiphony/shared/nsid';
-import type { AudioPostView, PostListView } from '@antiphony/shared/types/audio';
+import type { AudioPostView, PostListView, PostsView } from '@antiphony/shared/types/audio';
 import type {
     DeletePostRequest,
     DeletePostResult,
@@ -155,6 +155,11 @@ export interface ListDidsParams {
 export interface AntiphonyClient {
     // Hosted audio queries
     getPost(id: string, opts?: CallOptions): Promise<AudioPostView>;
+    /**
+     * Several of this tenant's posts by id (rkey), at most `MAX_POSTS_BATCH`,
+     * in request order. Missing, deleted and other tenants' posts are left out.
+     */
+    getPosts(ids: string[], opts?: CallOptions): Promise<PostsView>;
     getThread(params: GetThreadParams, opts?: CallOptions): Promise<ThreadPage>;
     listPosts(params?: ListPostsParams, opts?: CallOptions): Promise<PostListView>;
     getPlaybackUrl(cid: string, opts?: CallOptions): Promise<{ url: string }>;
@@ -291,6 +296,7 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
 
     return {
         getPost: (id, opts) => query(XRPC_NSID.GetPost, { id }, opts),
+        getPosts: (ids, opts) => query(XRPC_NSID.GetPosts, { ids }, opts),
         getThread: (params, opts) =>
             query(XRPC_NSID.GetThread, { id: params.id, limit: params.limit, cursor: params.cursor }, opts),
         listPosts: (params, opts) =>

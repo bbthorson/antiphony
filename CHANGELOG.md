@@ -8,6 +8,25 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.4] — 2026-12-15
+
+A batch read for hosted posts ([#301](https://github.com/bbthorson/antiphony/issues/301)).
+Additive, so patch: one new query; nothing existing changes. Carried by `@antiphony/shared`
+`0.20.0` and `@antiphony/client` `0.6.0`.
+
+### Added
+
+- **`dev.antiphony.audio.getPosts`** (query, service auth; acting actor optional): up to 25 hosted
+  posts by id (`?ids=…&ids=…`), as `{ posts }` in request order, each the view `getPost` returns
+  for the same acting actor. The local-post twin of `getRemotePosts`, for a tenant that keeps its
+  own list of post ids (a collection, a curated feed, search hits). An id that does not exist, was
+  deleted or erased, or is another tenant's is left out, and a repeated id is returned once. A
+  failed read is an error, never an omission, so a tenant can prune its own index on a missing
+  post. One storage read and one hydration round per call. No public projection: unlike `getPost`,
+  a call without a service token is `401`.
+- `@antiphony/shared`: `XRPC_NSID.GetPosts`, `MAX_POSTS_BATCH`, `GetPostsQuerySchema`,
+  `PostsViewSchema`. `@antiphony/client`: `getPosts(ids, { actor })`.
+
 ## [0.12.3] — 2026-12-11
 
 Closes the playback-signing transition

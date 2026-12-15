@@ -15,7 +15,7 @@ Every endpoint lives in **`apps/core-api`** — the open-core service. Apps buil
 
 The canonical XRPC families under `/xrpc/*`:
 
-- **Hosted audio (`dev.antiphony.audio.*`)** — `uploadAudio`, `createPost`, `getPost`, `getThread`, `listPosts`, `reprocessPost`, `getPlaybackUrl`, `getAudio`, `deletePost`, and `eraseAuthor`. One record type (`dev.antiphony.audio.post`); `reply` presence is prompt-vs-reply.
+- **Hosted audio (`dev.antiphony.audio.*`)** — `uploadAudio`, `createPost`, `getPost`, `getPosts`, `getThread`, `listPosts`, `reprocessPost`, `getPlaybackUrl`, `getAudio`, `deletePost`, and `eraseAuthor`. One record type (`dev.antiphony.audio.post`); `reply` presence is prompt-vs-reply.
 - **Remote posts (`dev.antiphony.audio.*`)** — `registerPost`, `getRemotePost`, `getRemotePosts`, `listRemotePosts`, `getRemoteThread`, `reprocessRemotePost`, `unregisterPost`, and `recheckRemoteSpace`, for posts whose records live in another repo.
 - **Spaces (`dev.antiphony.space.*`)** — `putSpace`, `getSpace`, and `deleteSpace`, for permissioned places whose audio plays only from signed, expiring URLs.
 - **Tenancy & DIDs (`dev.antiphony.tenant.*`)** — `register`, `getRegistration`, `getStats`, `getProcessingHealth`, `redriveProcessing`, and multi-DID registration (`registerDid`, `getDid`, `listDids`, `unregisterDid`).

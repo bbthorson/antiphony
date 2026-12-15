@@ -1,0 +1,43 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.audio.getPosts",
+    "description": "Fetch several hydrated audio posts by id in one call. The local-post twin of getRemotePosts, and the app.bsky.feed.getPosts analogue. Tenancy-scoped: the calling application's service credential establishes which tenant is read.",
+    "defs": {
+        "main": {
+            "type": "query",
+            "description": "Returns the calling tenant's posts for the ids given, in the order given, each as the view getPost returns for the same acting actor. An id that does not exist, was deleted or erased, or belongs to another tenancy is left out rather than failing the call; a repeated id is returned once. A failure to read is an error, never an omission.",
+            "parameters": {
+                "type": "params",
+                "required": ["ids"],
+                "properties": {
+                    "ids": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "maxLength": 512
+                        },
+                        "maxLength": 25,
+                        "description": "The posts' record keys (rkeys), the last segment of each at:// URI. At most 25; repeat the parameter for each."
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["posts"],
+                    "properties": {
+                        "posts": {
+                            "type": "array",
+                            "items": {
+                                "type": "ref",
+                                "ref": "dev.antiphony.audio.defs#postView"
+                            },
+                            "description": "The tenant's posts among the ids asked for, in request order."
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -174,6 +174,7 @@ const CURATED_GROUPS: Record<
 			'Queries and procedures for audio posts hosted in a tenant repository on Antiphony.',
 		order: [
 			'dev.antiphony.audio.getPost',
+			'dev.antiphony.audio.getPosts',
 			'dev.antiphony.audio.getThread',
 			'dev.antiphony.audio.listPosts',
 			'dev.antiphony.audio.getPlaybackUrl',

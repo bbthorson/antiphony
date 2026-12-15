@@ -675,6 +675,26 @@ export class AudioPostService {
         return view ?? null;
     }
 
+    /**
+     * Several hydrated post views, scoped to `originAppId`, in the order the
+     * ids were asked for. An id that is missing, deleted, or owned by another
+     * origin app is left out; a repeated id is returned once. One storage read
+     * and one hydration round, however many ids.
+     */
+    async getPostViews(
+        originAppId: string,
+        ids: string[],
+        viewerUid: string | null,
+    ): Promise<AudioPostView[]> {
+        const wanted = [...new Set(ids)];
+        if (wanted.length === 0) return [];
+        const found = new Map((await this.deps.getPostsByIds(originAppId, wanted)).map((r) => [r.id, r]));
+        const records = wanted
+            .map((id) => found.get(id))
+            .filter((r): r is AudioPostRecord => r !== undefined);
+        return this.hydrateAudioPosts(records, viewerUid);
+    }
+
     /** List the author's posts (origin-app-scoped), hydrated. */
     async getPostsForAuthor(
         originAppId: string,

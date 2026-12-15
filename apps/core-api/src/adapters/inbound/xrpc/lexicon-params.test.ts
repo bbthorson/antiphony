@@ -12,6 +12,7 @@ import {
     ListDidsQuerySchema,
     ListPostsQuerySchema,
 } from './index.js';
+import { GetPostsQuerySchema } from 'shared/types/audio';
 import {
     GetRemotePostQuerySchema,
     GetRemotePostsQuerySchema,
@@ -90,6 +91,7 @@ function queries(): Map<string, QueryDef> {
 
 const SCHEMAS: Record<string, z.ZodTypeAny> = {
     'dev.antiphony.audio.getPost': GetPostQuerySchema,
+    'dev.antiphony.audio.getPosts': GetPostsQuerySchema,
     'dev.antiphony.audio.getThread': GetThreadQuerySchema,
     'dev.antiphony.audio.listPosts': ListPostsQuerySchema,
     'dev.antiphony.audio.getPlaybackUrl': GetPlaybackUrlQuerySchema,
