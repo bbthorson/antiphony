@@ -11,6 +11,7 @@ import {
     RegisterDidXrpcRequestSchema,
     UnregisterDidXrpcRequestSchema,
 } from 'shared/api-codecs';
+import { GetPostsQuerySchema } from 'shared/types/audio';
 import { DeletePostRequestSchema } from 'shared/types/deletion';
 import { DidStringSchema } from 'shared/types/dids';
 import { ScopedSpaceKeySchema } from 'shared/types/spaces';
@@ -245,6 +246,31 @@ export function xrpcRoute(): Hono {
                 return c.json(xrpcError('RecordNotFound', `Post not found: ${parsed.value.id}`), 404);
             }
             return c.json(view);
+        },
+    );
+
+    // -----------------------------------------------------------------------
+    // Query: dev.antiphony.audio.getPosts
+    // -----------------------------------------------------------------------
+    // The batch twin of getPost for a tenant that keeps its own list of post
+    // ids. Tenant-only: unlike getPost there is no public projection, so a
+    // service token is required; the acting actor stays optional, and a
+    // viewer-less read gets the signed-out viewer state.
+    app.get(
+        `/${XRPC_NSID.GetPosts}`,
+        requireServiceToken(),
+        rateLimit(RATE_LIMITS.readAggregate),
+        rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
+        async (c) => {
+            // An array parameter is the name repeated: `?ids=…&ids=…`.
+            const parsed = parseInput(c, GetPostsQuerySchema, { ids: c.req.queries('ids') });
+            if (!parsed.ok) return parsed.response;
+            const posts = await servicesFor(c.env as Record<string, unknown> | undefined).audioPostService.getPostViews(
+                getOriginAppId(c),
+                parsed.value.ids,
+                c.get('viewerUid'),
+            );
+            return c.json({ posts });
         },
     );
 

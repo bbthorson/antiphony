@@ -19,6 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const audioPostService = {
     createPost: vi.fn(),
     getPostView: vi.fn(),
+    getPostViews: vi.fn(),
     getReplies: vi.fn(),
     getPostsForAuthor: vi.fn(),
     getRepliesByRootAuthor: vi.fn(),
@@ -312,6 +313,74 @@ describe('dev.antiphony.audio.getPost', () => {
         const body = await res.json();
         expect(body.error).toBe('InvalidRequest');
         expect(body.message).toContain('id');
+    });
+});
+
+// ---------------------------------------------------------------------------
+
+describe('dev.antiphony.audio.getPosts', () => {
+    const GET_POSTS = '/xrpc/dev.antiphony.audio.getPosts';
+    const ids = (...list: string[]) => list.map((id) => `ids=${encodeURIComponent(id)}`).join('&');
+    const POST_2 = { ...VIEW, uri: 'at://did:web:test-app.example/dev.antiphony.audio.post/p2' };
+
+    it('reads a repeated `ids` parameter and answers the bare `{ posts }` in service order', async () => {
+        audioPostService.getPostViews.mockResolvedValueOnce([POST_2, VIEW]);
+
+        const res = await app().request(`${GET_POSTS}?${ids('p2', 'p1')}`, { headers: authHeaders() });
+
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body).not.toHaveProperty('success');
+        expect(body.posts.map((p: { uri: string }) => p.uri)).toEqual([POST_2.uri, VIEW.uri]);
+        // Tenancy from the credential; the acting actor is the viewer.
+        expect(audioPostService.getPostViews).toHaveBeenCalledWith(TENANT_DID, ['p2', 'p1'], 'u1');
+    });
+
+    it('takes a single `ids` on its own, and reads viewer-less without an acting actor', async () => {
+        audioPostService.getPostViews.mockResolvedValueOnce([VIEW]);
+
+        const res = await app().request(`${GET_POSTS}?ids=p1`, { headers: anonHeaders() });
+
+        expect(res.status).toBe(200);
+        expect(audioPostService.getPostViews).toHaveBeenCalledWith(TENANT_DID, ['p1'], null);
+    });
+
+    it('answers an empty list, not an error, when none of the posts is there', async () => {
+        audioPostService.getPostViews.mockResolvedValueOnce([]);
+
+        const res = await app().request(`${GET_POSTS}?${ids('gone')}`, { headers: authHeaders() });
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ posts: [] });
+    });
+
+    it('fails the call, rather than leaving posts out, when the read fails', async () => {
+        audioPostService.getPostViews.mockRejectedValueOnce(new Error('db down'));
+
+        const res = await app().request(`${GET_POSTS}?${ids('p1')}`, { headers: authHeaders() });
+
+        expect(res.status).toBeGreaterThanOrEqual(500);
+        expect(await res.json()).not.toHaveProperty('posts');
+    });
+
+    it('400s as InvalidRequest with no ids, or more than 25', async () => {
+        const none = await app().request(GET_POSTS, { headers: authHeaders() });
+        expect(none.status).toBe(400);
+        expect((await none.json()).error).toBe('InvalidRequest');
+
+        const many = Array.from({ length: 26 }, (_, i) => `p${i}`);
+        const over = await app().request(`${GET_POSTS}?${ids(...many)}`, { headers: authHeaders() });
+        expect(over.status).toBe(400);
+        expect((await over.json()).message).toContain('ids');
+        expect(audioPostService.getPostViews).not.toHaveBeenCalled();
+    });
+
+    it('401s a caller with no service credential: there is no public projection', async () => {
+        const res = await app().request(`${GET_POSTS}?${ids('p1')}`);
+
+        expect(res.status).toBe(401);
+        expect((await res.json()).error).toBe('AuthenticationRequired');
+        expect(audioPostService.getPostViews).not.toHaveBeenCalled();
     });
 });
 

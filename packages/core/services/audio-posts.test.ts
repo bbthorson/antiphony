@@ -29,6 +29,7 @@ function makeDeps(overrides: Partial<AudioPostDependencies> = {}): AudioPostDepe
         getAppDid: vi.fn((originAppId: string) => appDidFor(originAppId)),
         savePost: vi.fn(async (r: AudioPostRecord) => { saved.push(r); }),
         getPostById: vi.fn(async () => null),
+        getPostsByIds: vi.fn(async () => []),
         queryByAuthor: vi.fn(async () => []),
         queryByRootAuthor: vi.fn(async () => []),
         queryReplies: vi.fn(async () => []),
@@ -460,6 +461,53 @@ describe('getPostView / getReplies pass-through', () => {
         const svc = new AudioPostService(deps);
         await svc.getReplies('vox-pop', 'at://u1/dev.antiphony.audio.post/root', null, { limit: 10 });
         expect(deps.queryReplies).toHaveBeenCalledWith('vox-pop', 'at://u1/dev.antiphony.audio.post/root', { limit: 10 });
+    });
+});
+
+describe('getPostViews', () => {
+    const record = (id: string): AudioPostRecord =>
+        ({
+            id, originAppId: 'vox-pop', authorId: 'creator', kind: 'prompt',
+            text: `prompt ${id}`, embed: AUDIO_EMBED, createdAt: new Date('2026-06-26T00:00:00Z'),
+        }) as AudioPostRecord;
+
+    it('answers views in request order, leaves out the missing, and reads once', async () => {
+        // The store answers in its own order; the service restores the caller's.
+        const deps = makeDeps({ getPostsByIds: vi.fn(async () => [record('p3'), record('p1')]) });
+        const svc = new AudioPostService(deps);
+
+        const views = await svc.getPostViews('vox-pop', ['p1', 'gone', 'p3', 'p1'], 'viewer-1');
+
+        expect(views.map((v) => v.record.text)).toEqual(['prompt p1', 'prompt p3']);
+        expect(deps.getPostsByIds).toHaveBeenCalledTimes(1);
+        expect(deps.getPostsByIds).toHaveBeenCalledWith('vox-pop', ['p1', 'gone', 'p3']);
+        expect(deps.getTranscriptsBySubjectUris).toHaveBeenCalledTimes(1);
+        expect(deps.getPostById).not.toHaveBeenCalled();
+    });
+
+    it('carries the same viewer state getPostView does', async () => {
+        const deps = makeDeps({
+            getPostsByIds: vi.fn(async () => [record('p1')]),
+            getPostById: vi.fn(async () => record('p1')),
+        });
+        const svc = new AudioPostService(deps);
+        for (const viewer of ['creator', 'someone-else', null]) {
+            const [batched] = await svc.getPostViews('vox-pop', ['p1'], viewer);
+            expect(batched).toEqual(await svc.getPostView('vox-pop', 'p1', viewer));
+        }
+    });
+
+    it('answers [] without a read when no ids are asked for', async () => {
+        const deps = makeDeps();
+        const svc = new AudioPostService(deps);
+        expect(await svc.getPostViews('vox-pop', [], null)).toEqual([]);
+        expect(deps.getPostsByIds).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failed read rather than reporting posts missing', async () => {
+        const deps = makeDeps({ getPostsByIds: vi.fn(async () => { throw new Error('db down'); }) });
+        const svc = new AudioPostService(deps);
+        await expect(svc.getPostViews('vox-pop', ['p1'], null)).rejects.toThrow('db down');
     });
 });
 

@@ -146,6 +146,30 @@ export function audioPostDependenciesContract(name: string, hooks: ContractHooks
             });
         });
 
+        describe('getPostsByIds', () => {
+            const sorted = (records: AudioPostRecord[]) => records.map((p) => p.id).sort();
+
+            it('reads back every post asked for that this tenant holds', async () => {
+                await deps.savePost(post({ id: '3kpost2aaaaa1' }));
+                await deps.savePost(reply('3kpost2aaaaa2'));
+                const read = await deps.getPostsByIds(TENANT, ['3kpost2aaaaa2', '3kpost2aaaaa1']);
+                expect(sorted(read)).toEqual(['3kpost2aaaaa1', '3kpost2aaaaa2']);
+                expect(read.find((p) => p.id === '3kpost2aaaaa2')).toEqual(reply('3kpost2aaaaa2'));
+            });
+
+            it('leaves out ids that do not exist, blank ids, and another tenant’s posts', async () => {
+                await deps.savePost(post({ id: '3kpost2aaaaa1' }));
+                await deps.savePost(post({ id: '3kpost2aaaaa2', originAppId: OTHER }));
+                const read = await deps.getPostsByIds(TENANT, ['3kpost2aaaaa1', '3kpost2aaaaa2', '3knothere2aaa', '']);
+                expect(sorted(read)).toEqual(['3kpost2aaaaa1']);
+                expect(await deps.getPostsByIds(OTHER, ['3kpost2aaaaa1'])).toEqual([]);
+            });
+
+            it('answers an empty list for no ids', async () => {
+                expect(await deps.getPostsByIds(TENANT, [])).toEqual([]);
+            });
+        });
+
         describe('patchProcessingState', () => {
             it('merges a patch over the stored state, leaving sibling stages alone', async () => {
                 await deps.savePost(post({ processing: { transcribe: 'pending', waveform: 'pending', updatedAt: day(1) } }));

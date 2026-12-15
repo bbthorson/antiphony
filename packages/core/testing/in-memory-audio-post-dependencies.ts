@@ -119,6 +119,13 @@ export function inMemoryAudioPostDependencies(
             return found && found.originAppId === originAppId ? clone(found) : null;
         },
 
+        async getPostsByIds(originAppId, ids) {
+            return [...new Set(ids)]
+                .map((id) => posts.get(id))
+                .filter((p): p is AudioPostRecord => p !== undefined && p.originAppId === originAppId)
+                .map(clone);
+        },
+
         async getPublicPostById(id) {
             if (!id?.trim()) return null;
             const found = posts.get(id);

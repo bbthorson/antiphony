@@ -420,4 +420,34 @@ export const PostListViewSchema = z.object({
 });
 export type PostListView = z.infer<typeof PostListViewSchema>;
 
+/**
+ * The most ids one `dev.antiphony.audio.getPosts` call takes: the same cap as
+ * `MAX_REMOTE_POSTS_BATCH` and `app.bsky.feed.getPosts`.
+ */
+export const MAX_POSTS_BATCH = 25;
+
+/**
+ * `dev.antiphony.audio.getPosts` parameters, as the query string parses:
+ * `ids` is the parameter repeated (`?ids=…&ids=…`), so a single value arrives
+ * as a string and is lifted to a one-item list.
+ */
+export const GetPostsQuerySchema = z.object({
+    ids: z.preprocess(
+        (value) => (typeof value === 'string' ? [value] : value),
+        z.array(z.string().min(1).max(512)).min(1).max(MAX_POSTS_BATCH),
+    ),
+});
+export type GetPostsQuery = z.infer<typeof GetPostsQuerySchema>;
+
+/**
+ * `dev.antiphony.audio.getPosts`: the tenant's hosted posts among the ids
+ * asked for, in request order. Each is the view `getPost` returns for the same
+ * acting actor. An id that is missing, deleted, or another tenant's is left
+ * out; a failed read is an error, never an omission.
+ */
+export const PostsViewSchema = z.object({
+    posts: z.array(AudioPostViewSchema),
+});
+export type PostsView = z.infer<typeof PostsViewSchema>;
+
 // #endregion

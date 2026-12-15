@@ -40,7 +40,7 @@ adapter and lexicon tooling that exist), [`cross-repo-design.md`](./cross-repo-d
 ## 2. What exists
 
 - **Nineteen methods** in `apps/core-api/src/adapters/inbound/xrpc/` (five when this was written):
-  for hosted posts, `dev.antiphony.audio.getPost`, `getThread`, `listPosts`, `getPlaybackUrl` (queries),
+  for hosted posts, `dev.antiphony.audio.getPost`, `getPosts`, `getThread`, `listPosts`, `getPlaybackUrl` (queries),
   `createPost`, `reprocessPost`, `uploadAudio`, `deletePost` and `eraseAuthor` (procedures); for remote posts, `getRemotePost`,
   `getRemoteThread`, `listRemotePosts`, `getRemotePosts` (queries), `registerPost`,
   `reprocessRemotePost`, `unregisterPost` and `recheckRemoteSpace` (procedures);
@@ -79,6 +79,7 @@ adapter and lexicon tooling that exist), [`cross-repo-design.md`](./cross-repo-d
 | Method | Type | Replaces | Auth tier (§4.1) | State |
 | :--- | :--- | :--- | :--- | :--- |
 | `dev.antiphony.audio.getPost` | query | `GET /posts/{id}` | tenant; public for flat posts (D-2) | exists |
+| `dev.antiphony.audio.getPosts` | query | none, XRPC-only (a fan-out of `getPost`) | tenant; acting actor optional | exists (0.12.4); the local twin of `getRemotePosts`, up to 25 ids, missing ones left out |
 | `dev.antiphony.audio.getThread` | query | thread reads | tenant; public for flat posts | exists |
 | `dev.antiphony.audio.listPosts` | query | `GET /posts` (`kind`, `rootAuthor`, cursor) | tenant + acting actor | exists |
 | `dev.antiphony.audio.listReplies` | query | `GET /posts/{id}/replies` | tenant | new, or folded into `getThread` (D-6) |

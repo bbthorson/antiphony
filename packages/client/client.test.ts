@@ -65,6 +65,23 @@ describe('createAntiphonyClient', () => {
         expect(listUrl.searchParams.get('cursor')).toBe('c1');
     });
 
+    it('serializes a repeated ids array and the acting actor on getPosts', async () => {
+        const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ posts: [] })));
+        const client = createAntiphonyClient({
+            baseUrl: 'https://api.antiphony.dev',
+            signServiceAuth: async () => 'jwt',
+            fetch: fetchMock,
+        });
+
+        const out = await client.getPosts(['p2', 'p1'], { actor: 'u1' });
+        expect(out).toEqual({ posts: [] });
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        const calledUrl = new URL(url);
+        expect(calledUrl.pathname).toBe('/xrpc/dev.antiphony.audio.getPosts');
+        expect(calledUrl.searchParams.getAll('ids')).toEqual(['p2', 'p1']);
+        expect(new Headers(init.headers).get('x-antiphony-acting-actor')).toBe('u1');
+    });
+
     it('uploads raw audio bytes with optional space query params and Idempotency-Key', async () => {
         const fetchMock = vi.fn().mockResolvedValue(
             jsonRes({
