@@ -266,6 +266,10 @@
 	// first, so URLs signed in the last hour keep playing, and remove it an
 	// hour after (specs/playback-signing-with-service-did.md § 3).
 	"vars": {
+		// Names this Worker in error reports (`serviceContext.service`,
+		// packages/shared/observability/report-error.ts). Unset, every report
+		// says `unknown`: the other source, K_SERVICE, is set only on Cloud Run.
+		"SERVICE_NAME": "antiphony-core-api",
 		"ANTIPHONY_PUBLIC_BASE_URL": "https://api.antiphony.dev",
 		"ANTIPHONY_R2_BUCKET": "antiphony-r2-bucket",
 		"ANTIPHONY_PDS_HOST": "api.antiphony.dev",
