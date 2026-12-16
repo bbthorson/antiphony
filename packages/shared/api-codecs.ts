@@ -131,7 +131,7 @@ export type EraseAuthorRequest = z.infer<typeof EraseAuthorRequestSchema>;
 
 /** `dev.antiphony.audio.eraseAuthor`: XRPC procedure input (carries `authorId` in the body). */
 export const EraseAuthorXrpcRequestSchema = EraseAuthorRequestSchema.extend({
-  authorId: z.string().min(1),
+  authorId: z.string().min(1).max(512),
 });
 export type EraseAuthorXrpcRequest = z.infer<typeof EraseAuthorXrpcRequestSchema>;
 

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { RepoResult } from '@antiphony/core/ports/public-repo';
 import { didPlcToUrl, didWebToUrl } from '../../../lib/app-did.js';
 
@@ -13,10 +14,20 @@ const DOC_TIMEOUT_MS = 5_000;
 /** How long a resolved document is reused within one isolate. */
 const DOC_CACHE_MS = 10 * 60 * 1000;
 
-export interface DidDocument {
-    id?: unknown;
-    service?: { id?: unknown; type?: unknown; serviceEndpoint?: unknown }[];
-}
+const DidDocumentSchema = z.object({
+    id: z.unknown().optional(),
+    service: z
+        .array(
+            z.object({
+                id: z.unknown().optional(),
+                type: z.unknown().optional(),
+                serviceEndpoint: z.unknown().optional(),
+            }),
+        )
+        .optional(),
+});
+
+export type DidDocument = z.infer<typeof DidDocumentSchema>;
 
 export interface DidDocumentResolverOptions {
     fetchImpl?: typeof fetch;
@@ -48,8 +59,11 @@ export function didDocumentResolver(opts: DidDocumentResolverOptions = {}): (did
         }
         if (!res.ok) return { ok: false, kind: 'unreachable', reason: `DID document answered ${res.status}` };
 
-        const doc = (await res.json().catch(() => null)) as DidDocument | null;
-        if (!doc || doc.id !== did) return { ok: false, kind: 'unreachable', reason: 'DID document is not for this DID' };
+        const parsed = DidDocumentSchema.safeParse(await res.json().catch(() => null));
+        if (!parsed.success || parsed.data.id !== did) {
+            return { ok: false, kind: 'unreachable', reason: 'DID document is not for this DID' };
+        }
+        const doc = parsed.data;
         cache.set(did, { doc, at: now() });
         return { ok: true, value: doc };
     };
