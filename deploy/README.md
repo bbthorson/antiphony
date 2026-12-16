@@ -107,7 +107,7 @@ with its own copy of `DATABASE_URL`.
 namespaces in Actions. An id added as a secret leaves `vars.CLOUDFLARE_ACCOUNT_ID` empty while
 the settings page looks complete.
 
-**The token needs more than `Workers Scripts:Edit`.** `wrangler deploy` checks every binding
+**Use an Account API Token** (Manage Account → Account API Tokens; a User API Token gets a `403` pushing container images to Cloudflare's registry). **The token needs more than `Workers Scripts:Edit`.** `wrangler deploy` checks every binding
 in the config against the API before it uploads anything, and stops at the first one that
 fails. Grant the whole set at once, or a too-narrow token reveals its gaps one red build at a
 time:
@@ -115,6 +115,8 @@ time:
 | Account permission | Why |
 | :--- | :--- |
 | `Workers Scripts:Edit` | Upload the script |
+| `Workers Containers:Edit` | Deploy the `AudioRenditionContainer` container |
+| `Cloudchamber:Edit` | Push container images to Cloudflare's registry |
 | `Workers R2 Storage:Edit` | The `BLOBS` binding |
 | `Workers KV Storage:Edit` | The `PIN_CACHE` binding |
 | `Queues:Edit` | The producer and consumer bindings |
