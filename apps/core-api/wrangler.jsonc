@@ -318,27 +318,6 @@
 		// POST /xrpc/dev.antiphony.tenant.register and authenticate with
 		// AT Protocol inter-service JWTs signed by their #atproto key.
 		"ANTIPHONY_ALLOWED_APP_DIDS": "did:web:did.voxpop.audio,did:web:did.bardcast.app",
-		// The transcode backend for on-demand renditions (apps/audio-rendition).
-		// Set 2026-08-18, when that service first deployed successfully — before
-		// then this was deliberately ABSENT, which is a supported state: the audio
-		// proxy serves renditions that already exist and 404s the rest.
-		//
-		// ⚠️ A PLACEHOLDER IS NOT ABSENT, and this is the field that proved it.
-		// `renditionServiceConfig()` checks only that the value is non-empty, so
-		// `…-REPLACE_ME.us-east4.run.app` — which shipped here until 2026-08-17 —
-		// counted as configured: every mp3 miss fetched a host that does not
-		// resolve, waited, logged `[rendition] service unreachable`, and 404ed
-		// anyway. If this URL ever needs to change, change it to a real one or
-		// remove it; never to a marker.
-		//
-		// It and SYSTEM_AUTH_TOKEN go together: a URL with no token is the same
-		// failure wearing a 401. Both are present as of this change.
-		//
-		// Since the move to Containers this is the FALLBACK: the container
-		// binding wins once its secrets are set (§ Containers above). Remove
-		// this var, then delete the Cloud Run service, once `/health` reports
-		// `rendition.backend: "container"` — specs/rendition-on-containers.md § 3.
-		"ANTIPHONY_RENDITION_SERVICE_URL": "https://antiphony-audio-rendition-op5avwkdfa-uk.a.run.app",
 		"NODE_ENV": "production",
 		"LOG_LEVEL": "info",
 

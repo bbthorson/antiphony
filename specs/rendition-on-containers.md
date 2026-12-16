@@ -1,7 +1,8 @@
 # audio-rendition on Cloudflare Containers
 
-**Status:** partial, 2026-12-16. The code and config are built and deploy with core-api; the
-cutover (§ 3) is an operator step that has not been taken, so Cloud Run still serves until it is.
+**Status:** complete, 2026-12-16. Cut over to the Cloudflare Container (`GET /health` reports
+`rendition.backend: "container"`), Cloud Run fallback URL and workflow removed. Remaining
+operator step: delete the `antiphony-core` GCP project in Google Cloud.
 
 ## 1. Why
 
