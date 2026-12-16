@@ -162,14 +162,25 @@ signed with the service auth Antiphony already has. No license files.
   ([`audio-service-and-groups.md`](audio-service-and-groups.md)), so that product would be a third
   one, and it would be a natural home for a carrier's identity layer.
 
-## 7. Open questions
+## 7. Decisions and open questions
 
-1. **Does Antiphony need proprietary code at all?** OCV says an open-core company must have
-   proprietary IP to monetise. Antiphony's revenue is hosted usage, which is closer to open source
-   plus a managed service. The § 5 candidates are where proprietary code would come from if it is
-   needed; whether it is needed is a business decision, not a placement one.
-2. **The hosted free allowance:** how many standard minutes and how many GB before a bill.
-3. **Rendition storage:** mp3 renditions and waveforms can be derived again. Evict them under a
-   storage budget rather than bill for them?
-4. **Bring your own key:** worth building the per-tenant secret store, or wait until a tenant asks?
-5. **An open denoiser (§ 4.2):** RNNoise first, or straight to DeepFilterNet?
+Decided 2026-12-16 (Brad):
+
+1. **Open source plus a managed service, not open core, for Antiphony.** Revenue is the hosted
+   meters (§ 2). The § 5 list stays a list of candidates, and nothing is built for it ahead of a
+   customer. This is the one place Antiphony departs from OCV's model, deliberately: OCV holds
+   that an open-core company needs proprietary IP to sell, and Antiphony's answer is that it sells
+   running the infrastructure, not the code.
+2. **Bring your own key waits until a tenant asks** (§ 4.3, option 3). No per-tenant secret store
+   until then.
+3. **The open denoiser is RNNoise** through ffmpeg's `arnndn` filter (§ 4.2). DeepFilterNet only
+   if RNNoise is not good enough in practice.
+4. **The hosted allowance is not set yet;** it is set when billing is built.
+
+Still open:
+
+- **Storage of derived audio.** Mp3 renditions and waveforms can be derived again and are
+  candidates for eviction under a storage budget. Canonical blobs are a different matter: they are
+  addressed by CID, AT Protocol records point at them, and deleting one breaks every record that
+  references it. Storage policy for canonical blobs needs its own decision, coupled to
+  [`deletion.md`](deletion.md), before any of it is billed or evicted.
