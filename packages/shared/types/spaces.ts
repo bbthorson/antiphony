@@ -83,7 +83,7 @@ export const SpacePlacementSchema = SpaceKeySchema.extend({
      * atproto-authority-model.md D8). Sealed into the URI. The person who
      * recorded it is also the `authorId` / `authorDid` facets beside it.
      */
-    authorSegment: z.string().max(2048).regex(/^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/, 'Must be a DID'),
+    authorSegment: DidStringSchema,
 });
 export type SpacePlacement = z.infer<typeof SpacePlacementSchema>;
 

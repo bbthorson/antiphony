@@ -314,14 +314,15 @@ export function xrpcRoute(): Hono {
                     cursorId: cursor,
                 });
 
+                const nextCursor =
+                    replies.length > 0 && replies.length === limit
+                        ? rkeyFromUri(replies[replies.length - 1].uri)
+                        : undefined;
                 return c.json({
                     parent,
                     replies,
                     // Only a full, non-empty page can have a next one behind it.
-                    cursor:
-                        replies.length > 0 && replies.length === limit
-                            ? rkeyFromUri(replies[replies.length - 1].uri)
-                            : null,
+                    ...(nextCursor ? { cursor: nextCursor } : {}),
                 });
             }
 
@@ -338,13 +339,14 @@ export function xrpcRoute(): Hono {
                 limit,
                 cursorId: cursor,
             });
+            const nextCursor =
+                replies.length > 0 && replies.length === limit
+                    ? rkeyFromUri(replies[replies.length - 1].uri)
+                    : undefined;
             return c.json({
                 parent,
                 replies,
-                cursor:
-                    replies.length > 0 && replies.length === limit
-                        ? rkeyFromUri(replies[replies.length - 1].uri)
-                        : null,
+                ...(nextCursor ? { cursor: nextCursor } : {}),
             });
         },
     );

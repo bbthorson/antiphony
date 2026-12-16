@@ -13,6 +13,7 @@ import {
     ListPostsQuerySchema,
 } from './index.js';
 import { GetPostsQuerySchema } from 'shared/types/audio';
+import { ScopedSpaceKeySchema } from 'shared/types/spaces';
 import {
     GetRemotePostQuerySchema,
     GetRemotePostsQuerySchema,
@@ -49,6 +50,8 @@ interface LexParam {
 const SAMPLE_BY_FORMAT: Record<string, string> = {
     did: 'did:plc:abcdefghijklmnopqrstuvwx',
     'at-uri': 'at://did:plc:abcdefghijklmnopqrstuvwx/dev.antiphony.audio.post/3kremote00001',
+    nsid: 'game.bardcast.space.campaign',
+    'record-key': '3kspace000001',
 };
 
 /**
@@ -100,6 +103,7 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
     'dev.antiphony.audio.getRemotePosts': GetRemotePostsQuerySchema,
     'dev.antiphony.audio.getRemotePost': GetRemotePostQuerySchema,
     'dev.antiphony.audio.getRemoteThread': GetRemoteThreadQuerySchema,
+    'dev.antiphony.space.getSpace': ScopedSpaceKeySchema,
     'dev.antiphony.tenant.getDid': GetDidQuerySchema,
     'dev.antiphony.tenant.listDids': ListDidsQuerySchema,
 };

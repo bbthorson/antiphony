@@ -406,7 +406,7 @@ describe('dev.antiphony.audio.getThread', () => {
         });
     });
 
-    it('returns a null cursor on a short page', async () => {
+    it('omits cursor on a short page', async () => {
         vi.mocked(audioPostService.getPostView).mockResolvedValueOnce(asView(VIEW));
         vi.mocked(audioPostService.getReplies).mockResolvedValueOnce([asView(REPLY)!]);
 
@@ -414,7 +414,7 @@ describe('dev.antiphony.audio.getThread', () => {
             headers: anonHeaders(),
         });
 
-        expect((await res.json()).cursor).toBeNull();
+        expect('cursor' in (await res.json())).toBe(false);
     });
 
     it('returns the last rkey as the cursor on a full page', async () => {

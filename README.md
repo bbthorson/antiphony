@@ -83,7 +83,7 @@ Further reading:
 | `apps/docs` (`@antiphony/docs`) | Astro/Starlight docs site, deployed to the `antiphony-docs` Worker (see `wrangler.jsonc`). |
 | `apps/audio-rendition` (`@antiphony/audio-rendition`) | The one service that is not a Worker: an ffmpeg container on Cloud Run that derives renditions into R2 and backs the `trim` / `waveform` stages. |
 | `apps/reference` (`@antiphony/reference`) | Minimal Vite/React reference client that drives the published contract end to end. |
-| `lexicons/dev/antiphony/` | AT Protocol lexicon definitions (`audio.*`, `embed.*`, `actor.profile`, `tenant.*`), records and XRPC methods. The source of truth for the contract. |
+| `lexicons/dev/antiphony/` | AT Protocol lexicon definitions (`audio.*`, `embed.*`, `actor.profile`, `space.*`, `tenant.*`), records and XRPC methods. The source of truth for the contract. |
 
 ## Commands
 

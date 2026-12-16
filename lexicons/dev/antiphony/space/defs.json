@@ -1,0 +1,61 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.space.defs",
+    "description": "Shared view and policy types for Antiphony permissioned spaces.",
+    "defs": {
+        "spaceView": {
+            "type": "object",
+            "description": "A permissioned space owned by the calling tenant.",
+            "required": ["type", "skey", "uri", "authority", "readPolicy", "writePolicy", "createdAt", "updatedAt"],
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "format": "nsid",
+                    "maxLength": 317,
+                    "description": "The space type NSID (e.g. game.bardcast.space.campaign)."
+                },
+                "skey": {
+                    "type": "string",
+                    "format": "record-key",
+                    "maxLength": 512,
+                    "description": "The space key in AT Protocol record-key syntax."
+                },
+                "uri": {
+                    "type": "string",
+                    "description": "The space reference: at:space/{authority}/{type}/{skey}."
+                },
+                "authority": {
+                    "type": "string",
+                    "format": "did",
+                    "maxLength": 2048,
+                    "description": "The space authority DID (the tenant's app DID or a registered DID)."
+                },
+                "readPolicy": {
+                    "type": "string",
+                    "knownValues": ["public", "member-list", "managing-app"],
+                    "description": "Who may read posts and audio in this space."
+                },
+                "writePolicy": {
+                    "type": "string",
+                    "knownValues": ["public", "member-list", "managing-app"],
+                    "description": "Who may write posts and audio in this space."
+                },
+                "managingAppEndpoint": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Optional HTTPS endpoint called for managing-app access checks."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "ISO 8601 creation timestamp."
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "format": "datetime",
+                    "description": "ISO 8601 last-update timestamp."
+                }
+            }
+        }
+    }
+}

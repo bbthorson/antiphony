@@ -178,11 +178,13 @@ export const xrpcErrorHandler: ErrorHandler = (error, c) => {
         );
     }
 
-    // 2. Zod throws from `.parse()`. Handlers here use `.safeParse` and shape
-    //    their own 400s, so this is the backstop rather than the common path.
+    // 2. Uncaught ZodError is an internal/DB/upstream schema mismatch — every
+    //    inbound handler uses `.safeParse()` for client 400s. Report it as a
+    //    500 crash and never misclassify it as a client InvalidRequest.
     if (error instanceof z.ZodError) {
-        logger.warn({ ...meta, issues: error.issues }, 'validation error');
-        return c.json(xrpcError('InvalidRequest', 'Payload failed schema validation'), 400);
+        logger.error({ ...meta, issues: error.issues }, 'internal schema mismatch (ZodError outside request validation)');
+        reportError(error, meta);
+        return c.json(xrpcError('InternalServerError', 'An unexpected error occurred'), 500);
     }
 
     // 3. Malformed request body — the client's fault, so 400 not 500.

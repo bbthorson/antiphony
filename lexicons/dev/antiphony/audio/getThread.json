@@ -48,7 +48,7 @@
                         },
                         "cursor": {
                             "type": "string",
-                            "description": "Cursor for the next page. Absent or null on the last page — set only when this page was full."
+                            "description": "Cursor for the next page. Absent on the last page — set only when this page was full."
                         }
                     }
                 }

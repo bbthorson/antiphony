@@ -4,5 +4,5 @@
  * Served by `GET /` and `GET /xrpc/dev.antiphony.server.describeServer`.
  */
 export const SERVICE_INFO = {
-    version: '0.12.4',
+    version: '0.12.5',
 } as const;

@@ -8,6 +8,31 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.5] — 2026-12-16
+
+Schema and API contract audit hardening: adds missing AT Protocol lexicon definitions for the
+existing `dev.antiphony.space.*` methods, brings `getThread` pagination into Lexicon v1 compliance,
+and prevents internal database schema errors from being misclassified as client `400` responses.
+
+### Added
+
+- **`lexicons/dev/antiphony/space/`**: formal AT Protocol lexicon documents for
+  `dev.antiphony.space.defs` (`#spaceView`), `dev.antiphony.space.getSpace`,
+  `dev.antiphony.space.putSpace`, and `dev.antiphony.space.deleteSpace`, covered by
+  `lexicon-parity.test.ts` and `lexicon-params.test.ts` plus a new completeness guard asserting
+  every `XRPC_NSID` has a lexicon file.
+
+### Fixed
+
+- **`dev.antiphony.audio.getThread`**: omits `cursor` on the final page instead of emitting
+  `cursor: null`, conforming to AT Protocol Lexicon v1 and matching `listPosts`, `getRemoteThread`,
+  `listRemotePosts`, and `listDids`.
+- **Uncaught `ZodError` handling**: `xrpcErrorHandler` and REST `errorHandler` now treat uncaught
+  `z.ZodError` as `500 InternalServerError` (and report to Error Reporting) rather than `400`, and
+  `space-dependencies.ts` / `did-registry-dependencies.ts` use `.safeParse()` on Postgres rows.
+- **`@antiphony/shared`**: `TenantViewSchema.webhookUrl` now uses `httpsUrl().max(2048)` and
+  `SpacePlacementSchema.authorSegment` reuses `DidStringSchema`.
+
 ## [0.12.4] — 2026-12-15
 
 A batch read for hosted posts ([#301](https://github.com/bbthorson/antiphony/issues/301)).

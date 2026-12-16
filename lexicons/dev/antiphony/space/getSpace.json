@@ -1,0 +1,45 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.space.getSpace",
+    "description": "Fetch one of the calling tenant's permissioned spaces.",
+    "defs": {
+        "main": {
+            "type": "query",
+            "description": "Returns a space owned by the calling tenant. Absent authority defaults to the tenant's app DID.",
+            "parameters": {
+                "type": "params",
+                "required": ["type", "skey"],
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "format": "nsid",
+                        "maxLength": 317,
+                        "description": "The space type NSID."
+                    },
+                    "skey": {
+                        "type": "string",
+                        "format": "record-key",
+                        "maxLength": 512,
+                        "description": "The space key."
+                    },
+                    "authority": {
+                        "type": "string",
+                        "format": "did",
+                        "maxLength": 2048,
+                        "description": "Optional registered authority DID; defaults to the calling tenant's app DID."
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "ref",
+                    "ref": "dev.antiphony.space.defs#spaceView"
+                }
+            },
+            "errors": [
+                { "name": "RecordNotFound" }
+            ]
+        }
+    }
+}
