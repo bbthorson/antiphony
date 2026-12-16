@@ -2,6 +2,13 @@ name: Deploy audio-rendition
 
 # Ships apps/audio-rendition to Cloud Run.
 #
+# ── Kept only until the Containers cutover ────────────────────────────────────
+# The same image now also ships as a Cloudflare Container, built by deploy.yml
+# from apps/core-api/wrangler.jsonc. This Cloud Run service stays as core-api's
+# fallback backend until /health reports `rendition.backend: "container"`; then
+# this workflow, the service and the GCP project are deleted. Runbook:
+# specs/rendition-on-containers.md § 3.
+#
 # ── Why this one is a container and core-api is not ───────────────────────────
 # It spawns `ffmpeg`, and no Workers runtime can spawn a subprocess. See
 # specs/archive/cloudflare-migration.md § The ffmpeg problem for why one small container

@@ -148,7 +148,7 @@ const view = await client.getPost(postId);
 :::note[Playback works locally now]
 `embed.url` points at the **audio proxy** — `GET /api/v1/audio?url=blobs/…`, which streams bytes directly out of R2 — so `wrangler dev`'s simulated R2 serves it like any other object.
 
-Two enrichment stages still need `apps/audio-rendition`: without `ANTIPHONY_RENDITION_SERVICE_URL`, `trim` and `waveform` settle `skipped`. See [Configuration § audio enrichment](/self-hosting/configuration/#audio-enrichment).
+`trim`, `waveform` and RNNoise `denoise` run in `apps/audio-rendition`, which `wrangler.jsonc` runs as a Cloudflare Container. `wrangler dev` builds its image, so it needs Docker; without Docker, run `wrangler dev --enable-containers=false` and those stages settle `skipped`. See [Configuration § audio enrichment](/self-hosting/configuration/#audio-enrichment).
 :::
 
 The fastest way to see this loop in a browser is the [reference app](/build-your-own/reference-app/), which ships a small BFF that holds the token for you.

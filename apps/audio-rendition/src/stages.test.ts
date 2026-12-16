@@ -6,10 +6,13 @@ vi.mock('./lib/ffmpeg.js', () => ({
     runFfmpeg,
 }));
 
-const { trim, waveform, TRIM_OUTPUT_MIME } = await import('./stages.js');
+const { trim, waveform, denoise, rnnoiseModelId, DEFAULT_RNNOISE_MODEL, TRIM_OUTPUT_MIME } = await import(
+    './stages.js'
+);
 
 beforeEach(() => {
     vi.resetAllMocks();
+    delete process.env.ANTIPHONY_RNNOISE_MODEL;
 });
 
 describe('trim', () => {
@@ -172,5 +175,50 @@ describe('waveform', () => {
         const result = await waveform(input);
 
         expect(result.peaks.length).toBeGreaterThan(0);
+    });
+});
+
+describe('denoise', () => {
+    const input = new Uint8Array([1, 2, 3]);
+
+    it('runs arnndn with the image model and encodes Opus/WebM mono', async () => {
+        runFfmpeg.mockResolvedValueOnce({ stdout: Buffer.from([4, 5]), stderr: '' });
+
+        const result = await denoise(input);
+
+        const args = runFfmpeg.mock.calls[0]![0] as string[];
+        expect(args).toContain(`arnndn=m=${DEFAULT_RNNOISE_MODEL}`);
+        expect(args.join(' ')).toContain('-ac 1 -c:a libopus -b:a 48k -f webm pipe:1');
+        expect(result).toEqual({ bytes: Buffer.from([4, 5]), mimeType: TRIM_OUTPUT_MIME, model: 'rnnoise/lq' });
+    });
+
+    it('uses ANTIPHONY_RNNOISE_MODEL, and reports the swapped model as its provenance', async () => {
+        process.env.ANTIPHONY_RNNOISE_MODEL = '/models/bd.rnnn';
+        runFfmpeg.mockResolvedValueOnce({ stdout: Buffer.from([1]), stderr: '' });
+
+        const result = await denoise(input);
+
+        expect(runFfmpeg.mock.calls[0]![0]).toContain('arnndn=m=/models/bd.rnnn');
+        expect(result.model).toBe('rnnoise/bd');
+    });
+
+    it('refuses a model path that would rewrite the filtergraph', async () => {
+        process.env.ANTIPHONY_RNNOISE_MODEL = '/m/x.rnnn,volume=10';
+
+        await expect(denoise(input)).rejects.toThrow('filtergraph syntax');
+        expect(runFfmpeg).not.toHaveBeenCalled();
+    });
+
+    it('throws rather than return an empty variant', async () => {
+        runFfmpeg.mockResolvedValueOnce({ stdout: Buffer.alloc(0), stderr: '' });
+
+        await expect(denoise(input)).rejects.toThrow('ffmpeg produced an empty denoised variant');
+    });
+});
+
+describe('rnnoiseModelId', () => {
+    it('names the model by its file stem', () => {
+        expect(rnnoiseModelId('/opt/rnnoise/lq.rnnn')).toBe('rnnoise/lq');
+        expect(rnnoiseModelId('custom')).toBe('rnnoise/custom');
     });
 });

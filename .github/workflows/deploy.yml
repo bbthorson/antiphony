@@ -53,6 +53,17 @@ name: Deploy core-api
 #
 # `CLOUDFLARE_API_TOKEN` is a repo secret with Workers Scripts:Edit, and
 # `CLOUDFLARE_ACCOUNT_ID` a repo variable (an identifier, not a credential).
+#
+# ── The audio-rendition container ships with this deploy ─────────────────────
+# wrangler.jsonc declares `AudioRenditionContainer`, so `wrangler deploy` builds
+# `apps/audio-rendition/Dockerfile` and pushes it to Cloudflare's registry before
+# uploading the Worker. That needs Docker on the runner (ubuntu-latest has it)
+# and a token that can also push container images (Containers:Edit). It also
+# makes this deploy slower than the "cheapest deploy in the repo" described
+# below — an image build, on a cold runner — hence the longer timeout. The
+# container also reads `R2_ACCOUNT_ID`, the same repo variable
+# deploy-audio-rendition.yml uses; its two R2 keys are Worker secrets. See
+# specs/rendition-on-containers.md.
 
 # ── Why `workflow_run` and not `push` ─────────────────────────────────────────
 # This used to run on `push` to master, which put it in a RACE with CI rather
@@ -114,7 +125,8 @@ jobs:
     deploy:
         name: check bundle · migrate · deploy · smoke
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        # 25, not 15: the deploy now builds the audio-rendition image too.
+        timeout-minutes: 25
         # Recorded as a deployment against the `production` environment, so
         # "what is live and since when" is answerable from the repo rather than from
         # a provider console. Deliberately carries NO protection rules: a required
@@ -210,9 +222,13 @@ jobs:
                   set -euo pipefail
                   npm run deploy -w @antiphony/core-api -- \
                     --var "COMMIT_SHA:${DEPLOY_SHA}" \
-                    --var "BUILD_TIME:${BUILD_TIME}"
+                    --var "BUILD_TIME:${BUILD_TIME}" \
+                    --var "R2_ACCOUNT_ID:${R2_ACCOUNT_ID}"
               env:
                   BUILD_TIME: ${{ steps.stamp.outputs.time }}
+                  # For the audio-rendition container's S3 endpoint. An account
+                  # identifier, not a credential.
+                  R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
                   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
                   CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 

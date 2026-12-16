@@ -58,7 +58,11 @@ const outdir = mkdtempSync(join(tmpdir(), 'antiphony-worker-'));
 try {
     execFileSync(
         'wrangler',
-        ['deploy', '--dry-run', '--outdir', outdir],
+        // `--containers-rollout=none`: since the ffmpeg service became a Cloudflare
+        // Container, wrangler builds its image even on a dry run, which needs
+        // Docker. This check is about the Worker bundle alone; CI builds the
+        // image separately (`docker build -f apps/audio-rendition/Dockerfile .`).
+        ['deploy', '--dry-run', '--containers-rollout=none', '--outdir', outdir],
         // `wrangler` from node_modules/.bin; inherit stderr so a genuine bundle
         // error is readable rather than swallowed into an exit code.
         { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, CI: '1' } },

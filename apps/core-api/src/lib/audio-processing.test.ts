@@ -51,17 +51,18 @@ afterEach(() => {
 });
 
 describe('processingCapabilities', () => {
-    it('reports both ffmpeg stages with a transcode backend and no API key', () => {
+    it('reports the ffmpeg stages, RNNoise denoise included, with a transcode backend and no API key', () => {
         // Trim and waveform need no PROVIDER key — they need a transcode
         // backend. Trim is what makes a variant change possible with no
         // transcriber present, the condition the recompute filter handles;
-        // waveform is what it recomputes.
+        // waveform is what it recomputes. Denoise is here too since RNNoise
+        // runs on the same backend: no vendor key needed.
         process.env.ANTIPHONY_RENDITION_SERVICE_URL = 'https://rendition.test';
         process.env.SYSTEM_AUTH_TOKEN = 'sys-tok-abc';
 
         expect(processingCapabilities()).toEqual({
             transcribe: false,
-            denoise: false,
+            denoise: true,
             trim: true,
             waveform: true,
             assess: false,

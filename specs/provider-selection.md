@@ -7,6 +7,10 @@ stated convention rather than one ad hoc env read. **No new service, no new
 network hop** — the routing seam already exists in `resolveProviders()`; this
 changes what it can express, not where it lives.
 
+A second denoiser, `rnnoise` (ffmpeg `arnndn` in `apps/audio-rendition`), joined `DENOISERS`
+on 2026-12-16 — see `specs/open-core-placement.md` § 4.2. It records `denoiseModel` as
+`rnnoise/<stem>` of the model file.
+
 Landed as described, with one addition noted inline: § 3.2 left the ElevenLabs
 denoiser's provenance value open, and it shipped as a fixed
 `elevenlabs/audio-isolation` rather than an env knob, because the endpoint

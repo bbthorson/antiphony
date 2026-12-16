@@ -3,6 +3,7 @@ import type {
     RenditionRequest,
     RenditionServicePort,
 } from '../../../ports/rendition-service.js';
+import { CONTAINER_ORIGIN, containerFetch, renditionContainer } from './container.js';
 
 /**
  * HTTP binding for `RenditionServicePort` — one authenticated POST at
@@ -38,11 +39,45 @@ import type {
  */
 const RENDER_TIMEOUT_MS = 8_000;
 
+/** How a request reaches the service: the network, or the container binding. */
+export type RenditionFetch = (input: string, init: RequestInit) => Promise<Response>;
+
 export interface RenditionServiceConfig {
     /** Base URL of the deployed service, no trailing slash. */
     baseUrl: string;
     /** The shared secret its `/render` route authenticates with. */
     systemAuthToken: string;
+    /**
+     * The transport. Absent means the global `fetch` over the network
+     * (`ANTIPHONY_RENDITION_SERVICE_URL`); the container binding supplies one
+     * that goes to a Durable Object instead (`container.ts`).
+     */
+    fetch?: RenditionFetch;
+    /** Which backend this is, for logs and `/health`. Absent means `url`. */
+    backend?: 'container' | 'url';
+}
+
+/**
+ * What the container backend needs before it is used, beyond the binding: the
+ * bearer, and R2 keys for `/render`'s writes (see `container.ts`
+ * § CONTAINER_ENV_KEYS).
+ *
+ * Requiring the R2 keys is what makes the cutover safe. Deploying the binding
+ * changes nothing until these are set as Worker secrets; until then the URL
+ * backend keeps serving, rather than every mp3 miss going to a container that
+ * cannot write its result.
+ */
+const CONTAINER_REQUIRED_ENV = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'] as const;
+
+/** The container backend's missing settings, or `[]` when it is ready. Ignores the binding. */
+export function containerBackendMissing(): string[] {
+    const missing: string[] = CONTAINER_REQUIRED_ENV.filter((key) => !process.env[key]?.trim());
+    if (!systemAuthTokenValue()) missing.push('SYSTEM_AUTH_TOKEN');
+    return missing;
+}
+
+function systemAuthTokenValue(): string | undefined {
+    return process.env.RENDITION_SERVICE_TOKEN?.trim() || process.env.SYSTEM_AUTH_TOKEN?.trim() || undefined;
 }
 
 /**
@@ -55,17 +90,30 @@ export interface RenditionServiceConfig {
 export function renditionServiceConfig():
     | { config: RenditionServiceConfig; missing?: undefined }
     | { config?: undefined; missing: string[] } {
+    // The container binding wins when it is bound AND ready. A bound but
+    // unready one falls through to the URL, so a deploy that adds the binding
+    // before its secrets exist keeps the old backend serving.
+    const ns = renditionContainer();
+    if (ns && containerBackendMissing().length === 0) {
+        return {
+            config: {
+                baseUrl: CONTAINER_ORIGIN,
+                systemAuthToken: systemAuthTokenValue()!,
+                fetch: containerFetch(ns),
+                backend: 'container',
+            },
+        };
+    }
+
     const baseUrl = process.env.ANTIPHONY_RENDITION_SERVICE_URL?.trim().replace(/\/+$/, '');
-    const systemAuthToken =
-        process.env.RENDITION_SERVICE_TOKEN?.trim() ||
-        process.env.SYSTEM_AUTH_TOKEN?.trim();
+    const systemAuthToken = systemAuthTokenValue();
 
     const missing: string[] = [];
     if (!baseUrl) missing.push('ANTIPHONY_RENDITION_SERVICE_URL');
     if (!systemAuthToken) missing.push('SYSTEM_AUTH_TOKEN');
 
     if (missing.length > 0) return { missing };
-    return { config: { baseUrl: baseUrl!, systemAuthToken: systemAuthToken! } };
+    return { config: { baseUrl: baseUrl!, systemAuthToken: systemAuthToken!, backend: 'url' } };
 }
 
 export function httpRenditionService(
@@ -73,7 +121,7 @@ export function httpRenditionService(
     logger: Logger,
     // Injected so the adapter's tests can assert the request it builds without
     // standing up the service. Production passes nothing.
-    fetchImpl: typeof fetch = fetch,
+    fetchImpl: RenditionFetch = config.fetch ?? ((input, init) => fetch(input, init)),
 ): RenditionServicePort {
     return {
         async ensure(request: RenditionRequest): Promise<boolean> {
@@ -124,4 +172,21 @@ export function httpRenditionService(
             }
         },
     };
+}
+
+/**
+ * The transcode backend in use, for `/health`: `container`, `url`, or `none`.
+ *
+ * When the container binding is bound but not used yet, `containerMissing` names
+ * the settings it is waiting for (names only, never values). That is the line
+ * that says whether the cutover in `specs/rendition-on-containers.md` § 3 has
+ * happened, without reading logs.
+ */
+export function renditionHealth(): { backend: 'container' | 'url' | 'none'; containerMissing?: string[] } {
+    const resolved = renditionServiceConfig();
+    const backend = resolved.config?.backend ?? 'none';
+    if (renditionContainer() && backend !== 'container') {
+        return { backend, containerMissing: containerBackendMissing() };
+    }
+    return { backend };
 }

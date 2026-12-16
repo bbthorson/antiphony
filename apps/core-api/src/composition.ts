@@ -18,9 +18,11 @@ import {
     type DurableObjectNamespaceLike,
 } from './adapters/outbound/durable-objects/rate-limiter.js';
 import {
+    containerBackendMissing,
     httpRenditionService,
     renditionServiceConfig,
 } from './adapters/outbound/rendition/http.js';
+import { renditionContainer } from './adapters/outbound/rendition/container.js';
 import type { RenditionServicePort } from './ports/rendition-service.js';
 import { logger } from './lib/logger.js';
 import { neonSqlClient } from './adapters/outbound/postgres/client.js';
@@ -236,15 +238,23 @@ export function createServices(env: RuntimeEnv): Services {
         ? durableObjectRateLimitStore(env.rateLimiter)
         : postgresRateLimitStore(sql);
 
-    // Read off `process.env` rather than a binding, so it is configured the
-    // same way on both runtimes — the service is reached over HTTPS with a
-    // bearer either way, and there is no binding that would make it otherwise.
+    // Two backends, chosen in `renditionServiceConfig`: the container binding
+    // (`AUDIO_RENDITION`) when it is bound and its secrets are set, otherwise
+    // `ANTIPHONY_RENDITION_SERVICE_URL` over HTTPS. See
+    // `specs/rendition-on-containers.md`.
     //
     // A PARTIAL config is deliberately not a silent opt-out: a URL with no token
     // produces a service call that 401s on every miss, which looks configured
     // and never succeeds. Reported once here, at graph-construction time, rather
-    // than per request.
+    // than per request. So is a bound container that is not used yet, because
+    // "deployed but still on the old backend" should never look like the switch.
     const rendition = renditionServiceConfig();
+    if (renditionContainer() && rendition.config?.backend !== 'container') {
+        logger.warn(
+            { missing: containerBackendMissing(), using: rendition.config?.backend ?? 'none' },
+            '[rendition] container binding present but not ready — still on the previous backend',
+        );
+    }
     if (!rendition.config && rendition.missing.length === 1) {
         logger.error(
             { missing: rendition.missing },

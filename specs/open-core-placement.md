@@ -1,6 +1,6 @@
 # Open-core placement: what is open, and what the hosted service charges for
 
-**Status:** proposal, 2026-12-16. Nothing here is built. It records where each Antiphony
+**Status:** partial, 2026-12-16. The open denoiser (§ 4.2) is built; the rest is proposal. It records where each Antiphony
 feature sits now that Antiphony is its own open-core product, which
 [Vox Pop](https://voxpop.audio) builds on as one tenant among others. The framework is Open Core
 Ventures' (OCV's) buyer-based open core
@@ -109,14 +109,19 @@ provider is an adapter and a registry entry, with no change to the contract (pro
 § 7 is the worked example). What to do is document it as a feature, not only as configuration:
 *bring your own model* belongs on the self-hosting page.
 
-### 4.2 The gap: a denoiser that needs no vendor
+### 4.2 The gap: a denoiser that needs no vendor — built
 
-Denoise is the one stage a self-hoster cannot run without paying someone: `DENOISERS` holds only
-ElevenLabs and the stub. To make "audio enhancement is free" true, add an open denoiser on compute
-Antiphony already runs. ffmpeg's `arnndn` filter (RNNoise) fits inside `apps/audio-rendition` with
-no new service, and DeepFilterNet is the higher-quality option if that is not good enough. It would
-also give the hosted service a **standard-class denoise**, leaving ElevenLabs isolation as the
-premium choice.
+Denoise was the one stage a self-hoster could not run without paying someone: `DENOISERS` held only
+ElevenLabs and the stub. **Built 2026-12-16:** ffmpeg's `arnndn` filter (RNNoise) runs as
+`POST /denoise` in `apps/audio-rendition`, on compute Antiphony already runs, and `DENOISERS` is
+now ElevenLabs, `rnnoise`, stub. A deployment with a transcode backend and no ElevenLabs key gets
+RNNoise without configuring anything; `ANTIPHONY_DENOISER=rnnoise` pins it where a key exists. The
+model file is swappable (`ANTIPHONY_RNNOISE_MODEL`) and its name is recorded as `denoiseModel`
+(`rnnoise/<stem>`). It shipped with the move of that service to Cloudflare Containers
+([`rendition-on-containers.md`](rendition-on-containers.md)).
+
+DeepFilterNet is the higher-quality option if RNNoise is not good enough. RNNoise is the hosted
+service's **standard-class denoise**, leaving ElevenLabs isolation as the premium choice.
 
 ### 4.3 Hosted: three ways to pick a model
 

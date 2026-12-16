@@ -3,20 +3,22 @@ import { createApp } from './app.js';
 import { logger } from './lib/logger.js';
 import { r2Config } from './lib/blob-store.js';
 import { ffmpegAvailable } from './rendition.js';
+import { existsSync } from 'node:fs';
+import { rnnoiseModelPath } from './stages.js';
 
 /**
- * Antiphony audio-rendition service — Hono on Node, deployed to Cloud Run.
+ * Antiphony audio-rendition service — Hono on Node, in a container.
  *
- * **This is the one Antiphony service that is deliberately not a Worker.** It
- * shells out to ffmpeg, and no Workers runtime can spawn a subprocess — see
- * `specs/archive/cloudflare-migration.md` § The ffmpeg problem for why that is a
- * decision rather than a gap, and why one small container beat both Cloudflare
- * Containers and `ffmpeg.wasm`.
+ * **This is the one Antiphony service that is not a Worker.** It shells out to
+ * ffmpeg, and no Workers runtime can spawn a subprocess. It runs as a Cloudflare
+ * Container started by core-api's `AudioRenditionContainer` Durable Object, or
+ * anywhere else that runs the image (it ran on Cloud Run until
+ * `specs/rendition-on-containers.md`).
  */
 
 const app = createApp();
 
-/** Bind to the port Cloud Run injects via `PORT`. */
+/** 8080 unless the platform injects `PORT`; core-api's container binding expects 8080. */
 const port = Number(process.env.PORT) || 8080;
 
 serve({ fetch: app.fetch, port }, (info) => {
@@ -65,5 +67,16 @@ if (!process.env.SYSTEM_AUTH_TOKEN?.trim()) {
     logger.error(
         '[audio-rendition] SYSTEM_AUTH_TOKEN unset — /render will 503 on every request. ' +
             'Fail-closed by design: an unauthenticated transcoder is an open one.',
+    );
+}
+
+const modelPath = rnnoiseModelPath();
+if (existsSync(modelPath)) {
+    logger.info({ model: modelPath }, '[audio-rendition] RNNoise model present');
+} else {
+    logger.error(
+        { model: modelPath },
+        '[audio-rendition] RNNoise model missing — every /denoise will 502. The image downloads it; ' +
+            'ANTIPHONY_RNNOISE_MODEL may point somewhere it is not.',
     );
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DenoiserPort } from '@antiphony/core/ports/audio-denoiser';
 import type { TrimmerPort } from '@antiphony/core/ports/audio-trimmer';
 import type { WaveformPort } from '@antiphony/core/ports/audio-waveform';
 import type { Logger } from '@antiphony/core/ports/logger';
@@ -60,11 +61,14 @@ const STAGE_TIMEOUT_MS = 120_000;
 
 async function callStage(
     config: RenditionServiceConfig,
-    path: '/trim' | '/waveform',
+    path: '/trim' | '/waveform' | '/denoise',
     bytes: Uint8Array,
     mimeType: string,
 ): Promise<Response> {
-    const res = await fetch(`${config.baseUrl}${path}`, {
+    // The container binding's transport when there is one, the network
+    // otherwise. The request is the same either way.
+    const send = config.fetch ?? ((input: string, init: RequestInit) => fetch(input, init));
+    const res = await send(`${config.baseUrl}${path}`, {
         method: 'POST',
         headers: {
             // The mime type IS a content type. No multipart envelope and no
@@ -146,6 +150,53 @@ export function httpWaveform(config: RenditionServiceConfig, logger: Logger): Wa
             const { peaks } = parsed.data;
             logger.info({ inputBytes: input.bytes.length, peaks: peaks.length }, '[stages] waveform computed');
             return { peaks };
+        },
+    };
+}
+
+/**
+ * `DenoiserPort` over the same service: RNNoise, through ffmpeg's `arnndn`.
+ *
+ * The open denoiser (`specs/open-core-placement.md` § 4.2). It runs on the
+ * transcode backend's CPU rather than a vendor's API, so a deployment with no
+ * ElevenLabs key can still denoise, and it is the standard-class denoise on the
+ * hosted service.
+ *
+ * The provenance comes back in `X-Model` (`rnnoise/<model file>`), which is the
+ * first time `DenoiseResult.model` has a value that says which model ran: the
+ * ElevenLabs adapter reports a fixed name because its endpoint has no choice.
+ */
+const ModelHeaderSchema = z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[\w./-]+$/, 'invalid model identifier');
+
+export function httpDenoiser(config: RenditionServiceConfig, logger: Logger): DenoiserPort {
+    return {
+        async denoise(input) {
+            const res = await callStage(config, '/denoise', input.bytes, input.mimeType);
+            const bytes = new Uint8Array(await res.arrayBuffer());
+
+            if (bytes.length === 0) {
+                // Same consequence as an empty trim: a stored blob that plays nothing.
+                throw new Error('denoise returned an empty variant');
+            }
+
+            const mimeType = res.headers.get('content-type');
+            if (!mimeType) {
+                throw new Error('denoise returned no content type');
+            }
+
+            // Provenance from the service, validated like every other value this
+            // adapter takes back: a short identifier, or nothing.
+            const modelHeader = res.headers.get('x-model');
+            const model = modelHeader === null ? undefined : ModelHeaderSchema.parse(modelHeader);
+            logger.info(
+                { inputBytes: input.bytes.length, outputBytes: bytes.length, model },
+                '[stages] denoised',
+            );
+            return { bytes, mimeType, model };
         },
     };
 }
