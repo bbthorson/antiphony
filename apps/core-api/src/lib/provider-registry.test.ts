@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { selectAssessor, selectTranscriber } from './provider-registry.js';
+import { selectAssessor, selectDenoiser, selectTranscriber } from './provider-registry.js';
 import { setWorkersAiForTest } from '../adapters/outbound/workers-ai/binding.js';
+import { elevenLabsDenoiser } from '../adapters/outbound/elevenlabs/denoiser.js';
 
 /**
  * End-to-end check on the one thing the two unit suites cannot see between
@@ -199,5 +200,61 @@ describe('assessor selection', () => {
         expect(res.answers['quality.speech']!.distribution).toEqual({ true: 0.5, false: 0.5 });
 
         expect(selectAssessor('broken')).toBeUndefined();
+    });
+});
+
+describe('denoiser selection', () => {
+    const DENOISE_ENV = ['ANTIPHONY_DENOISER', 'ANTIPHONY_RENDITION_SERVICE_URL', 'SYSTEM_AUTH_TOKEN'] as const;
+    const before: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+        for (const key of DENOISE_ENV) before[key] = process.env[key];
+        process.env.ANTIPHONY_RENDITION_SERVICE_URL = 'https://rendition.test';
+        process.env.SYSTEM_AUTH_TOKEN = 'sys-tok';
+        fetchMock.mockImplementation(
+            async () =>
+                new Response(new Uint8Array([9, 9]), {
+                    status: 200,
+                    headers: { 'content-type': 'audio/webm', 'x-model': 'rnnoise/lq' },
+                }),
+        );
+    });
+
+    afterEach(() => {
+        for (const key of DENOISE_ENV) {
+            if (before[key] === undefined) delete process.env[key];
+            else process.env[key] = before[key];
+        }
+    });
+
+    const denoise = () => selectDenoiser()!.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm' });
+
+    it('keeps ElevenLabs first when its key is set, so existing deployments do not change', () => {
+        // The ElevenLabs denoiser is a module-level object, so identity is the check.
+        expect(selectDenoiser()).toBe(elevenLabsDenoiser);
+    });
+
+    it('falls to RNNoise on the transcode backend when there is no ElevenLabs key', async () => {
+        delete process.env.ELEVENLABS_API_KEY;
+
+        const result = await denoise();
+
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://rendition.test/denoise');
+        expect(result).toEqual({ bytes: new Uint8Array([9, 9]), mimeType: 'audio/webm', model: 'rnnoise/lq' });
+    });
+
+    it('is chosen by ANTIPHONY_DENOISER=rnnoise even with an ElevenLabs key', async () => {
+        process.env.ANTIPHONY_DENOISER = 'rnnoise';
+
+        await denoise();
+
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://rendition.test/denoise');
+    });
+
+    it('leaves the stage unavailable with no key and no transcode backend', () => {
+        delete process.env.ELEVENLABS_API_KEY;
+        delete process.env.ANTIPHONY_RENDITION_SERVICE_URL;
+
+        expect(selectDenoiser()).toBeUndefined();
     });
 });

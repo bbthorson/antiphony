@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { httpTrimmer, httpWaveform } from './stages.js';
+import { httpDenoiser, httpTrimmer, httpWaveform } from './stages.js';
 import type { Logger } from '@antiphony/core/ports/logger';
 
 /**
@@ -157,5 +157,56 @@ describe('httpWaveform', () => {
         await expect(httpWaveform(CONFIG, loggerStub()).waveform(INPUT)).rejects.toThrow(
             /\/waveform failed \(502\)/,
         );
+    });
+});
+
+describe('httpDenoiser', () => {
+    it('POSTs the bytes to /denoise and returns the variant with its model', async () => {
+        const fetchMock = stubFetch(
+            new Response(new Uint8Array([4, 5]), {
+                status: 200,
+                headers: { 'content-type': 'audio/webm', 'x-model': 'rnnoise/lq' },
+            }),
+        );
+
+        const result = await httpDenoiser(CONFIG, loggerStub()).denoise(INPUT);
+
+        const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+        expect(url).toBe('https://rendition.test/denoise');
+        expect(result).toEqual({ bytes: new Uint8Array([4, 5]), mimeType: 'audio/webm', model: 'rnnoise/lq' });
+    });
+
+    it('goes through the config transport when there is one, not the network', async () => {
+        const fetchMock = stubFetch(new Response('unused'));
+        const transport = vi.fn(
+            async () => new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'audio/webm' } }),
+        );
+
+        const result = await httpDenoiser({ ...CONFIG, fetch: transport }, loggerStub()).denoise(INPUT);
+
+        expect(transport).toHaveBeenCalledWith('https://rendition.test/denoise', expect.objectContaining({ method: 'POST' }));
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(result.model).toBeUndefined();
+    });
+
+    it('refuses an empty variant, a missing content type, and a malformed model header', async () => {
+        stubFetch(new Response(new Uint8Array(0), { status: 200, headers: { 'content-type': 'audio/webm' } }));
+        await expect(httpDenoiser(CONFIG, loggerStub()).denoise(INPUT)).rejects.toThrow('empty variant');
+
+        stubFetch(new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': '' } }));
+        await expect(httpDenoiser(CONFIG, loggerStub()).denoise(INPUT)).rejects.toThrow('no content type');
+
+        stubFetch(
+            new Response(new Uint8Array([1]), {
+                status: 200,
+                headers: { 'content-type': 'audio/webm', 'x-model': 'rnnoise lq; drop' },
+            }),
+        );
+        await expect(httpDenoiser(CONFIG, loggerStub()).denoise(INPUT)).rejects.toThrow();
+    });
+
+    it('throws on a non-2xx so the stage settles failed', async () => {
+        stubFetch(new Response('nope', { status: 502 }));
+        await expect(httpDenoiser(CONFIG, loggerStub()).denoise(INPUT)).rejects.toThrow('/denoise failed (502)');
     });
 });

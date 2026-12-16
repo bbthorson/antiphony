@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { httpRenditionService, renditionServiceConfig } from './http.js';
+import { httpRenditionService, renditionHealth, renditionServiceConfig } from './http.js';
+import { CONTAINER_ORIGIN, setRenditionContainerForTest } from './container.js';
 import type { Logger } from '@antiphony/core/ports/logger';
 
 /**
@@ -18,6 +19,10 @@ const CONFIG = { baseUrl: 'https://rendition.test', systemAuthToken: 'sys-tok-ab
 const REQ = { originAppId: 'vox-pop', cid: 'bafkreiabc', format: 'mp3' as const };
 
 afterEach(() => {
+    setRenditionContainerForTest(undefined);
+    delete process.env.R2_ACCOUNT_ID;
+    delete process.env.R2_ACCESS_KEY_ID;
+    delete process.env.R2_SECRET_ACCESS_KEY;
     delete process.env.ANTIPHONY_RENDITION_SERVICE_URL;
     delete process.env.SYSTEM_AUTH_TOKEN;
     delete process.env.RENDITION_SERVICE_TOKEN;
@@ -32,6 +37,7 @@ describe('renditionServiceConfig', () => {
         expect(resolved.config).toEqual({
             baseUrl: 'https://rendition.test',
             systemAuthToken: 'sys-tok-abc',
+            backend: 'url',
         });
     });
 
@@ -44,6 +50,7 @@ describe('renditionServiceConfig', () => {
         expect(resolved.config).toEqual({
             baseUrl: 'https://rendition.test',
             systemAuthToken: 'rendition-tok-primary',
+            backend: 'url',
         });
     });
 
@@ -139,5 +146,44 @@ describe('httpRenditionService', () => {
         ).resolves.toBe(false);
         expect(logger.warn).toHaveBeenCalled();
         expect(logger.error).not.toHaveBeenCalled();
+    });
+});
+
+describe('renditionServiceConfig — container backend', () => {
+    const ns = { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response('ok') }) };
+
+    function setContainerSecrets() {
+        process.env.SYSTEM_AUTH_TOKEN = 'sys-tok-abc';
+        process.env.R2_ACCOUNT_ID = 'acct';
+        process.env.R2_ACCESS_KEY_ID = 'key';
+        process.env.R2_SECRET_ACCESS_KEY = 'secret';
+    }
+
+    it('uses the container when the binding is bound and its secrets are set, over a configured URL', () => {
+        setRenditionContainerForTest(ns);
+        setContainerSecrets();
+        process.env.ANTIPHONY_RENDITION_SERVICE_URL = 'https://rendition.test';
+
+        const { config } = renditionServiceConfig();
+
+        expect(config).toMatchObject({ baseUrl: CONTAINER_ORIGIN, systemAuthToken: 'sys-tok-abc', backend: 'container' });
+        expect(config?.fetch).toBeTypeOf('function');
+        expect(renditionHealth()).toEqual({ backend: 'container' });
+    });
+
+    it('keeps the URL backend while the container is bound but missing secrets — deploying is not the cutover', () => {
+        setRenditionContainerForTest(ns);
+        process.env.SYSTEM_AUTH_TOKEN = 'sys-tok-abc';
+        process.env.ANTIPHONY_RENDITION_SERVICE_URL = 'https://rendition.test';
+
+        expect(renditionServiceConfig().config).toMatchObject({ baseUrl: 'https://rendition.test', backend: 'url' });
+        expect(renditionHealth()).toEqual({
+            backend: 'url',
+            containerMissing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
+        });
+    });
+
+    it('reports none when neither backend is configured', () => {
+        expect(renditionHealth()).toEqual({ backend: 'none' });
     });
 });

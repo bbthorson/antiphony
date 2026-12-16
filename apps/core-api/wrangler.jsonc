@@ -142,6 +142,11 @@
 			{
 				"name": "RATE_LIMITER",
 				"class_name": "RateLimiter"
+			},
+			// The ffmpeg service's Durable Object; see § Containers below.
+			{
+				"name": "AUDIO_RENDITION",
+				"class_name": "AudioRenditionContainer"
 			}
 		]
 	},
@@ -149,6 +154,42 @@
 		{
 			"tag": "v1",
 			"new_sqlite_classes": ["RateLimiter"]
+		},
+		{
+			"tag": "v2",
+			"new_sqlite_classes": ["AudioRenditionContainer"]
+		}
+	],
+
+	// ## Containers — the ffmpeg service, deployed with this Worker
+	//
+	// `apps/audio-rendition` (mp3 renditions, trim, waveform, RNNoise denoise)
+	// runs as a Cloudflare Container fronted by the `AudioRenditionContainer`
+	// Durable Object, replacing the Cloud Run service that was Antiphony's last
+	// Google Cloud deployable. `wrangler deploy` builds the image from the same
+	// Dockerfile CI builds, so the deploy job needs Docker. See
+	// specs/rendition-on-containers.md.
+	//
+	// The `default` scheduling policy, not `durable_object`: the image and size
+	// are fixed, which is all this needs, and `max_instances` is only available
+	// here. It is the spend cap Cloud Run's `--max-instances 4` was, and it
+	// matches `POOL_SIZE` in `adapters/outbound/rendition/container.ts`.
+	//
+	// `standard-1` (1/2 vCPU, 4 GiB): a 25 MB upload plus its decode fits with
+	// room to spare, and CPU is billed by use, not by size.
+	//
+	// The binding is used only once its secrets exist — R2_ACCESS_KEY_ID and
+	// R2_SECRET_ACCESS_KEY (`wrangler secret put`), R2_ACCOUNT_ID (passed by the
+	// deploy workflow) and SYSTEM_AUTH_TOKEN. Until then the URL backend below
+	// keeps serving, so deploying this block is not the cutover; setting the
+	// secrets is.
+	"containers": [
+		{
+			"class_name": "AudioRenditionContainer",
+			"image": "../audio-rendition/Dockerfile",
+			"image_build_context": "../..",
+			"instance_type": "standard-1",
+			"max_instances": 4
 		}
 	],
 
@@ -292,6 +333,11 @@
 		//
 		// It and SYSTEM_AUTH_TOKEN go together: a URL with no token is the same
 		// failure wearing a 401. Both are present as of this change.
+		//
+		// Since the move to Containers this is the FALLBACK: the container
+		// binding wins once its secrets are set (§ Containers above). Remove
+		// this var, then delete the Cloud Run service, once `/health` reports
+		// `rendition.backend: "container"` — specs/rendition-on-containers.md § 3.
 		"ANTIPHONY_RENDITION_SERVICE_URL": "https://antiphony-audio-rendition-op5avwkdfa-uk.a.run.app",
 		"NODE_ENV": "production",
 		"LOG_LEVEL": "info",

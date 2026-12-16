@@ -17,7 +17,7 @@ import { workersAi } from '../adapters/outbound/workers-ai/binding.js';
 import { workersAiTranscriber } from '../adapters/outbound/workers-ai/transcriber.js';
 import { workersAiAssessor } from '../adapters/outbound/workers-ai/assessor.js';
 import { renditionServiceConfig } from '../adapters/outbound/rendition/http.js';
-import { httpTrimmer, httpWaveform } from '../adapters/outbound/rendition/stages.js';
+import { httpDenoiser, httpTrimmer, httpWaveform } from '../adapters/outbound/rendition/stages.js';
 import {
     TENANT_MODEL_VARS,
     TENANT_PROVIDER_VARS,
@@ -119,12 +119,25 @@ const TRANSCRIBERS: ProviderEntry<TranscriberPort>[] = [
 // No `acceptsModel`: `/audio-isolation` takes no `model_id`, so there is
 // nothing to select between and a tenant naming one is told rather than
 // silently ignored.
+//
+// `rnnoise` is the open denoiser on the transcode backend (`apps/audio-rendition`
+// `/denoise`). It comes AFTER ElevenLabs in the scan on purpose: a deployment
+// that has an ElevenLabs key keeps voice isolation exactly as before, and one
+// without a key, which used to have no denoiser at all, now gets RNNoise.
+// `ANTIPHONY_DENOISER=rnnoise` (or a tenant pin) chooses it on a deployment that
+// has both. It has no `acceptsModel` either: the model is a file in the image,
+// swapped with `ANTIPHONY_RNNOISE_MODEL` on the service, not per tenant.
 const DENOISERS: ProviderEntry<DenoiserPort>[] = [
     { name: 'elevenlabs', available: () => !!elevenLabsApiKey(), create: () => elevenLabsDenoiser },
+    {
+        name: 'rnnoise',
+        available: () => stageBackend(),
+        create: () => httpDenoiser(stageConfig(), logger),
+    },
     { name: 'stub', available: () => true, explicitOnly: true, create: () => stubDenoiser },
 ];
 
-// Trim and waveform are the two stages that need ffmpeg, and neither can run
+// Trim and waveform (and RNNoise denoise, above) need ffmpeg, and none can run
 // in-process any more: a Worker cannot spawn a subprocess. Both now go over HTTP
 // to `apps/audio-rendition`, which is why their availability is the same
 // question — "is a transcode backend configured" — rather than the old "is a

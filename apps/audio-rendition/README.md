@@ -4,15 +4,16 @@ Derives renditions of Antiphony audio blobs — today `mp3`, for callers that
 cannot decode webm/opus — and writes them to R2 where the audio proxy serves
 them from.
 
-Three routes, two jobs:
+Four routes, two jobs:
 
 | Route | Job | Shape |
 | :--- | :--- | :--- |
 | `POST /render` | **Delivery** — derive an `mp3` for a caller that cannot decode webm/opus | `{originAppId, cid, format}` in, object path out; both ends talk to R2 |
 | `POST /trim` | **Ingest** — trim leading/trailing silence and re-encode | audio in, audio out |
 | `POST /waveform` | **Ingest** — render-ready peaks | audio in, numbers out |
+| `POST /denoise` | **Ingest** — RNNoise noise suppression (ffmpeg `arnndn`), re-encoded to webm/opus | audio in, audio out; the model id in `x-model` |
 
-All three are system-authed with the same `SYSTEM_AUTH_TOKEN` core-api holds.
+All four are system-authed with the same `SYSTEM_AUTH_TOKEN` core-api holds.
 
 The shapes differ deliberately, and the reason is in `app.ts` § Why `/trim` and
 `/waveform` take bytes: the ingest ports in `@antiphony/core` are `bytes in,
@@ -23,10 +24,22 @@ the derived CID goes into a record and is therefore Antiphony's to compute.
 
 It shells out to `ffmpeg`, and a Workers runtime cannot spawn a subprocess.
 That is the one requirement Cloudflare's serverless runtime cannot satisfy at
-any amount of effort, which is why `specs/archive/cloudflare-migration.md` § The ffmpeg
-problem chose "one small container" over Cloudflare Containers (a new runtime
-and deploy system) and over `ffmpeg.wasm` (well past the Worker bundle limit
-before you reach its thread requirements).
+any amount of effort. `specs/archive/cloudflare-migration.md` § The ffmpeg problem
+first answered it with "one small container" on Cloud Run, over Cloudflare
+Containers and over `ffmpeg.wasm` (well past the Worker bundle limit before you
+reach its thread requirements).
+
+It now runs as a **Cloudflare Container** instead: the same image, declared in
+`apps/core-api/wrangler.jsonc` and started by a Durable Object in
+`apps/core-api/src/adapters/outbound/rendition/container.ts`, so the whole
+platform deploys with one `wrangler deploy` and nothing runs on Google Cloud.
+Cloud Run stays as the fallback until cutover — `specs/rendition-on-containers.md`.
+The service itself does not know which it runs on.
+
+RNNoise ships in the image: the Dockerfile fetches one model file at a pinned
+commit, checks its sha256, and proves at build time that this ffmpeg has
+`arnndn` and can load it. That is the free, self-hostable denoiser in
+`specs/open-core-placement.md` § 4.2.
 
 That applies to core-api's `trim` and `waveform` stages too — they used to
 `execFile` ffmpeg in-process on Cloud Run, and briefly resolved **unavailable**
@@ -87,20 +100,25 @@ the cheap half either way: only the request carries audio.
 
 | Var | Default | Notes |
 |---|---|---|
-| `PORT` | `8080` | Injected by Cloud Run |
+| `PORT` | `8080` | Injected by Cloud Run; the Container binding expects 8080 |
 | `RENDITION_SERVICE_TOKEN` | — | **Preferred bearer secret.** When set, the service accepts this token for authentication, separating this Cloud Run service from the platform's internal `SYSTEM_AUTH_TOKEN`. |
 | `SYSTEM_AUTH_TOKEN` | — | Fallback shared secret if `RENDITION_SERVICE_TOKEN` is unset. Without at least one configured, the service refuses every request (503). |
 | `ANTIPHONY_R2_BUCKET` | `antiphony-r2-bucket` | Holds both `blobs/` and `renditions/` |
 | `R2_ACCOUNT_ID` | — | **Required.** Cloudflare account id, for the S3 endpoint |
 | `R2_ACCESS_KEY_ID` | — | **Required.** R2 S3 API key |
 | `R2_SECRET_ACCESS_KEY` | — | **Required.** R2 S3 API secret |
+| `ANTIPHONY_RNNOISE_MODEL` | `/opt/rnnoise/lq.rnnn` | RNNoise model for `/denoise`. Swap it for another `.rnnn` file to change the model; its file name becomes the `x-model` id (`rnnoise/<stem>`) |
 | `LOG_LEVEL` | `info` in production | |
 | `COMMIT_SHA` / `BUILD_TIME` | `dev` / null | Stamped by the deploy workflow; reported by `/health` |
 
-**This is the one place a stored R2 credential is unavoidable.** Everywhere else
+**This is the one place a stored R2 credential is still used.** Everywhere else
 in Antiphony, R2 access is a Worker binding and needs no key at all — which is
 why the blob store has no signing code. This service runs outside the Workers
-runtime and cannot hold a binding, so it gets S3 API credentials. See
+runtime and cannot hold a binding, so it gets S3 API credentials. As a
+Container, core-api passes them in at start from its own secrets
+(`CONTAINER_ENV_KEYS` in `container.ts`); routing R2 through the Worker's
+binding instead, and dropping the keys, is the follow-up in
+`specs/rendition-on-containers.md` § 4. See
 `specs/archive/cloudflare-migration.md` § Secrets, which names this as the exception.
 
 Scope the key to the one bucket. It needs `blobs/` read and `renditions/` write;

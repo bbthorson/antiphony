@@ -17,6 +17,7 @@ process.env.LOG_LEVEL = 'silent';
 const buildRendition = vi.fn();
 const trimStage = vi.fn();
 const waveformStage = vi.fn();
+const denoiseStage = vi.fn();
 
 vi.mock('./rendition.js', async (importOriginal) => ({
     // The real `parseRequest` / `InvalidRequestError`, so the validation
@@ -29,6 +30,7 @@ vi.mock('./rendition.js', async (importOriginal) => ({
 vi.mock('./stages.js', () => ({
     trim: trimStage,
     waveform: waveformStage,
+    denoise: denoiseStage,
 }));
 
 const { createApp } = await import('./app.js');
@@ -184,7 +186,7 @@ describe('POST /render — request handling', () => {
 });
 
 function postBytes(
-    path: '/trim' | '/waveform',
+    path: '/trim' | '/waveform' | '/denoise',
     bytes: Uint8Array,
     opts: { token?: string | null; contentType?: string } = {},
 ) {
@@ -288,5 +290,43 @@ describe('POST /waveform', () => {
         const res = await postBytes('/waveform', new Uint8Array([1, 2]));
 
         expect(res.status).toBe(502);
+    });
+});
+
+describe('POST /denoise', () => {
+    it('401s without a valid bearer and 503s when no token is configured', async () => {
+        expect((await postBytes('/denoise', new Uint8Array([1, 2]), { token: null })).status).toBe(401);
+
+        delete process.env.SYSTEM_AUTH_TOKEN;
+        expect((await postBytes('/denoise', new Uint8Array([1, 2]))).status).toBe(503);
+        expect(denoiseStage).not.toHaveBeenCalled();
+    });
+
+    it('400s an empty body before invoking denoise', async () => {
+        expect((await postBytes('/denoise', new Uint8Array(0))).status).toBe(400);
+        expect(denoiseStage).not.toHaveBeenCalled();
+    });
+
+    it('returns the cleaned bytes with their content type and the model that produced them', async () => {
+        denoiseStage.mockResolvedValueOnce({
+            bytes: Buffer.from([7, 8, 9]),
+            mimeType: 'audio/webm',
+            model: 'rnnoise/lq',
+        });
+
+        const res = await postBytes('/denoise', new Uint8Array([1, 2, 3]), { contentType: 'audio/mpeg' });
+
+        expect(res.status).toBe(200);
+        expect(denoiseStage).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]));
+        expect(res.headers.get('content-type')).toBe('audio/webm');
+        expect(res.headers.get('content-length')).toBe('3');
+        expect(res.headers.get('x-model')).toBe('rnnoise/lq');
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([7, 8, 9]));
+    });
+
+    it('502s when the stage throws', async () => {
+        denoiseStage.mockRejectedValueOnce(new Error('ffmpeg failed'));
+
+        expect((await postBytes('/denoise', new Uint8Array([1]))).status).toBe(502);
     });
 });

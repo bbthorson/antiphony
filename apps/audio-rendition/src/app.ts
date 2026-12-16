@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { logger } from './lib/logger.js';
 import { buildRendition, InvalidRequestError, parseRequest } from './rendition.js';
-import { trim, waveform } from './stages.js';
+import { denoise, trim, waveform } from './stages.js';
 
 /**
  * `POST /render` with `{ originAppId, cid, format }` → the rendition exists.
@@ -210,6 +210,33 @@ export function createApp(): Hono {
         } catch (err) {
             logger.error({ err, bytes: bytes.length }, '[stages] trim failed');
             return c.json({ error: 'Trim failed' }, 502);
+        }
+    });
+
+    /**
+     * `POST /denoise` — audio in the body, RNNoise-cleaned audio back.
+     *
+     * Same shape as `/trim`: bytes in, bytes out, and core-api owns the storage
+     * either side. The output mime type is in `Content-Type` and the model that
+     * produced it in `X-Model`, which becomes `DenoiseResult.model`.
+     */
+    app.post('/denoise', audioBodyLimit, async (c) => {
+        const denied = authorise(c);
+        if (denied) return denied;
+
+        const bytes = new Uint8Array(await c.req.arrayBuffer());
+        if (bytes.length === 0) return c.json({ error: 'Empty body' }, 400);
+
+        try {
+            const result = await denoise(bytes);
+            return c.body(new Uint8Array(result.bytes), 200, {
+                'content-type': result.mimeType,
+                'content-length': String(result.bytes.length),
+                'x-model': result.model,
+            });
+        } catch (err) {
+            logger.error({ err, bytes: bytes.length }, '[stages] denoise failed');
+            return c.json({ error: 'Denoise failed' }, 502);
         }
     });
 

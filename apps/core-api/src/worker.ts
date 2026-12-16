@@ -10,6 +10,7 @@ import { sweepRegisteredDids } from './adapters/outbound/postgres/registered-did
 import { dispatchRemoteProcessing, installDurableDispatcher } from './lib/audio-processing.js';
 import { queueResolver } from './adapters/outbound/dispatch/queue.js';
 import { bindWorkersAi } from './adapters/outbound/workers-ai/binding.js';
+import { bindRenditionContainer } from './adapters/outbound/rendition/container.js';
 import { runProcessingJob, shouldRetry } from './lib/process-audio-job.js';
 import type {
     ExecutionContext,
@@ -52,6 +53,14 @@ assertRequiredConfig();
  * belongs; this line is the wiring.
  */
 export { RateLimiter } from './adapters/outbound/durable-objects/rate-limiter.js';
+
+/**
+ * The ffmpeg service's Durable Object: each instance starts and fronts one
+ * `apps/audio-rendition` container. Exported for the same reason as the rate
+ * limiter; see `adapters/outbound/rendition/container.ts` and
+ * `wrangler.jsonc` § Containers.
+ */
+export { AudioRenditionContainer } from './adapters/outbound/rendition/container.js';
 
 /**
  * Antiphony core-api — Cloudflare Workers entry point.
@@ -121,6 +130,7 @@ export default {
         // The Workers AI binding has no `process.env` form; every handler hands
         // it to the provider registry first. See `workers-ai/binding.ts`.
         bindWorkersAi(env);
+        bindRenditionContainer(env);
         // Hono's `fetch` types `env` as an object; the handler signature keeps
         // it `unknown` so no second description of the bindings exists. The
         // cast is the one place those two meet.
@@ -140,6 +150,7 @@ export default {
      */
     async scheduled(_event: ScheduledController, env: unknown, _ctx: ExecutionContext): Promise<void> {
         bindWorkersAi(env);
+        bindRenditionContainer(env);
         const bindings = env as Record<string, unknown>;
 
         // Mechanism 5: the reading `/health` can only report when someone
@@ -262,6 +273,7 @@ export default {
     ): Promise<void> {
         // The queue consumer is where transcription actually runs.
         bindWorkersAi(env);
+        bindRenditionContainer(env);
         if (batch.queue === 'antiphony-processing-dlq') {
             for (const message of batch.messages) {
                 logger.error(

@@ -5,7 +5,7 @@ Three things deploy from this repo:
 | What | Where | Workflow |
 | :--- | :--- | :--- |
 | `apps/core-api`, the API | Cloudflare Worker `antiphony-core-api`, at `api.antiphony.dev` | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml), on every push to `master` that touches the service |
-| `apps/audio-rendition`, the ffmpeg service | Cloud Run `antiphony-audio-rendition` (`us-east4`, project `antiphony-core`) | [`.github/workflows/deploy-audio-rendition.yml`](../.github/workflows/deploy-audio-rendition.yml) |
+| `apps/audio-rendition`, the ffmpeg service | A Cloudflare Container (`AudioRenditionContainer`) behind core-api, declared in `apps/core-api/wrangler.jsonc`. Until cutover, also Cloud Run `antiphony-audio-rendition` (`us-east4`, project `antiphony-core`) as the fallback — see [`specs/rendition-on-containers.md`](../specs/rendition-on-containers.md) | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) (the container, with core-api); [`.github/workflows/deploy-audio-rendition.yml`](../.github/workflows/deploy-audio-rendition.yml) (Cloud Run, until cutover) |
 | `apps/docs`, the docs site | Cloudflare Worker `antiphony-docs`, at `docs.antiphony.dev` | [`.github/workflows/deploy-docs.yml`](../.github/workflows/deploy-docs.yml), after CI passes on `master` |
 
 This file is the runbook for the one-time setup those workflows assume. The core-api config
@@ -107,7 +107,7 @@ with its own copy of `DATABASE_URL`.
 namespaces in Actions. An id added as a secret leaves `vars.CLOUDFLARE_ACCOUNT_ID` empty while
 the settings page looks complete.
 
-**The token needs more than `Workers Scripts:Edit`.** `wrangler deploy` checks every binding
+**Use an Account API Token** (Manage Account → Account API Tokens; a User API Token gets a `403` pushing container images to Cloudflare's registry). **The token needs more than `Workers Scripts:Edit`.** `wrangler deploy` checks every binding
 in the config against the API before it uploads anything, and stops at the first one that
 fails. Grant the whole set at once, or a too-narrow token reveals its gaps one red build at a
 time:
@@ -115,6 +115,8 @@ time:
 | Account permission | Why |
 | :--- | :--- |
 | `Workers Scripts:Edit` | Upload the script |
+| `Workers Containers:Edit` | Deploy the `AudioRenditionContainer` container |
+| `Cloudchamber:Edit` | Push container images to Cloudflare's registry |
 | `Workers R2 Storage:Edit` | The `BLOBS` binding |
 | `Workers KV Storage:Edit` | The `PIN_CACHE` binding |
 | `Queues:Edit` | The producer and consumer bindings |

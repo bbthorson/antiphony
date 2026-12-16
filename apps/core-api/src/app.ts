@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { renditionHealth } from './adapters/outbound/rendition/http.js';
 import { SERVICE_INFO } from './lib/service-info.js';
 import { requestId } from './middleware/request-id.js';
 import { securityHeaders } from './middleware/security-headers.js';
@@ -91,6 +92,9 @@ export function app(): Hono {
             // can't. A missing service key once left spaces unavailable with
             // nothing reporting it (specs/playback-signing-with-service-did.md).
             spaces: await spacesReadiness(),
+            // Which transcode backend serves renditions, trim, waveform and
+            // RNNoise denoise: the container, the URL fallback, or none.
+            rendition: renditionHealth(),
             toggles: {
                 stubProcessing: process.env.ANTIPHONY_PROCESSING_STUB === 'true',
                 inlineProcessing: process.env.ANTIPHONY_PROCESSING_INLINE === 'true',

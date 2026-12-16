@@ -212,3 +212,92 @@ export async function waveform(bytes: Uint8Array): Promise<{ peaks: number[] }> 
     const durationMs = (sampleCount / SAMPLE_RATE) * 1000;
     return { peaks: computePeaks(samples, targetPeakCount(durationMs)) };
 }
+
+/**
+ * Where the image puts the RNNoise model, and the override that swaps it.
+ *
+ * `arnndn` has no built-in model: it needs an `.rnnn` file. The Dockerfile
+ * downloads one at a pinned commit and checks its sha256, so the default path is
+ * always present in the image. `ANTIPHONY_RNNOISE_MODEL` points at a different
+ * file — the "bring your own model" half of `specs/open-core-placement.md` § 4.1
+ * for the one stage that had no open option.
+ */
+export const DEFAULT_RNNOISE_MODEL = '/opt/rnnoise/lq.rnnn';
+
+export function rnnoiseModelPath(): string {
+    return process.env.ANTIPHONY_RNNOISE_MODEL?.trim() || DEFAULT_RNNOISE_MODEL;
+}
+
+/**
+ * The provenance string reported for a denoised variant: `rnnoise/<file stem>`.
+ *
+ * Derived from the file rather than configured separately, so a swapped model
+ * reports itself and the two can never disagree. This is what fills
+ * `DenoiseResult.model`, the gap `specs/provider-selection.md` § 3.2 left open
+ * until a second denoiser existed.
+ */
+export function rnnoiseModelId(path: string = rnnoiseModelPath()): string {
+    const file = path.split('/').pop() ?? path;
+    return `rnnoise/${file.replace(/\.rnnn$/, '')}`;
+}
+
+/**
+ * Denoise output matches trim's: **Opus in WebM, 48 kbps mono.**
+ *
+ * Two reasons. It is the format the product already stores and plays, and it
+ * lets the trim stage that usually follows take its pass-through shortcut when
+ * there is no silence to cut, instead of re-encoding a second generation. The
+ * ElevenLabs denoiser returns 320 kbps MP3, which trim has to undo; this one
+ * never inflates in the first place.
+ */
+const DENOISE_OUTPUT_MIME = TRIM_OUTPUT_MIME;
+
+export interface DenoiseOutcome {
+    bytes: Buffer;
+    mimeType: string;
+    model: string;
+}
+
+/**
+ * Denoise with RNNoise, through ffmpeg's `arnndn` filter.
+ *
+ * The open, vendor-free denoiser: it runs on the same CPU as trim and waveform,
+ * so it costs a transcode rather than a per-minute API fee. RNNoise works at
+ * 48 kHz; ffmpeg negotiates the resample itself, so 8 kHz phone audio and
+ * 44.1 kHz uploads go through the same command.
+ */
+export async function denoise(bytes: Uint8Array): Promise<DenoiseOutcome> {
+    const modelPath = rnnoiseModelPath();
+    const result = await runFfmpeg(
+        [
+            '-hide_banner',
+            '-i', 'pipe:0',
+            // The path is passed as a filter option, so it must not contain the
+            // filtergraph's own separators. The default never does; an override
+            // that does is refused rather than allowed to rewrite the graph.
+            '-af', `arnndn=m=${filterSafePath(modelPath)}`,
+            '-ac', '1',
+            '-c:a', 'libopus',
+            '-b:a', '48k',
+            '-f', 'webm',
+            'pipe:1',
+        ],
+        bytes,
+    );
+
+    if (result.stdout.length === 0) {
+        // Same guard as trim: an empty result would be content-addressed and
+        // stored as a valid-looking blob that plays nothing.
+        throw new Error('ffmpeg produced an empty denoised variant');
+    }
+
+    return { bytes: result.stdout, mimeType: DENOISE_OUTPUT_MIME, model: rnnoiseModelId(modelPath) };
+}
+
+/** Refuse a model path that would break out of the `arnndn` option. */
+function filterSafePath(path: string): string {
+    if (/[:,;'[\]=\\]/.test(path)) {
+        throw new Error(`ANTIPHONY_RNNOISE_MODEL contains filtergraph syntax: ${path}`);
+    }
+    return path;
+}
