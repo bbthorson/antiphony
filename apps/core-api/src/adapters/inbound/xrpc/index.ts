@@ -11,7 +11,7 @@ import {
     RegisterDidXrpcRequestSchema,
     UnregisterDidXrpcRequestSchema,
 } from 'shared/api-codecs';
-import { GetPostsQuerySchema } from 'shared/types/audio';
+import { GetPostsQuerySchema, PostKindSchema } from 'shared/types/audio';
 import { DeletePostRequestSchema } from 'shared/types/deletion';
 import { DidStringSchema } from 'shared/types/dids';
 import { ScopedSpaceKeySchema } from 'shared/types/spaces';
@@ -104,7 +104,7 @@ export const GetThreadQuerySchema = z.object({
 export const ListPostsQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(20),
     cursor: z.string().min(1).max(512).optional(),
-    kind: z.enum(['prompt', 'reply']).optional(),
+    kind: PostKindSchema.optional(),
     rootAuthor: z.string().min(1).max(512).optional(),
 });
 

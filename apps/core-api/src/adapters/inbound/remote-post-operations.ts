@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ServiceError } from 'shared/errors';
+import { PostKindSchema } from 'shared/types/audio';
 import { DidStringSchema } from 'shared/types/dids';
 import type { ProcessingRequest } from 'shared/types/processing';
 import {
@@ -57,7 +58,7 @@ export const GetRemoteThreadQuerySchema = z.object({
 export const ListRemotePostsQuerySchema = z.object({
     repo: DidStringSchema.optional(),
     space: RemoteSpaceUriSchema.optional(),
-    kind: z.enum(['prompt', 'reply']).optional(),
+    kind: PostKindSchema.optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).max(1024).optional(),
 });

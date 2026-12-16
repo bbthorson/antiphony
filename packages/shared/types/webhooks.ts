@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { StrongRefSchema } from './audio';
+import { PostKindSchema, StrongRefSchema } from './audio';
 import { ProcessingStageSchema, ProcessingStageStatusSchema } from './processing';
 import { RemoteSpaceUriSchema } from './remote-posts';
 
@@ -73,7 +73,7 @@ export const PostDeletedWebhookSchema = z.object({
     postId: z.string().min(1),
     /** The URI the post had, as the deletion ledger kept it. */
     uri: PostUriSchema,
-    kind: z.enum(['prompt', 'reply']),
+    kind: PostKindSchema,
     ...base,
 });
 export type PostDeletedWebhook = z.infer<typeof PostDeletedWebhookSchema>;
