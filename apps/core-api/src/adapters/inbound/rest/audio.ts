@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { z } from 'zod';
 import { rateLimit, RATE_LIMITS } from '../../../middleware/rate-limit.js';
 import { servicesFor } from '../../../composition.js';
 import { errorEnvelope } from '../../../lib/error-envelope.js';
@@ -104,30 +105,40 @@ const app = new Hono();
 // unbounded cardinality and therefore no aggregate bound of its own. The tight
 // one is what actually governs demand for a single rendition. Aggregate first,
 // so a flood is refused before it costs a second store round trip.
+const AudioProxyQuerySchema = z.object({
+    url: z.string().min(1, 'Missing "url" query parameter').max(2048, 'Invalid audio URL'),
+    format: z.string().max(32).optional(),
+    exp: z.string().max(32).optional(),
+    sig: z.string().max(512).optional(),
+});
+
 app.get(
     '/',
     rateLimit(RATE_LIMITS.readAggregate, { exemptServiceCallers: true }),
     rateLimit(RATE_LIMITS.read, { exemptServiceCallers: true, keyBy: audioBucketKey }),
     async (c) => {
-        const audioUrl = c.req.query('url');
-        const requestedFormat = c.req.query('format');
-        const exp = c.req.query('exp');
-        const sig = c.req.query('sig');
-    if (!audioUrl) {
-        return c.json(errorEnvelope(c, 'Missing "url" query parameter'), 400);
-    }
+        const parsedQuery = AudioProxyQuerySchema.safeParse({
+            url: c.req.query('url') ?? '',
+            format: c.req.query('format'),
+            exp: c.req.query('exp'),
+            sig: c.req.query('sig'),
+        });
+        if (!parsedQuery.success) {
+            return c.json(errorEnvelope(c, parsedQuery.error.issues[0]?.message ?? 'Invalid query parameters'), 400);
+        }
+        const { url: audioUrl, format: requestedFormat, exp, sig } = parsedQuery.data;
 
-    // Rejected rather than ignored. An unknown format silently serving the
-    // canonical webm/opus is the worst available answer for the caller this
-    // exists for: Twilio cannot decode it and does not say so — it plays
-    // static. A 400 is a caller-fixable error; static is a mystery.
-    const format = requestedFormat === undefined ? null : asRenditionFormat(requestedFormat);
-    if (requestedFormat !== undefined && format === null) {
-        return c.json(
-            errorEnvelope(c, `Unsupported format. Supported: ${RENDITION_FORMAT_NAMES.join(', ')}`),
-            400,
-        );
-    }
+        // Rejected rather than ignored. An unknown format silently serving the
+        // canonical webm/opus is the worst available answer for the caller this
+        // exists for: Twilio cannot decode it and does not say so — it plays
+        // static. A 400 is a caller-fixable error; static is a mystery.
+        const format = requestedFormat === undefined ? null : asRenditionFormat(requestedFormat);
+        if (requestedFormat !== undefined && format === null) {
+            return c.json(
+                errorEnvelope(c, `Unsupported format. Supported: ${RENDITION_FORMAT_NAMES.join(', ')}`),
+                400,
+            );
+        }
 
     // Accept either a full provider URL (what older records carry) or a bare
     // object path. The bare-path form is what `audioPlaybackUrl` now emits, and

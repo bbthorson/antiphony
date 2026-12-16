@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { TrimmerPort } from '@antiphony/core/ports/audio-trimmer';
 import type { WaveformPort } from '@antiphony/core/ports/audio-waveform';
 import type { Logger } from '@antiphony/core/ports/logger';
@@ -129,23 +130,20 @@ export function httpTrimmer(config: RenditionServiceConfig, logger: Logger): Tri
 }
 
 export function httpWaveform(config: RenditionServiceConfig, logger: Logger): WaveformPort {
+    const WaveformResponseSchema = z.object({
+        peaks: z.array(z.number({ error: 'non-numeric peak' }).min(0).max(100)).min(1).max(1000),
+    });
+
     return {
         async waveform(input) {
             const res = await callStage(config, '/waveform', input.bytes, input.mimeType);
-            const body = (await res.json()) as { peaks?: unknown };
-
-            if (!Array.isArray(body.peaks) || body.peaks.length === 0) {
-                // An empty peaks array would settle the stage `ready` over a
-                // waveform that renders as nothing, leaving whatever the client
-                // supplied in place while claiming to have replaced it.
-                throw new Error('waveform returned no peaks');
+            const raw: unknown = await res.json();
+            const parsed = WaveformResponseSchema.safeParse(raw);
+            if (!parsed.success) {
+                throw new Error(`waveform returned invalid peaks: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`);
             }
 
-            const peaks = body.peaks.filter((p): p is number => typeof p === 'number');
-            if (peaks.length !== body.peaks.length) {
-                throw new Error('waveform returned non-numeric peaks');
-            }
-
+            const { peaks } = parsed.data;
             logger.info({ inputBytes: input.bytes.length, peaks: peaks.length }, '[stages] waveform computed');
             return { peaks };
         },

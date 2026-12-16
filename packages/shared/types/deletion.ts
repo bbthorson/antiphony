@@ -69,7 +69,7 @@ export type DeletePostResult = z.infer<typeof DeletePostResultSchema>;
 
 /** `dev.antiphony.audio.deletePost`: XRPC procedure input. */
 export const DeletePostRequestSchema = z.object({
-    id: z.string().min(1),
+    id: z.string().min(1).max(512),
     replies: RepliesPolicySchema.default('delete'),
 });
 export type DeletePostRequest = z.infer<typeof DeletePostRequestSchema>;
