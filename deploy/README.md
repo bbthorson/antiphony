@@ -5,7 +5,7 @@ Three things deploy from this repo:
 | What | Where | Workflow |
 | :--- | :--- | :--- |
 | `apps/core-api`, the API | Cloudflare Worker `antiphony-core-api`, at `api.antiphony.dev` | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml), on every push to `master` that touches the service |
-| `apps/audio-rendition`, the ffmpeg service | A Cloudflare Container (`AudioRenditionContainer`) behind core-api, declared in `apps/core-api/wrangler.jsonc`. Until cutover, also Cloud Run `antiphony-audio-rendition` (`us-east4`, project `antiphony-core`) as the fallback — see [`specs/rendition-on-containers.md`](../specs/rendition-on-containers.md) | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) (the container, with core-api); [`.github/workflows/deploy-audio-rendition.yml`](../.github/workflows/deploy-audio-rendition.yml) (Cloud Run, until cutover) |
+| `apps/audio-rendition`, the ffmpeg service | A Cloudflare Container (`AudioRenditionContainer`) behind core-api, declared in `apps/core-api/wrangler.jsonc` — see [`specs/rendition-on-containers.md`](../specs/rendition-on-containers.md) | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) (deployed with core-api) |
 | `apps/docs`, the docs site | Cloudflare Worker `antiphony-docs`, at `docs.antiphony.dev` | [`.github/workflows/deploy-docs.yml`](../.github/workflows/deploy-docs.yml), after CI passes on `master` |
 
 This file is the runbook for the one-time setup those workflows assume. The core-api config
@@ -59,15 +59,19 @@ cd apps/core-api
 npx wrangler secret put SYSTEM_AUTH_TOKEN
 npx wrangler secret put ELEVENLABS_API_KEY
 npx wrangler secret put DATABASE_URL
+npx wrangler secret put R2_ACCESS_KEY_ID                # for the audio-rendition container (scoped to antiphony-r2-bucket)
+npx wrangler secret put R2_SECRET_ACCESS_KEY            # for the audio-rendition container
 npx wrangler secret put RENDITION_SERVICE_TOKEN         # optional
 npx wrangler secret put ANTIPHONY_SERVICE_SIGNING_KEY   # needed for spaces, see below
 ```
 
 - **`DATABASE_URL`** is Neon's **pooled** (`-pooler`) connection string, the one real database
   credential the Worker holds.
+- **`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`** are passed into the `AudioRenditionContainer`
+  so `/render` can read source blobs and write renditions over R2's S3 API (scoped to
+  `antiphony-r2-bucket`). core-api itself still reaches R2 through its `BLOBS` binding.
 - **`RENDITION_SERVICE_TOKEN`** (optional) is a bearer just for calls to audio-rendition, so it
   can be rotated apart from `SYSTEM_AUTH_TOKEN`.
-- **R2 needs no secret.** A binding authorizes by being bound.
 - **`ANTIPHONY_ALLOWED_APP_DIDS` is a var, not a secret.** DIDs are public; apps authenticate by
   signing ES256/ES256K ATProto service-auth JWTs with their `#atproto` key and registering via
   `dev.antiphony.tenant.register`.
@@ -149,59 +153,32 @@ value makes `dev.antiphony.tenant.registerDid` answer `503 DidsUnavailable` and 
 answer `503 AuthorityCustodyUnproven`. Without an expected host, a tenant could register
 anyone's DID.
 
-## 5. audio-rendition (optional)
+## 5. audio-rendition (Cloudflare Container)
 
-`apps/audio-rendition` derives `mp3` renditions for callers that can't decode webm/opus.
-Twilio's `<Play>` is the one that matters. It's a container, not a Worker, because it spawns
-ffmpeg. See [`apps/audio-rendition/README.md`](../apps/audio-rendition/README.md).
+`apps/audio-rendition` derives `mp3` renditions (for callers that can't decode webm/opus, such as
+Twilio `<Play>`) and runs the ffmpeg ingest stages (`trim`, `waveform`, and RNNoise `denoise`).
+It runs as a **Cloudflare Container** (`AudioRenditionContainer`, declared in
+`apps/core-api/wrangler.jsonc`), built and deployed automatically alongside core-api by
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml). See
+[`apps/audio-rendition/README.md`](../apps/audio-rendition/README.md) and
+[`specs/rendition-on-containers.md`](../specs/rendition-on-containers.md).
 
-**You can skip it.** Without it, `GET /api/v1/audio?format=mp3` serves renditions that already
-exist and 404s the rest. If you skip it, **delete `ANTIPHONY_RENDITION_SERVICE_URL`** from the
-vars rather than leaving a placeholder. `renditionServiceConfig()` only checks that the var is
-non-empty, so a placeholder counts as configured and every miss fetches a host that doesn't
-resolve.
+Requirements:
 
-The deploy needs three Secret Manager secrets (`system-auth-token`, `r2-access-key-id`,
-`r2-secret-access-key`) and the `R2_ACCOUNT_ID` repo variable. The R2 key is the **one stored R2
-credential in Antiphony**, because everything else reaches R2 through a binding. Scope it to
-`antiphony-r2-bucket`.
+- **Cloudflare Workers Paid plan** (required for Containers).
+- **`R2_ACCOUNT_ID` GitHub repo variable** (passed to core-api as a var during deploy).
+- **`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` Worker secrets** (§2), scoped to
+  `antiphony-r2-bucket`. These are the one stored R2 credential in Antiphony, because the
+  container reads and writes renditions via R2's S3 API.
 
-**IAM, all learned by running it:**
+When all required env vars and secrets are present, `GET https://api.antiphony.dev/health`
+reports `"rendition": { "backend": "container" }`. If any are missing, `containerMissing` lists
+their names.
 
-1. **`github-deploy@` needs `roles/iam.serviceAccountUser` on the runtime service account it
-   deploys as**, `antiphony-core-api@`. The grant is per service account:
-
-   ```bash
-   gcloud iam service-accounts add-iam-policy-binding \
-     antiphony-core-api@antiphony-core.iam.gserviceaccount.com \
-     --member "serviceAccount:github-deploy@antiphony-core.iam.gserviceaccount.com" \
-     --role roles/iam.serviceAccountUser --project antiphony-core
-   ```
-
-   An earlier grant on the default compute account (`636106936349-compute@`) doesn't carry
-   over. Revoke it if nothing else needs it.
-2. **The runtime account needs `roles/secretmanager.secretAccessor` on each secret.** Without
-   it, Cloud Run refuses the revision at start. The service then exists in the console but
-   serves nothing, which looks like a broken container rather than a missing grant.
-3. **The workflow passes `--service-account` on purpose.** Otherwise the revision runs as the
-   default compute account, which holds `roles/editor` on the whole project. That's the widest
-   blast radius possible, for the one container that shells out to ffmpeg and holds R2 keys.
-
-Then set `ANTIPHONY_RENDITION_SERVICE_URL` in `wrangler.jsonc` to the service's URL. That's Cloud
-Run's opaque hostname:
-
-```bash
-gcloud run services describe antiphony-audio-rendition \
-  --project antiphony-core --region us-east4 --format='value(status.url)'
-```
-
-The URL and `SYSTEM_AUTH_TOKEN` (or `RENDITION_SERVICE_TOKEN`) go together. A URL with no token
-401s on every miss, and core-api logs that once at startup.
-
-**To check it works,** ask for an mp3 of a CID that doesn't exist. The service should log
-`[rendition] no source` at `warn` and answer 404, which means R2 authenticated and reported a
+**To check R2 auth works,** ask for an mp3 of a CID that doesn't exist. The container logs
+`[rendition] no source` at `warn` and answers 404, which proves R2 authenticated and reported a
 missing object. A bad key logs `read failed (403)` at `error`. `/health` doesn't touch R2, so
-a green health check proves nothing about the credentials.
+a green health check proves only that the secrets are set, not that they are valid.
 
 ## 6. Deploy core-api
 
