@@ -189,6 +189,10 @@ export type AudioEmbedView = z.infer<typeof AudioEmbedViewSchema>;
  * `orgId?`, `kind`). `kind` is denormalized from `reply` presence at write
  * time so "list an author's prompts" is a cheap composite-index query.
  */
+/** Denormalized from `reply` presence: `reply` set ⇒ 'reply', else 'prompt'. */
+export const PostKindSchema = z.enum(['prompt', 'reply']);
+export type PostKind = z.infer<typeof PostKindSchema>;
+
 export const AudioPostRecordSchema = z.object({
     /** Storage id (rkey/doc id). */
     id: z.string(),
@@ -210,7 +214,7 @@ export const AudioPostRecordSchema = z.object({
     /** Optional org context (facet). */
     orgId: z.string().nullable().optional(),
     /** Denormalized from `reply` presence: `reply` set ⇒ 'reply', else 'prompt'. */
-    kind: z.enum(['prompt', 'reply']),
+    kind: PostKindSchema,
     /**
      * Branch participant pair (author ids) for reply gating — the parties to a
      * reply's sub-thread: the creator (thread-root author) + the responder who
@@ -400,7 +404,7 @@ export const AudioPostViewSchema = z.object({
     uri: z.string(),
     /** Content CID of the canonical record (see `AudioPostRecordSchema.cid`). */
     cid: z.string(),
-    kind: z.enum(['prompt', 'reply']),
+    kind: PostKindSchema,
     /** The acting actor's app-scoped id — an opaque attribution ref, not a profile. */
     authorId: z.string(),
     /** The author's app-asserted AT Protocol DID, when the caller provided one. */

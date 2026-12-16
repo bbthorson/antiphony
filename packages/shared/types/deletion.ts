@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PostKindSchema } from './audio';
 
 /**
  * Deleting posts and their audio (`specs/deletion.md`).
@@ -28,7 +29,7 @@ export type RepliesPolicy = z.infer<typeof RepliesPolicySchema>;
 export const DeletedPostRefSchema = z.object({
     postId: z.string(),
     uri: z.string(),
-    kind: z.enum(['prompt', 'reply']),
+    kind: PostKindSchema,
 });
 export type DeletedPostRef = z.infer<typeof DeletedPostRefSchema>;
 
@@ -55,7 +56,7 @@ export const DeletionPageSchema = z.object({
 export type DeletionPage = z.infer<typeof DeletionPageSchema>;
 
 /**
- * `DELETE /api/v1/posts/{postId}`.
+ * `dev.antiphony.audio.deletePost`.
  *
  *  - `deleted` — this call removed the post.
  *  - `already-deleted` — the ledger already had it. Still a success: the post
@@ -69,16 +70,16 @@ export type DeletePostResult = z.infer<typeof DeletePostResultSchema>;
 
 /** `dev.antiphony.audio.deletePost`: XRPC procedure input. */
 export const DeletePostRequestSchema = z.object({
-    id: z.string().min(1),
+    id: z.string().min(1).max(512),
     replies: RepliesPolicySchema.default('delete'),
 });
 export type DeletePostRequest = z.infer<typeof DeletePostRequestSchema>;
 
-/** `POST /api/v1/authors/{authorId}/erase`. */
+/** `dev.antiphony.audio.eraseAuthor`. */
 export const EraseAuthorResultSchema = DeletionPageSchema;
 export type EraseAuthorResult = z.infer<typeof EraseAuthorResultSchema>;
 
-/** `DELETE /api/v1/spaces/{spaceType}/{skey}`. False when there was no such space. */
+/** `dev.antiphony.space.deleteSpace`. False when there was no such space. */
 export const DeleteSpaceResultSchema = z.object({
     deleted: z.boolean(),
 });

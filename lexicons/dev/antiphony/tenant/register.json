@@ -5,7 +5,7 @@
     "defs": {
         "main": {
             "type": "procedure",
-            "description": "Idempotently registers the calling DID (from the verified JWT `iss`) as a tenant, or updates its metadata (displayName, webhookUrl). Pass `webhookUrl: null` (or omit when updating other fields) to configure webhook delivery.",
+            "description": "Idempotently registers the calling DID (from the verified JWT `iss`) as a tenant, or updates its metadata (displayName, webhookUrl). Pass `webhookUrl: \"\"` to clear webhook delivery, or omit it to leave unchanged.",
             "input": {
                 "encoding": "application/json",
                 "schema": {

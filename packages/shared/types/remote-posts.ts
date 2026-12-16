@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AudioEmbedViewSchema, PostRecordPublicSchema, ReplyRefSchema, StrongRefSchema } from './audio';
+import { AudioEmbedViewSchema, PostKindSchema, PostRecordPublicSchema, ReplyRefSchema, StrongRefSchema } from './audio';
 import { DidStringSchema } from './dids';
 import { ProcessingRequestSchema } from './processing';
 import { SpaceKeySchema } from './spaces';
@@ -52,7 +52,7 @@ export type RemoteBytesFrom = z.infer<typeof RemoteBytesFromSchema>;
 /** A space token as it travels: a compact JWS. Checked by whoever verifies it. */
 const SpaceTokenSchema = z.string().min(16).max(8192).regex(/^[\w-]+\.[\w-]+\.[\w-]+$/, 'Must be a JWT');
 
-/** `PUT /api/v1/remote-posts`: register a record held elsewhere. */
+/** `dev.antiphony.remote.registerPost`: register a record held elsewhere. */
 export const RegisterRemotePostRequestSchema = z.object({
     /** The record's URI. Antiphony fetches a repo record from the repo the URI names. */
     uri: RemotePostUriSchema,
@@ -62,7 +62,7 @@ export const RegisterRemotePostRequestSchema = z.object({
      * mismatch.
      */
     cid: z.string().min(1).max(128),
-    /** Opt into processing stages, as on `POST /api/v1/posts`. */
+    /** Opt into processing stages, as on `dev.antiphony.audio.createPost`. */
     processing: ProcessingRequestSchema.optional(),
     /** Where the bytes come from; defaults by URI (see `RemoteBytesFromSchema`). */
     bytesFrom: RemoteBytesFromSchema.optional(),
@@ -157,7 +157,7 @@ export type RemoteAudioPostRecord = z.infer<typeof RemoteAudioPostRecordSchema>;
 export const RemotePostViewSchema = z.object({
     uri: RemotePostUriSchema,
     cid: z.string(),
-    kind: z.enum(['prompt', 'reply']),
+    kind: PostKindSchema,
     /** The DID whose repo holds the record: the URI's authority, or a space record's author segment. */
     authorDid: DidStringSchema,
     /** The space the record is in, when it's a space record. Its audio plays from signed URLs only. */

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { TranscriberPort, TranscriptionInput, TranscriptionResult } from '@antiphony/core/ports/transcription';
 import type { TranscriptSegment } from 'shared/types/audio';
 import { audioFile, postForm, resolveModel } from './client.js';
@@ -22,19 +23,20 @@ import { audioFile, postForm, resolveModel } from './client.js';
 const DEFAULT_MODEL = 'scribe_v2';
 
 /** Scribe's per-word entry. `start`/`end` are SECONDS, not milliseconds. */
-interface ScribeWord {
-    text?: string;
-    start?: number;
-    end?: number;
+const ScribeWordSchema = z.object({
+    text: z.string().optional(),
+    start: z.number().optional(),
+    end: z.number().optional(),
     /** `word` | `spacing` | `audio_event` — spacing carries no content. */
-    type?: string;
-}
+    type: z.string().optional(),
+});
+type ScribeWord = z.infer<typeof ScribeWordSchema>;
 
-interface ScribeResponse {
-    language_code?: string;
-    text?: string;
-    words?: ScribeWord[];
-}
+const ScribeResponseSchema = z.object({
+    language_code: z.string().optional(),
+    text: z.string().optional(),
+    words: z.array(ScribeWordSchema).optional(),
+});
 
 /**
  * Ends a sentence. Includes CJK full-stop/question/exclamation forms — an
@@ -87,7 +89,11 @@ export function elevenLabsTranscriber(modelOverride?: string): TranscriberPort {
             }
 
             const res = await postForm('/speech-to-text', form);
-            const body = (await res.json()) as ScribeResponse;
+            const parsed = ScribeResponseSchema.safeParse(await res.json());
+            if (!parsed.success) {
+                throw new Error(`ElevenLabs Scribe returned invalid response: ${parsed.error.issues[0]?.message ?? 'schema mismatch'}`);
+            }
+            const body = parsed.data;
 
             const segments = groupIntoSegments(body.words ?? []);
             const text = body.text?.trim();

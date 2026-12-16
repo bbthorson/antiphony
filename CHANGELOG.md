@@ -8,6 +8,24 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.6] — 2026-12-16
+
+Wave 2 schema and boundary hardening: adds explicit `.max()` bounds across XRPC query/body
+schemas and `GET /api/v1/audio`, aligns XRPC validation error messages, and adds Zod validation
+to Postgres tenant reads and external ATProto/rendition/ElevenLabs responses.
+
+### Changed
+
+- **Inbound bounds & XRPC error consistency**: added `.max(512)` bounds to `getPost`, `getThread`,
+  `listPosts`, `getPlaybackUrl`, `getAudio`, `reprocessPost`, `deletePost`, and `eraseAuthor`
+  ID/cursor/CID parameters; `listDids.cursor` now rejects empty strings consistently with other
+  list endpoints; `createPost` and `reprocessPost` now use `parseInput()` for actionable
+  `path: message` diagnostics; `GET /api/v1/audio` validates query parameters with Zod.
+- **Outbound boundary validation**: added Zod `.safeParse()` validation to
+  `postgresTenantDependencies`, `didDocumentResolver` (preventing crashes on non-array `service`),
+  `httpWaveform` (bounding peaks count and `[0, 100]` range), and ElevenLabs Scribe responses.
+- **Lexicon docs**: clarified `dev.antiphony.tenant.register` prose (`webhookUrl: ""` to clear).
+
 ## [0.12.5] — 2026-12-16
 
 Schema and API contract audit hardening: adds missing AT Protocol lexicon definitions for the

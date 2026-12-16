@@ -144,6 +144,7 @@ interface LexiconObject {
 interface LexiconProperty {
     type: string;
     format?: string;
+    minLength?: number;
     maxLength?: number;
     minimum?: number;
     maximum?: number;
@@ -233,12 +234,37 @@ function maxOf(schema: z.ZodTypeAny): number | undefined {
     return undefined;
 }
 
-/** The `min` check on a number. */
+/** The `min` check on a string or number. */
 function minOf(schema: z.ZodTypeAny): number | undefined {
     const checks = getChecks(schema);
-    const minCheck = checks.find((c) => c.check === 'greater_than' || c.kind === 'min');
-    if (minCheck) return minCheck.value;
+    const minCheck = checks.find((c) => c.check === 'min_length' || c.check === 'greater_than' || c.kind === 'min');
+    if (minCheck) return (minCheck as { minimum?: number }).minimum ?? minCheck.value;
     return undefined;
+}
+
+/** Enum values when a schema is `z.enum(...)`, else undefined. */
+function enumValuesOf(schema: z.ZodTypeAny): string[] | undefined {
+    const unwrapped = unwrap(schema);
+    const def = getDef(unwrapped) as { type?: string; entries?: Record<string, string>; values?: string[] } | undefined;
+    if (def?.type === 'enum' && def.entries) return Object.values(def.entries);
+    if (Array.isArray(def?.values)) return def.values;
+    return undefined;
+}
+
+/** Whether a schema accepts `null` (checking through optional/default wrappers). */
+function isNullable(schema: z.ZodTypeAny): boolean {
+    let current: z.ZodTypeAny | undefined = schema;
+    for (let i = 0; i < 6 && current; i++) {
+        const def = getDef(current) as { type?: string; typeName?: string; innerType?: z.ZodTypeAny } | undefined;
+        if (!def) break;
+        if (def.type === 'nullable' || def.typeName === 'ZodNullable') return true;
+        if (def.type === 'optional' || def.type === 'default' || def.typeName === 'ZodOptional' || def.typeName === 'ZodDefault') {
+            current = def.innerType;
+            continue;
+        }
+        break;
+    }
+    return false;
 }
 
 /**
@@ -557,8 +583,26 @@ describe.each(CASES)('$lexicon $part ↔ Zod', (testCase) => {
             const zodProp = zodFor(name);
             if (!zodProp) continue;
 
+            if (prop.minLength !== undefined && minOf(zodProp) !== prop.minLength) {
+                disagreements.push(`${name}: lexicon minLength ${prop.minLength}, Zod min ${minOf(zodProp)}`);
+            }
             if (prop.maxLength !== undefined && maxOf(zodProp) !== prop.maxLength) {
                 disagreements.push(`${name}: lexicon maxLength ${prop.maxLength}, Zod max ${maxOf(zodProp)}`);
+            }
+            const knownValues = (prop as { knownValues?: string[] }).knownValues;
+            const zodEnum = enumValuesOf(zodProp);
+            if (knownValues && zodEnum) {
+                const lexSet = [...knownValues].sort();
+                const zodSet = [...zodEnum].sort();
+                if (JSON.stringify(lexSet) !== JSON.stringify(zodSet)) {
+                    disagreements.push(`${name}: lexicon knownValues ${JSON.stringify(lexSet)}, Zod enum ${JSON.stringify(zodSet)}`);
+                }
+            }
+            const lexNullable = new Set((object as { nullable?: string[] }).nullable ?? []);
+            if (lexNullable.has(name) !== isNullable(zodProp)) {
+                disagreements.push(
+                    `${name}: lexicon says ${lexNullable.has(name) ? 'nullable' : 'non-nullable'}, Zod says ${isNullable(zodProp) ? 'nullable' : 'non-nullable'}`,
+                );
             }
             if (prop.type === 'integer') {
                 if (prop.minimum !== undefined && minOf(zodProp) !== prop.minimum) {

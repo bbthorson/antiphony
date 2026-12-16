@@ -11,7 +11,7 @@ import {
     RegisterDidXrpcRequestSchema,
     UnregisterDidXrpcRequestSchema,
 } from 'shared/api-codecs';
-import { GetPostsQuerySchema } from 'shared/types/audio';
+import { GetPostsQuerySchema, PostKindSchema } from 'shared/types/audio';
 import { DeletePostRequestSchema } from 'shared/types/deletion';
 import { DidStringSchema } from 'shared/types/dids';
 import { ScopedSpaceKeySchema } from 'shared/types/spaces';
@@ -92,32 +92,33 @@ import {
 
 /** Registered so `c.req.query()` parsing stays declarative and consistent. */
 export const GetPostQuerySchema = z.object({
-    id: z.string().min(1),
+    id: z.string().min(1).max(512),
 });
 
 export const GetThreadQuerySchema = z.object({
-    id: z.string().min(1),
+    id: z.string().min(1).max(512),
     limit: z.coerce.number().int().min(1).max(100).default(50),
-    cursor: z.string().min(1).optional(),
+    cursor: z.string().min(1).max(512).optional(),
 });
 
 export const ListPostsQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(20),
-    cursor: z.string().min(1).optional(),
-    kind: z.enum(['prompt', 'reply']).optional(),
-    rootAuthor: z.string().min(1).optional(),
+    cursor: z.string().min(1).max(512).optional(),
+    kind: PostKindSchema.optional(),
+    rootAuthor: z.string().min(1).max(512).optional(),
 });
 
 export const GetPlaybackUrlQuerySchema = z.object({
-    cid: z.string().min(1),
+    cid: z.string().min(1).max(512),
 });
 
 export const GetAudioQuerySchema = z.object({
-    cid: z.string().min(1),
+    cid: z.string().min(1).max(512),
     // Narrowed through the same closed set as the audio proxy's `format`, so a
     // new rendition format needs no change here.
     format: z
         .string()
+        .max(32)
         .optional()
         .transform((value, ctx) => {
             if (value === undefined) return undefined;
@@ -139,7 +140,7 @@ export const GetDidQuerySchema = z.object({
 
 export const ListDidsQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(200).default(50),
-    cursor: z.string().max(2048).optional(),
+    cursor: z.string().min(1).max(2048).optional(),
 });
 
 /**
@@ -150,7 +151,7 @@ export const ListDidsQuerySchema = z.object({
  * the id is a path segment).
  */
 const ReprocessBodySchema = PatchAudioPostRequestSchema.extend({
-    id: z.string().min(1),
+    id: z.string().min(1).max(512),
 });
 
 /**
@@ -622,15 +623,12 @@ export function xrpcRoute(): Hono {
                 async () => {
                     // A malformed body throws; `onError` renders it as InvalidRequest.
                     const raw: unknown = await c.req.json();
-                    const validation = CreateAudioPostRequestSchema.safeParse(raw);
-                    if (!validation.success) {
-                        return {
-                            created: false,
-                            response: c.json(xrpcError('InvalidRequest', 'Payload failed schema validation'), 400),
-                        };
+                    const parsed = parseInput(c, CreateAudioPostRequestSchema, raw);
+                    if (!parsed.ok) {
+                        return { created: false, response: parsed.response };
                     }
 
-                    const { text, title, embed, reply, langs, selfLabels, processing, space, spaceAuthor, authority } = validation.data;
+                    const { text, title, embed, reply, langs, selfLabels, processing, space, spaceAuthor, authority } = parsed.value;
                     const originAppId = getOriginAppId(c);
                     const initialProcessing = resolveInitialProcessing(originAppId, processing);
 
@@ -679,15 +677,10 @@ export function xrpcRoute(): Hono {
             const uid = c.get('viewerUid')!;
 
             const raw: unknown = await c.req.json();
-            const validation = ReprocessBodySchema.safeParse(raw);
-            if (!validation.success) {
-                return c.json(
-                    xrpcError('InvalidRequest', 'Payload failed schema validation'),
-                    400,
-                );
-            }
+            const parsed = parseInput(c, ReprocessBodySchema, raw);
+            if (!parsed.ok) return parsed.response;
 
-            const { id, processing } = validation.data;
+            const { id, processing } = parsed.value;
             const originAppId = getOriginAppId(c);
 
             const resolved = resolveInitialProcessing(originAppId, processing, {

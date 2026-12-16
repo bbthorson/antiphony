@@ -37,7 +37,7 @@ export const CreateAudioPostRequestSchema = z.object({
   processing: ProcessingRequestSchema.optional(),
   /**
    * The space to create this post in (specs/spaces.md). It must exist for the
-   * calling tenant (`PUT /api/v1/spaces/{type}/{skey}`), and the audio must have
+   * calling tenant (`dev.antiphony.space.putSpace`), and the audio must have
    * been uploaded into the same space. A reply to a post in a space is always
    * created in that space: name it or omit it, but naming another is refused.
    * A reply to a flat post may name a space. Absent ⇒ a flat, public post (or,
@@ -57,7 +57,7 @@ export const CreateAudioPostRequestSchema = z.object({
   spaceAuthor: SpaceAuthorSchema.optional(),
   /**
    * The post's `at://` authority, when it isn't the app's own DID: a DID the
-   * app registered (`PUT /api/v1/dids/{did}`), such as a group's
+   * app registered (`dev.antiphony.tenant.registerDid`), such as a group's
    * (specs/did-plc-and-multi-did-tenancy.md §3). A named `space` must exist under
    * the same authority. A reply always has its parent's authority: omit it, or
    * name the same one. Sealed into the URI.
@@ -77,23 +77,23 @@ export const CreateAudioPostRequestSchema = z.object({
 export type CreateAudioPostRequest = z.infer<typeof CreateAudioPostRequestSchema>;
 
 /**
- * Patch-request codec for the canonical Antiphony `dev.antiphony.audio.post`
- * model. **Processing opt-in is the ONLY thing a PATCH may change** — it
- * re-triggers async audio enrichment (transcribe / denoise) on an existing
- * post. No lexicon fields are editable here: those feed the record CID (its
- * content address / identity), so a content edit would mint a different record.
- * Processing state is storage-layer, so this changes no CID. See
- * `types/processing.ts`.
+ * Reprocess-request codec for the canonical Antiphony `dev.antiphony.audio.post`
+ * model (`dev.antiphony.audio.reprocessPost`). **Processing opt-in is the ONLY
+ * thing this procedure may change** — it re-triggers async audio enrichment
+ * (transcribe / denoise) on an existing post. No lexicon fields are editable
+ * here: those feed the record CID (its content address / identity), so a
+ * content edit would mint a different record. Processing state is
+ * storage-layer, so this changes no CID. See `types/processing.ts`.
  */
 export const PatchAudioPostRequestSchema = z.object({
   /** Opt-in audio processing to (re)run for this post's audio. Required — a
-   *  PATCH with no processing request is a no-op and rejected as invalid. */
+   *  reprocess call with no processing request is a no-op and rejected as invalid. */
   processing: ProcessingRequestSchema,
 });
 export type PatchAudioPostRequest = z.infer<typeof PatchAudioPostRequestSchema>;
 
 /**
- * `PUT /api/v1/spaces/{type}/{skey}` — create or replace a space's policies.
+ * `dev.antiphony.space.putSpace` — create or replace a space's policies.
  * The space's authority is always the calling tenant's own DID. Replacement,
  * not a merge: an omitted policy is reset to the protocol default
  * (`member-list`), so the same request always leaves the same space.
@@ -131,7 +131,7 @@ export type EraseAuthorRequest = z.infer<typeof EraseAuthorRequestSchema>;
 
 /** `dev.antiphony.audio.eraseAuthor`: XRPC procedure input (carries `authorId` in the body). */
 export const EraseAuthorXrpcRequestSchema = EraseAuthorRequestSchema.extend({
-  authorId: z.string().min(1),
+  authorId: z.string().min(1).max(512),
 });
 export type EraseAuthorXrpcRequest = z.infer<typeof EraseAuthorXrpcRequestSchema>;
 

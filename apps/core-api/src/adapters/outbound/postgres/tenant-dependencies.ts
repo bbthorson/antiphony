@@ -1,5 +1,16 @@
+import { z } from 'zod';
+import { TimestampSchema } from 'shared/types/records';
 import type { TenantDependencies, TenantRecord, UpsertTenantInput } from '@antiphony/core/ports/tenant-dependencies';
 import type { SqlClient } from '../../../ports/sql-client.js';
+import { logger } from '../../../lib/logger.js';
+
+const TenantRecordSchema = z.object({
+    did: z.string().min(1),
+    displayName: z.string().optional(),
+    webhookUrl: z.string().optional(),
+    createdAt: TimestampSchema,
+    updatedAt: TimestampSchema,
+});
 
 interface TenantRow {
     did: string;
@@ -10,13 +21,18 @@ interface TenantRow {
 }
 
 function toRecord(row: TenantRow): TenantRecord {
-    return {
+    const parsed = TenantRecordSchema.safeParse({
         did: row.did,
         ...(row.display_name !== null ? { displayName: row.display_name } : {}),
         ...(row.webhook_url !== null ? { webhookUrl: row.webhook_url } : {}),
-        createdAt: row.created_at instanceof Date ? row.created_at : new Date(row.created_at),
-        updatedAt: row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at),
-    };
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+    });
+    if (!parsed.success) {
+        logger.error({ table: 'tenants', did: row.did, issues: parsed.error.issues }, 'corrupt tenants row failed schema validation');
+        throw new Error(`[postgres] corrupt tenants row (${row.did})`);
+    }
+    return parsed.data;
 }
 
 export function postgresTenantDependencies(sql: SqlClient): TenantDependencies {
