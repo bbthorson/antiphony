@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PostKindSchema } from 'shared/types/audio';
 import { PROCESSING_STAGES, ProcessingStateSchema } from 'shared/types/processing';
 import type { ProcessingStageCounts } from 'shared/types/processing-health';
 import type {
@@ -51,7 +52,7 @@ interface IssueRowRaw {
 
 const IssueRowSchema = z.object({
     id: z.string(),
-    kind: z.enum(['prompt', 'reply']),
+    kind: PostKindSchema,
     created_at: z.coerce.date(),
     processing: ProcessingStateSchema,
     lease_until: z.coerce.date().nullable(),

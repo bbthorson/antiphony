@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PostKindSchema } from './audio';
 import { PROCESSING_STAGES, ProcessingStageSchema, ProcessingViewSchema, MAX_STAGE_ERROR_LENGTH } from './processing';
 
 /**
@@ -49,7 +50,7 @@ export type ProcessingStageErrorView = z.infer<typeof ProcessingStageErrorViewSc
 /** One post that needs an operator's attention: stuck, or with a failed stage. */
 export const ProcessingIssueSchema = z.object({
     id: z.string().max(128),
-    kind: z.enum(['prompt', 'reply']),
+    kind: PostKindSchema,
     createdAt: z.iso.datetime(),
     /** When the post's processing state last changed. */
     updatedAt: z.iso.datetime(),
