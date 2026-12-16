@@ -2,6 +2,7 @@ import { SpaceRecordSchema, type ScopedSpaceKey, type SpaceRecord } from 'shared
 import type { SpaceDependencies } from '@antiphony/core/ports/space-dependencies';
 import type { SqlClient } from '../../../ports/sql-client.js';
 import { getAppDid as resolveAppDid } from '../../../lib/app-did.js';
+import { logger } from '../../../lib/logger.js';
 import { writableAuthorityCheck } from './writable-authority.js';
 
 /**
@@ -30,7 +31,7 @@ const COLS =
 const authorityCol = (key: ScopedSpaceKey) => key.authority ?? '';
 
 function toRecord(row: SpaceRow): SpaceRecord {
-    return SpaceRecordSchema.parse({
+    const parsed = SpaceRecordSchema.safeParse({
         originAppId: row.origin_app_id,
         ...(row.authority !== '' ? { authority: row.authority } : {}),
         type: row.space_type,
@@ -41,6 +42,14 @@ function toRecord(row: SpaceRow): SpaceRecord {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
     });
+    if (!parsed.success) {
+        logger.error(
+            { table: 'spaces', originAppId: row.origin_app_id, type: row.space_type, skey: row.skey, issues: parsed.error.issues },
+            'corrupt space row failed schema validation',
+        );
+        throw new Error(`[postgres] corrupt space row (${row.space_type}/${row.skey})`);
+    }
+    return parsed.data;
 }
 
 /**

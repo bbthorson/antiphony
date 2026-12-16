@@ -3,6 +3,7 @@ import type { CustodyProof, DidRegistryDependencies } from '@antiphony/core/port
 import type { SqlClient } from '../../../ports/sql-client.js';
 import { getAppDid as resolveAppDid, validateAppDid, type ValidateAppDidOptions } from '../../../lib/app-did.js';
 import { isAllowedAppDid } from '../../../lib/allowed-apps.js';
+import { logger } from '../../../lib/logger.js';
 
 /**
  * Postgres `DidRegistryDependencies` over `tenant_dids`
@@ -21,13 +22,21 @@ interface TenantDidRow {
 const COLS = 'did, origin_app_id, role, subject_ref, created_at';
 
 function toRecord(row: TenantDidRow): TenantDidRecord {
-    return TenantDidRecordSchema.parse({
+    const parsed = TenantDidRecordSchema.safeParse({
         did: row.did,
         originAppId: row.origin_app_id,
         role: row.role,
         ...(row.subject_ref !== null ? { subjectRef: row.subject_ref } : {}),
         createdAt: row.created_at,
     });
+    if (!parsed.success) {
+        logger.error(
+            { table: 'tenant_dids', did: row.did, originAppId: row.origin_app_id, issues: parsed.error.issues },
+            'corrupt tenant_dids row failed schema validation',
+        );
+        throw new Error(`[postgres] corrupt tenant_dids row (${row.did})`);
+    }
+    return parsed.data;
 }
 
 export function postgresDidRegistryDependencies(

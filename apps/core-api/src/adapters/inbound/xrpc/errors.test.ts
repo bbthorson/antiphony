@@ -95,6 +95,10 @@ describe('the named errors the lexicons declare', () => {
         remotePosts.REMOTE_BLOB_SPACE_MISMATCH,
         remotePosts.REMOTE_POST_NOT_FOUND,
         remotePosts.REMOTE_POST_DELETED,
+        'SPACES_UNAVAILABLE',
+        'SPACE_NOT_EMPTY',
+        'AUTHORITY_NOT_REGISTERED',
+        'AUTHORITY_CUSTODY_UNPROVEN',
         'DID_CUSTODY_DISPROVED',
         'DID_TAKEN',
         'DID_REGISTERED_DIFFERENTLY',
@@ -199,11 +203,28 @@ describe('xrpcErrorHandler', () => {
 
     it('reports unknown throws to Error Reporting but not expected client errors', async () => {
         const { reportError } = await import('shared/observability/report-error');
+        vi.mocked(reportError).mockClear();
 
         await appThatThrows(new ServiceError('not found', 404)).request('/boom');
         expect(reportError).not.toHaveBeenCalled();
 
         await appThatThrows(new Error('kaboom')).request('/boom');
+        expect(reportError).toHaveBeenCalledTimes(1);
+    });
+
+    it('maps uncaught ZodError to 500 InternalServerError and reports it (never 400)', async () => {
+        const { z } = await import('zod');
+        const { reportError } = await import('shared/observability/report-error');
+        vi.mocked(reportError).mockClear();
+
+        const badParse = z.object({ internalCol: z.string() }).safeParse({ internalCol: 123 });
+        expect(badParse.success).toBe(false);
+        if (badParse.success) return;
+
+        const res = await appThatThrows(badParse.error).request('/boom');
+        expect(res.status).toBe(500);
+        const body = await res.json();
+        expect(body).toEqual({ error: 'InternalServerError', message: 'An unexpected error occurred' });
         expect(reportError).toHaveBeenCalledTimes(1);
     });
 });

@@ -23,7 +23,7 @@ import {
     ViewerStateSchema,
 } from './audio';
 import { ProcessingRequestSchema, ProcessingViewSchema } from './processing';
-import { ScopedSpaceKeySchema, SpaceKeySchema } from './spaces';
+import { ScopedSpaceKeySchema, SpaceKeySchema, SpaceViewSchema } from './spaces';
 import { PostStatsSchema, StatCountsSchema, StatWindowsSchema, TenantStatsSchema } from './stats';
 import {
     ProcessingHealthSchema,
@@ -59,14 +59,17 @@ import {
 import { TenantDidViewSchema } from './dids';
 import {
     CreateAudioPostRequestSchema,
+    DeleteSpaceXrpcRequestSchema,
     DescribeServerResultSchema,
     EraseAuthorXrpcRequestSchema,
     PatchAudioPostRequestSchema,
+    PutSpaceXrpcRequestSchema,
     RegisterDidXrpcRequestSchema,
     TenantDidListViewSchema,
     UnregisterDidXrpcRequestSchema,
     UploadAudioResultSchema,
 } from '../api-codecs';
+import { XRPC_NSID } from '../nsid';
 
 /**
  * Oracle tests: the `lexicons/dev/antiphony/*.json` documents are the contract,
@@ -439,6 +442,11 @@ const CASES: ParityCase[] = [
     { lexicon: 'dev.antiphony.tenant.listDids#main', part: 'output', schema: TenantDidListViewSchema },
     { lexicon: 'dev.antiphony.tenant.unregisterDid#main', part: 'input', schema: UnregisterDidXrpcRequestSchema },
 
+    // Spaces (specs/spaces.md).
+    { lexicon: 'dev.antiphony.space.defs#spaceView', schema: SpaceViewSchema },
+    { lexicon: 'dev.antiphony.space.putSpace#main', part: 'input', schema: PutSpaceXrpcRequestSchema },
+    { lexicon: 'dev.antiphony.space.deleteSpace#main', part: 'input', schema: DeleteSpaceXrpcRequestSchema },
+
     // Procedure inputs: the body each XRPC procedure validates with.
     {
         lexicon: 'dev.antiphony.audio.createPost#main',
@@ -601,6 +609,8 @@ const NOT_COMPARED: Record<string, string> = {
     'dev.antiphony.audio.getRemotePosts#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.getRemotePost#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.audio.getRemoteThread#main:parameters': PARAMS_ELSEWHERE,
+    'dev.antiphony.space.getSpace#main:parameters': PARAMS_ELSEWHERE,
+    'dev.antiphony.space.deleteSpace#main:output': '`{ deleted }` boolean built by the handler; no Zod schema',
     'dev.antiphony.tenant.getDid#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.tenant.listDids#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.tenant.unregisterDid#main:output': '`{ deleted }` boolean built by the handler; no Zod schema',
@@ -613,7 +623,11 @@ const NOT_COMPARED: Record<string, string> = {
 
 describe('lexicon coverage', () => {
     /** Every comparable shape: `nsid#def` for objects and records, `nsid#def:part` for methods. */
-    const shapes = globSync('lexicons/dev/antiphony/**/*.json', { cwd: REPO_ROOT }).flatMap((file) => {
+    const lexiconFiles = globSync('lexicons/dev/antiphony/**/*.json', { cwd: REPO_ROOT });
+    const lexiconIds = new Set(
+        lexiconFiles.map((file) => (JSON.parse(readFileSync(join(REPO_ROOT, file), 'utf8')) as LexiconDoc).id),
+    );
+    const shapes = lexiconFiles.flatMap((file) => {
         const doc = JSON.parse(readFileSync(join(REPO_ROOT, file), 'utf8')) as LexiconDoc;
         return Object.entries(doc.defs).flatMap(([name, def]) => {
             const id = `${doc.id}#${name}`;
@@ -631,6 +645,11 @@ describe('lexicon coverage', () => {
 
     it('finds the lexicons', () => {
         expect(shapes.length).toBeGreaterThan(10);
+    });
+
+    it('has a lexicon document for every NSID in XRPC_NSID', () => {
+        const missing = Object.values(XRPC_NSID).filter((nsid) => !lexiconIds.has(nsid));
+        expect(missing).toEqual([]);
     });
 
     it('compares or explicitly exempts every shape a lexicon defines', () => {

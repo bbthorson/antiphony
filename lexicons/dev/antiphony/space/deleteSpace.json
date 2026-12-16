@@ -1,0 +1,54 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.space.deleteSpace",
+    "description": "Delete an empty permissioned space owned by the calling tenant.",
+    "defs": {
+        "main": {
+            "type": "procedure",
+            "description": "Idempotently deletes a space if it holds no posts. Refuses with SpaceNotEmpty when posts still live in the space.",
+            "input": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["type", "skey"],
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "format": "nsid",
+                            "maxLength": 317,
+                            "description": "The space type NSID."
+                        },
+                        "skey": {
+                            "type": "string",
+                            "format": "record-key",
+                            "maxLength": 512,
+                            "description": "The space key."
+                        },
+                        "authority": {
+                            "type": "string",
+                            "format": "did",
+                            "maxLength": 2048,
+                            "description": "Optional registered authority DID; defaults to the calling tenant's app DID."
+                        }
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["deleted"],
+                    "properties": {
+                        "deleted": {
+                            "type": "boolean",
+                            "description": "Whether a space was deleted (false if none existed)."
+                        }
+                    }
+                }
+            },
+            "errors": [
+                { "name": "SpaceNotEmpty" }
+            ]
+        }
+    }
+}

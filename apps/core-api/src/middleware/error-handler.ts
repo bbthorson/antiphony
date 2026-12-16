@@ -55,13 +55,13 @@ export const errorHandler: ErrorHandler = (error, c) => {
         );
     }
 
-    // 2. Zod validation errors (thrown via schema.parse() instead of safeParse).
+    // 2. Uncaught ZodError is an internal/DB/upstream schema mismatch — every
+    //    inbound handler uses `.safeParse()` for client 400s. Never leak
+    //    internal schema issues or misclassify as a client 400.
     if (error instanceof z.ZodError) {
-        logger.warn({ ...meta, issues: error.issues }, 'validation error');
-        return c.json(
-            errorEnvelope(c, 'Validation Error', { issues: error.issues }),
-            400,
-        );
+        logger.error({ ...meta, issues: error.issues }, 'internal schema mismatch (ZodError outside request validation)');
+        reportError(error, meta);
+        return c.json(errorEnvelope(c, 'Internal Server Error'), 500);
     }
 
     // 3. Invalid JSON body. The OpenAPI body validator throws a plain

@@ -1,0 +1,67 @@
+{
+    "lexicon": 1,
+    "id": "dev.antiphony.space.putSpace",
+    "description": "Create or replace a permissioned space's read/write policies.",
+    "defs": {
+        "main": {
+            "type": "procedure",
+            "description": "Idempotently creates or replaces a space owned by the calling tenant. Omitted policies default to member-list.",
+            "input": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "object",
+                    "required": ["type", "skey"],
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "format": "nsid",
+                            "maxLength": 317,
+                            "description": "The space type NSID."
+                        },
+                        "skey": {
+                            "type": "string",
+                            "format": "record-key",
+                            "maxLength": 512,
+                            "description": "The space key."
+                        },
+                        "authority": {
+                            "type": "string",
+                            "format": "did",
+                            "maxLength": 2048,
+                            "description": "Optional registered authority DID; defaults to the calling tenant's app DID."
+                        },
+                        "readPolicy": {
+                            "type": "string",
+                            "knownValues": ["public", "member-list", "managing-app"],
+                            "default": "member-list",
+                            "description": "Who may read posts and audio in this space."
+                        },
+                        "writePolicy": {
+                            "type": "string",
+                            "knownValues": ["public", "member-list", "managing-app"],
+                            "default": "member-list",
+                            "description": "Who may write posts and audio in this space."
+                        },
+                        "managingAppEndpoint": {
+                            "type": "string",
+                            "format": "uri",
+                            "description": "Optional HTTPS endpoint called for managing-app access checks."
+                        }
+                    }
+                }
+            },
+            "output": {
+                "encoding": "application/json",
+                "schema": {
+                    "type": "ref",
+                    "ref": "dev.antiphony.space.defs#spaceView"
+                }
+            },
+            "errors": [
+                { "name": "SpacesUnavailable" },
+                { "name": "AuthorityNotRegistered" },
+                { "name": "AuthorityCustodyUnproven" }
+            ]
+        }
+    }
+}
