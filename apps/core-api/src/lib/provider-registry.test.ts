@@ -229,9 +229,64 @@ describe('denoiser selection', () => {
 
     const denoise = () => selectDenoiser()!.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm' });
 
-    it('keeps ElevenLabs first when its key is set, so existing deployments do not change', () => {
+    it('keeps ElevenLabs first when its key is set, so existing deployments do not change', async () => {
+        fetchMock.mockResolvedValueOnce(
+            new Response(new Uint8Array([7]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }),
+        );
+
+        const result = await denoise();
+
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://api.elevenlabs.io/v1/audio-isolation');
+        expect(result.model).toBe('elevenlabs/audio-isolation');
+    });
+
+    it('is the bare ElevenLabs denoiser when there is no transcode backend to fall back to', () => {
+        delete process.env.ANTIPHONY_RENDITION_SERVICE_URL;
+
         // The ElevenLabs denoiser is a module-level object, so identity is the check.
         expect(selectDenoiser()).toBe(elevenLabsDenoiser);
+    });
+
+    it('sends a clip known to be under the Voice Isolation minimum to RNNoise without calling ElevenLabs', async () => {
+        const result = await selectDenoiser()!.denoise({
+            bytes: new Uint8Array([1]),
+            mimeType: 'audio/webm',
+            durationMs: 1_100,
+        });
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://rendition.test/denoise');
+        expect(result.model).toBe('rnnoise/lq');
+    });
+
+    it('falls back to RNNoise when ElevenLabs rejects a clip of unknown duration as too short', async () => {
+        // The production failure: a 1.1 s phone reply with no recorded duration.
+        fetchMock.mockResolvedValueOnce(
+            new Response(
+                JSON.stringify({
+                    detail: {
+                        type: 'validation_error',
+                        code: 'audio_too_short',
+                        message: 'Audio duration is 1.1 seconds, which is below the minimum of 4.6 seconds.',
+                        status: 'invalid_audio_duration',
+                    },
+                }),
+                { status: 400 },
+            ),
+        );
+
+        const result = await denoise();
+
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://api.elevenlabs.io/v1/audio-isolation');
+        expect(fetchMock.mock.calls[1]![0]).toBe('https://rendition.test/denoise');
+        expect(result.model).toBe('rnnoise/lq');
+    });
+
+    it('still fails the stage on any other ElevenLabs error', async () => {
+        fetchMock.mockResolvedValueOnce(new Response('{"detail":"quota_exceeded"}', { status: 401 }));
+
+        await expect(denoise()).rejects.toThrow(/\(401\)/);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('falls to RNNoise on the transcode backend when there is no ElevenLabs key', async () => {

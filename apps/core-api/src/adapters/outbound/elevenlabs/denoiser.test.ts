@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { elevenLabsDenoiser } from './denoiser.js';
+import { AudioTooShortForDenoiseError, elevenLabsDenoiser } from './denoiser.js';
 
 /**
  * Unit tests for the Voice Isolator adapter, with `fetch` mocked — the live
@@ -131,6 +131,33 @@ describe('elevenLabsDenoiser', () => {
             }),
         ).rejects.toThrow(/exceeds Voice Isolation limit/);
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a clip known to be under the 4.6 s minimum without calling the API', async () => {
+        await expect(
+            elevenLabsDenoiser.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm', durationMs: 1_100 }),
+        ).rejects.toBeInstanceOf(AudioTooShortForDenoiseError);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('maps the API\'s audio_too_short rejection to AudioTooShortForDenoiseError', async () => {
+        fetchMock.mockResolvedValue(
+            new Response('{"detail":{"type":"validation_error","code":"audio_too_short"}}', { status: 400 }),
+        );
+
+        await expect(
+            elevenLabsDenoiser.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm' }),
+        ).rejects.toBeInstanceOf(AudioTooShortForDenoiseError);
+    });
+
+    it('leaves other 400s as provider errors', async () => {
+        fetchMock.mockResolvedValue(new Response('{"detail":{"code":"invalid_file"}}', { status: 400 }));
+
+        const err = await elevenLabsDenoiser
+            .denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm' })
+            .catch((e: unknown) => e);
+        expect(err).not.toBeInstanceOf(AudioTooShortForDenoiseError);
+        expect(String(err)).toMatch(/\(400\)/);
     });
 });
 

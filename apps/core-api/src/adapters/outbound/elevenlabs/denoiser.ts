@@ -1,5 +1,5 @@
 import type { DenoiserPort, DenoiseInput, DenoiseResult } from '@antiphony/core/ports/audio-denoiser';
-import { audioFile, postForm } from './client.js';
+import { audioFile, ElevenLabsError, postForm } from './client.js';
 
 /**
  * ElevenLabs Voice Isolator denoiser — the reference deployment's `DenoiserPort`.
@@ -40,12 +40,51 @@ const MAX_DENOISE_DURATION_MS = 5 * 60 * 1000;
 /** Maximum audio file size for voice isolation to avoid OOM in Workers isolate (20 MB). */
 const MAX_DENOISE_BYTES = 20 * 1024 * 1024;
 
+/**
+ * Minimum audio duration Voice Isolation accepts (4.6 s).
+ *
+ * Not in the published docs: observed in production, where a 1.1 s phone reply
+ * came back `400 audio_too_short` — "below the minimum of 4.6 seconds". Short
+ * replies are common on this platform ("yes!", a name, a laugh), so this is an
+ * everyday input rather than an edge case.
+ */
+export const MIN_DENOISE_DURATION_MS = 4_600;
+
+/**
+ * The clip is too short for Voice Isolation — a property of the INPUT, not a
+ * provider fault, and retrying it can never succeed.
+ *
+ * A distinct type so the registry can route these clips to a denoiser that has
+ * no minimum (RNNoise) instead of settling the stage `failed`.
+ */
+export class AudioTooShortForDenoiseError extends Error {
+    constructor(readonly durationMs: number | undefined) {
+        super(
+            durationMs === undefined
+                ? `Audio is shorter than the Voice Isolation minimum (${MIN_DENOISE_DURATION_MS / 1000}s)`
+                : `Audio duration (${(durationMs / 1000).toFixed(1)}s) is below the Voice Isolation minimum (${MIN_DENOISE_DURATION_MS / 1000}s)`,
+        );
+        this.name = 'AudioTooShortForDenoiseError';
+    }
+}
+
+/** ElevenLabs' own rejection of a short clip, for inputs whose duration we did not know. */
+function isAudioTooShortRejection(err: unknown): boolean {
+    return err instanceof ElevenLabsError && err.status === 400 && err.body.includes('"audio_too_short"');
+}
+
 export const elevenLabsDenoiser: DenoiserPort = {
     async denoise(input: DenoiseInput): Promise<DenoiseResult> {
         if (input.durationMs !== undefined && input.durationMs > MAX_DENOISE_DURATION_MS) {
             throw new Error(
                 `Audio duration (${Math.round(input.durationMs / 1000)}s) exceeds Voice Isolation limit (${MAX_DENOISE_DURATION_MS / 1000}s)`,
             );
+        }
+        // Checked before the call so a known-short clip costs no request. The
+        // duration is the client-reported `embed.durationMs` and can be absent,
+        // which is why the provider's own rejection is mapped below as well.
+        if (input.durationMs !== undefined && input.durationMs < MIN_DENOISE_DURATION_MS) {
+            throw new AudioTooShortForDenoiseError(input.durationMs);
         }
         if (input.bytes.length > MAX_DENOISE_BYTES) {
             throw new Error(
@@ -57,7 +96,13 @@ export const elevenLabsDenoiser: DenoiserPort = {
         // Note the field name: `audio` here, vs `file` for speech-to-text.
         form.append('audio', audioFile(input.bytes, input.mimeType));
 
-        const res = await postForm('/audio-isolation', form);
+        let res: Response;
+        try {
+            res = await postForm('/audio-isolation', form);
+        } catch (err) {
+            if (isAudioTooShortRejection(err)) throw new AudioTooShortForDenoiseError(input.durationMs);
+            throw err;
+        }
 
         // Strip any `; codecs=…` / charset parameter: this value is stored as
         // the blob's content type and handed to browsers verbatim.

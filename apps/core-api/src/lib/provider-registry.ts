@@ -12,7 +12,7 @@ import {
 } from '../adapters/outbound/processing/providers.js';
 import { elevenLabsApiKey } from '../adapters/outbound/elevenlabs/client.js';
 import { elevenLabsTranscriber } from '../adapters/outbound/elevenlabs/transcriber.js';
-import { elevenLabsDenoiser } from '../adapters/outbound/elevenlabs/denoiser.js';
+import { AudioTooShortForDenoiseError, elevenLabsDenoiser } from '../adapters/outbound/elevenlabs/denoiser.js';
 import { workersAi } from '../adapters/outbound/workers-ai/binding.js';
 import { workersAiTranscriber } from '../adapters/outbound/workers-ai/transcriber.js';
 import { workersAiAssessor } from '../adapters/outbound/workers-ai/assessor.js';
@@ -128,7 +128,11 @@ const TRANSCRIBERS: ProviderEntry<TranscriberPort>[] = [
 // has both. It has no `acceptsModel` either: the model is a file in the image,
 // swapped with `ANTIPHONY_RNNOISE_MODEL` on the service, not per tenant.
 const DENOISERS: ProviderEntry<DenoiserPort>[] = [
-    { name: 'elevenlabs', available: () => !!elevenLabsApiKey(), create: () => elevenLabsDenoiser },
+    {
+        name: 'elevenlabs',
+        available: () => !!elevenLabsApiKey(),
+        create: () => (stageBackend() ? withShortClipFallback(elevenLabsDenoiser) : elevenLabsDenoiser),
+    },
     {
         name: 'rnnoise',
         available: () => stageBackend(),
@@ -162,6 +166,32 @@ function stageConfig() {
         throw new Error('[provider-registry] no transcode backend configured for this stage');
     }
     return resolved.config;
+}
+
+/**
+ * Voice Isolation refuses clips under 4.6 s, and short replies are an everyday
+ * input here. Rather than settle those `failed` — a failure no retry can fix —
+ * hand them to RNNoise, which has no minimum and runs on the transcode backend
+ * the deployment already has. Every other error still fails the stage: a
+ * provider outage should be visible, not quietly swapped for a different model.
+ *
+ * The result reports `rnnoise/<model>`, so `denoiseModel` says which one ran.
+ */
+export function withShortClipFallback(primary: DenoiserPort): DenoiserPort {
+    return {
+        async denoise(input) {
+            try {
+                return await primary.denoise(input);
+            } catch (err) {
+                if (!(err instanceof AudioTooShortForDenoiseError)) throw err;
+                logger.info(
+                    { durationMs: input.durationMs, inputBytes: input.bytes.length },
+                    '[provider-registry] clip too short for ElevenLabs denoise; using RNNoise',
+                );
+                return httpDenoiser(stageConfig(), logger).denoise(input);
+            }
+        },
+    };
 }
 
 const TRIMMERS: ProviderEntry<TrimmerPort>[] = [
