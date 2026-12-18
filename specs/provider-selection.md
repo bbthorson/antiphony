@@ -24,6 +24,11 @@ the current state.
 now leads the transcriber scan, so the § 2 code samples, which list ElevenLabs
 first, describe the shape of the registry but no longer its order.
 
+**Amended by [`processing-profiles.md`](processing-profiles.md) (proposal, 2026-12-18).** It replaces
+the `appId:value` registries of § 6.1, which cannot express a DID tenant since tenants became DIDs,
+and relaxes § 5's "no fallback chains" to "no fallback on failure": an ordered list falls through
+only when a clip does not fit a provider. Until it is built, this spec describes the tree.
+
 | Change | Where |
 | :--- | :--- |
 | Per-stage registry + selection | `apps/core-api/src/lib/provider-registry.ts` (new) |

@@ -1,5 +1,7 @@
 import type { DenoiserPort, DenoiseInput, DenoiseResult } from '@antiphony/core/ports/audio-denoiser';
-import { audioFile, postForm } from './client.js';
+import { ProviderInputRejectedError } from '@antiphony/core/ports/provider-errors';
+import { ineligibility, type ProviderRequirements } from '../../../lib/provider-chain.js';
+import { audioFile, ElevenLabsError, postForm } from './client.js';
 
 /**
  * ElevenLabs Voice Isolator denoiser — the reference deployment's `DenoiserPort`.
@@ -34,30 +36,60 @@ const FALLBACK_MIME = 'audio/mpeg';
  */
 const ISOLATION_MODEL = 'elevenlabs/audio-isolation';
 
-/** Maximum audio duration for voice isolation (5 minutes = 300,000 ms). */
-const MAX_DENOISE_DURATION_MS = 5 * 60 * 1000;
+/**
+ * What Voice Isolation accepts: the provider manifest's requirements
+ * (specs/processing-profiles.md § 2.1). Selection reads these to skip this
+ * provider for a clip that does not fit, and the adapter enforces the same
+ * object below as a backstop, so the two cannot drift.
+ *
+ *   - **Minimum 4.6 s.** Not in the published docs: observed in production,
+ *     where a 1.1 s phone reply came back `400 audio_too_short`, "below the
+ *     minimum of 4.6 seconds". Short replies are common on this platform.
+ *   - **Maximum 5 minutes**, the endpoint's documented limit.
+ *   - **Maximum 20 MB**, ours, not the vendor's: the bytes and the response
+ *     are both held in a 128 MB Worker isolate.
+ */
+export const ELEVENLABS_ISOLATION_REQUIRES = {
+    minDurationMs: 4_600,
+    maxDurationMs: 5 * 60 * 1000,
+    maxBytes: 20 * 1024 * 1024,
+} as const satisfies ProviderRequirements;
 
-/** Maximum audio file size for voice isolation to avoid OOM in Workers isolate (20 MB). */
-const MAX_DENOISE_BYTES = 20 * 1024 * 1024;
+/** The registry name this adapter answers to, carried on its refusals. */
+const PROVIDER = 'elevenlabs';
+
+/** ElevenLabs' own rejection of a short clip, for inputs whose duration we did not know. */
+function isAudioTooShortRejection(err: unknown): boolean {
+    return err instanceof ElevenLabsError && err.status === 400 && err.body.includes('"audio_too_short"');
+}
 
 export const elevenLabsDenoiser: DenoiserPort = {
     async denoise(input: DenoiseInput): Promise<DenoiseResult> {
-        if (input.durationMs !== undefined && input.durationMs > MAX_DENOISE_DURATION_MS) {
-            throw new Error(
-                `Audio duration (${Math.round(input.durationMs / 1000)}s) exceeds Voice Isolation limit (${MAX_DENOISE_DURATION_MS / 1000}s)`,
-            );
-        }
-        if (input.bytes.length > MAX_DENOISE_BYTES) {
-            throw new Error(
-                `Audio size (${input.bytes.length} bytes) exceeds Voice Isolation limit (${MAX_DENOISE_BYTES} bytes)`,
-            );
-        }
+        // Checked before the call so a clip known not to fit costs no request.
+        // Refusals are `ProviderInputRejectedError`: a property of the clip, so
+        // the next provider in the stage's list may still take it.
+        const why = ineligibility(ELEVENLABS_ISOLATION_REQUIRES, {
+            durationMs: input.durationMs,
+            bytes: input.bytes.length,
+        });
+        if (why) throw new ProviderInputRejectedError(PROVIDER, why);
 
         const form = new FormData();
         // Note the field name: `audio` here, vs `file` for speech-to-text.
         form.append('audio', audioFile(input.bytes, input.mimeType));
 
-        const res = await postForm('/audio-isolation', form);
+        let res: Response;
+        try {
+            res = await postForm('/audio-isolation', form);
+        } catch (err) {
+            // The duration is client-reported and can be absent, so the check
+            // above cannot catch every short clip; the API's own refusal is
+            // mapped to the same error.
+            if (isAudioTooShortRejection(err)) {
+                throw new ProviderInputRejectedError(PROVIDER, 'audio is under the 4.6s minimum');
+            }
+            throw err;
+        }
 
         // Strip any `; codecs=…` / charset parameter: this value is stored as
         // the blob's content type and handed to browsers verbatim.

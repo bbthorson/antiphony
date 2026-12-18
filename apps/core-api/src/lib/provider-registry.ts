@@ -12,7 +12,7 @@ import {
 } from '../adapters/outbound/processing/providers.js';
 import { elevenLabsApiKey } from '../adapters/outbound/elevenlabs/client.js';
 import { elevenLabsTranscriber } from '../adapters/outbound/elevenlabs/transcriber.js';
-import { elevenLabsDenoiser } from '../adapters/outbound/elevenlabs/denoiser.js';
+import { ELEVENLABS_ISOLATION_REQUIRES, elevenLabsDenoiser } from '../adapters/outbound/elevenlabs/denoiser.js';
 import { workersAi } from '../adapters/outbound/workers-ai/binding.js';
 import { workersAiTranscriber } from '../adapters/outbound/workers-ai/transcriber.js';
 import { workersAiAssessor } from '../adapters/outbound/workers-ai/assessor.js';
@@ -27,6 +27,7 @@ import {
     type TenantProviderStage,
 } from './tenant-provider-config.js';
 import { logger } from './logger.js';
+import { runChain, type ChainCandidate, type InputFacts, type ProviderManifest } from './provider-chain.js';
 
 /**
  * Per-stage provider registry — which concrete adapter each stage runs.
@@ -87,7 +88,18 @@ export interface ProviderEntry<T> {
      * fails every post.
      */
     readonly acceptsModel?: true;
+    /**
+     * What this provider accepts, and its billing class
+     * (specs/processing-profiles.md § 2.1). Selection skips a provider whose
+     * requirements a clip does not meet, so these must be the limits the
+     * provider really enforces, not guesses: an empty `requires` means none
+     * are known.
+     */
+    readonly manifest: ProviderManifest;
 }
+
+/** A provider with no known input limits. */
+const UNCONSTRAINED: ProviderManifest = { class: 'standard', requires: {} };
 
 /**
  * Order matters: the default scan takes the first AVAILABLE non-explicitOnly
@@ -106,14 +118,16 @@ const TRANSCRIBERS: ProviderEntry<TranscriberPort>[] = [
         available: () => !!workersAi(),
         create: (model) => workersAiTranscriber(model),
         acceptsModel: true,
+        manifest: UNCONSTRAINED,
     },
     {
         name: 'elevenlabs',
         available: () => !!elevenLabsApiKey(),
         create: (model) => elevenLabsTranscriber(model),
         acceptsModel: true,
+        manifest: { class: 'premium', requires: {} },
     },
-    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubTranscriber },
+    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubTranscriber, manifest: UNCONSTRAINED },
 ];
 
 // No `acceptsModel`: `/audio-isolation` takes no `model_id`, so there is
@@ -121,20 +135,27 @@ const TRANSCRIBERS: ProviderEntry<TranscriberPort>[] = [
 // silently ignored.
 //
 // `rnnoise` is the open denoiser on the transcode backend (`apps/audio-rendition`
-// `/denoise`). It comes AFTER ElevenLabs in the scan on purpose: a deployment
-// that has an ElevenLabs key keeps voice isolation exactly as before, and one
-// without a key, which used to have no denoiser at all, now gets RNNoise.
+// `/denoise`). It comes AFTER ElevenLabs on purpose: a deployment that has an
+// ElevenLabs key keeps voice isolation for every clip that fits it, and clips
+// that do not (under 4.6 s, say) fall through to RNNoise. One without a key,
+// which used to have no denoiser at all, gets RNNoise for everything.
 // `ANTIPHONY_DENOISER=rnnoise` (or a tenant pin) chooses it on a deployment that
 // has both. It has no `acceptsModel` either: the model is a file in the image,
 // swapped with `ANTIPHONY_RNNOISE_MODEL` on the service, not per tenant.
 const DENOISERS: ProviderEntry<DenoiserPort>[] = [
-    { name: 'elevenlabs', available: () => !!elevenLabsApiKey(), create: () => elevenLabsDenoiser },
+    {
+        name: 'elevenlabs',
+        available: () => !!elevenLabsApiKey(),
+        create: () => elevenLabsDenoiser,
+        manifest: { class: 'premium', requires: ELEVENLABS_ISOLATION_REQUIRES },
+    },
     {
         name: 'rnnoise',
         available: () => stageBackend(),
         create: () => httpDenoiser(stageConfig(), logger),
+        manifest: UNCONSTRAINED,
     },
-    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubDenoiser },
+    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubDenoiser, manifest: UNCONSTRAINED },
 ];
 
 // Trim and waveform (and RNNoise denoise, above) need ffmpeg, and none can run
@@ -169,8 +190,9 @@ const TRIMMERS: ProviderEntry<TrimmerPort>[] = [
         name: 'service',
         available: stageBackend,
         create: () => httpTrimmer(stageConfig(), logger),
+        manifest: UNCONSTRAINED,
     },
-    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubTrimmer },
+    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubTrimmer, manifest: UNCONSTRAINED },
 ];
 
 const WAVEFORMS: ProviderEntry<WaveformPort>[] = [
@@ -178,8 +200,9 @@ const WAVEFORMS: ProviderEntry<WaveformPort>[] = [
         name: 'service',
         available: stageBackend,
         create: () => httpWaveform(stageConfig(), logger),
+        manifest: UNCONSTRAINED,
     },
-    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubWaveform },
+    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubWaveform, manifest: UNCONSTRAINED },
 ];
 
 const ASSESSORS: ProviderEntry<AssessorPort>[] = [
@@ -188,33 +211,36 @@ const ASSESSORS: ProviderEntry<AssessorPort>[] = [
         available: () => !!workersAi(),
         create: (model) => workersAiAssessor(model),
         acceptsModel: true,
+        manifest: UNCONSTRAINED,
     },
-    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubAssessor },
+    { name: 'stub', available: () => true, explicitOnly: true, create: () => stubAssessor, manifest: UNCONSTRAINED },
 ];
 
 /**
- * Resolve one stage's provider.
+ * Resolve one stage's ordered provider list (specs/processing-profiles.md § 3).
  *
- * With no env var set, scans for the first available entry — which reproduces
- * the previous behavior exactly, since the only implicit entries are the ones
- * the old branches wired.
+ * With no env var set, the list is every available non-`explicitOnly` entry,
+ * in registry order. The first one is what the old scan picked, so for any
+ * clip it fits nothing changes; the later ones are reached only when a clip
+ * does not fit the ones before (see `runChain`), never because a call failed.
  *
- * With an env var set, an unavailable or unknown value is treated as a
+ * With an env var set (tenant pin or deployment default), the list is that one
+ * provider, and an unavailable or unknown value is treated as a
  * MISCONFIGURATION rather than an opt-out: it logs and the stage goes
  * unavailable, and it deliberately does NOT fall through to the next entry.
- * Same call this seam already makes for partial Cloud Tasks config — an
- * operator who named a provider believes they have it, and falling through
+ * An operator who named a provider believes they have it, and falling through
  * would overrule their explicit choice without a word. The stage resolving
  * unavailable is the recoverable outcome: `resolveInitialProcessing` settles it
  * `skipped` rather than failing posts one at a time against a provider that was
- * never going to answer.
+ * never going to answer. Ordered lists for pins arrive with the processing
+ * profile (phase 2).
  */
 function select<T>(
     entries: ProviderEntry<T>[],
     stage: TenantProviderStage,
     envVar: string,
     originAppId: string | undefined,
-): T | undefined {
+): ChainCandidate<T>[] | undefined {
     const model = resolveTenantModel(stage, originAppId);
 
     // Tenant override wins over the deployment default, which wins over the
@@ -228,8 +254,8 @@ function select<T>(
     const source = tenantChoice ? TENANT_PROVIDER_VARS[stage] : envVar;
 
     if (!requested) {
-        const entry = entries.find((candidate) => !candidate.explicitOnly && candidate.available());
-        return entry ? build(entry, stage, model, originAppId) : undefined;
+        const listed = entries.filter((candidate) => !candidate.explicitOnly && candidate.available());
+        return listed.length > 0 ? build(listed, stage, model, originAppId) : undefined;
     }
 
     const entry = entries.find((candidate) => candidate.name === requested);
@@ -247,30 +273,37 @@ function select<T>(
         );
         return undefined;
     }
-    return build(entry, stage, model, originAppId);
+    return build([entry], stage, model, originAppId);
 }
 
 /**
- * Build the port, reporting a tenant model aimed at an entry that has no model
- * to set.
+ * Build each listed port. A tenant model goes to the FIRST entry that takes a
+ * model (processing-profiles § 2.2), never to every one: model ids are
+ * provider-specific, and a Whisper id handed to Scribe would be an error.
  *
+ * A model no listed entry can take is reported rather than silently dropped.
  * The stage still runs — an ignorable model is not a reason to deny a tenant
- * transcription — but it runs on the provider's own default, and the operator
- * is told rather than left believing the pin took effect.
+ * transcription — but on the providers' own defaults, and the operator is told
+ * rather than left believing the pin took effect.
  */
 function build<T>(
-    entry: ProviderEntry<T>,
+    entries: ProviderEntry<T>[],
     stage: TenantProviderStage,
     model: string | undefined,
     originAppId: string | undefined,
-): T {
-    if (model !== undefined && !entry.acceptsModel) {
+): ChainCandidate<T>[] {
+    const modelTaker = model === undefined ? undefined : entries.find((entry) => entry.acceptsModel);
+    if (model !== undefined && !modelTaker) {
         logger.error(
-            { stage, originAppId, provider: entry.name, model },
+            { stage, originAppId, providers: entries.map((entry) => entry.name), model },
             '[audio-processing] tenant names a model for a provider that has none — ignored, the provider default is used',
         );
     }
-    return entry.create(entry.acceptsModel ? model : undefined);
+    return entries.map((entry) => ({
+        name: entry.name,
+        manifest: entry.manifest,
+        port: entry.create(entry === modelTaker ? model : undefined),
+    }));
 }
 
 /** This tenant's model for a stage, when the stage has a model var at all. */
@@ -286,27 +319,55 @@ function isModelStage(stage: TenantProviderStage): stage is TenantModelStage {
     return stage in TENANT_MODEL_VARS;
 }
 
+/** Facts about an audio input, for checking it against provider requirements. */
+function audioFacts(input: { bytes: Uint8Array; mimeType: string; durationMs?: number }): InputFacts {
+    return { bytes: input.bytes.length, mimeType: input.mimeType, durationMs: input.durationMs };
+}
+
+/**
+ * Each `select*` returns ONE port, as before, so `AudioProcessingService` and
+ * the four ports are untouched. Behind it is the ordered list, run by
+ * `runChain`; a single-entry list is wrapped too, so a clip that does not fit
+ * its only provider settles `skipped` without a doomed call.
+ */
+
 /** The transcriber this tenant runs, or undefined when the stage is unavailable. */
 export function selectTranscriber(originAppId?: string): TranscriberPort | undefined {
-    return select(TRANSCRIBERS, 'transcribe', 'ANTIPHONY_TRANSCRIBER', originAppId);
+    const list = select(TRANSCRIBERS, 'transcribe', 'ANTIPHONY_TRANSCRIBER', originAppId);
+    return list && {
+        transcribe: (input) => runChain('transcribe', list, audioFacts(input), (port) => port.transcribe(input), logger),
+    };
 }
 
 /** The denoiser this tenant runs, or undefined when the stage is unavailable. */
 export function selectDenoiser(originAppId?: string): DenoiserPort | undefined {
-    return select(DENOISERS, 'denoise', 'ANTIPHONY_DENOISER', originAppId);
+    const list = select(DENOISERS, 'denoise', 'ANTIPHONY_DENOISER', originAppId);
+    return list && {
+        denoise: (input) => runChain('denoise', list, audioFacts(input), (port) => port.denoise(input), logger),
+    };
 }
 
 /** The trimmer this tenant runs, or undefined when the stage is unavailable. */
 export function selectTrimmer(originAppId?: string): TrimmerPort | undefined {
-    return select(TRIMMERS, 'trim', 'ANTIPHONY_TRIMMER', originAppId);
+    const list = select(TRIMMERS, 'trim', 'ANTIPHONY_TRIMMER', originAppId);
+    return list && {
+        trim: (input) => runChain('trim', list, audioFacts(input), (port) => port.trim(input), logger),
+    };
 }
 
 /** The waveform provider this tenant runs, or undefined when unavailable. */
 export function selectWaveform(originAppId?: string): WaveformPort | undefined {
-    return select(WAVEFORMS, 'waveform', 'ANTIPHONY_WAVEFORM', originAppId);
+    const list = select(WAVEFORMS, 'waveform', 'ANTIPHONY_WAVEFORM', originAppId);
+    return list && {
+        waveform: (input) => runChain('waveform', list, audioFacts(input), (port) => port.waveform(input), logger),
+    };
 }
 
 /** The assessor this tenant runs, or undefined when the stage is unavailable. */
 export function selectAssessor(originAppId?: string): AssessorPort | undefined {
-    return select(ASSESSORS, 'assess', 'ANTIPHONY_ASSESSOR', originAppId);
+    const list = select(ASSESSORS, 'assess', 'ANTIPHONY_ASSESSOR', originAppId);
+    return list && {
+        assess: (input) =>
+            runChain('assess', list, input.audio ? audioFacts(input.audio) : {}, (port) => port.assess(input), logger),
+    };
 }

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ProviderInputRejectedError } from '@antiphony/core/ports/provider-errors';
 import { elevenLabsDenoiser } from './denoiser.js';
 
 /**
@@ -111,26 +112,53 @@ describe('elevenLabsDenoiser', () => {
         expect((init.body as FormData).has('audio')).toBe(true);
     });
 
-    it('rejects audio exceeding the 5-minute isolation duration limit', async () => {
+    it('refuses audio over the 5-minute limit as an input rejection, without calling the API', async () => {
         await expect(
             elevenLabsDenoiser.denoise({
                 bytes: MP3_BYTES,
                 mimeType: 'audio/mp3',
                 durationMs: 301_000,
             }),
-        ).rejects.toThrow(/exceeds Voice Isolation limit/);
+        ).rejects.toBeInstanceOf(ProviderInputRejectedError);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('rejects audio exceeding the 20MB isolation byte size limit', async () => {
+    it('refuses audio over the 20MB limit as an input rejection, without calling the API', async () => {
         const largeBytes = new Uint8Array(21 * 1024 * 1024);
         await expect(
             elevenLabsDenoiser.denoise({
                 bytes: largeBytes,
                 mimeType: 'audio/mp3',
             }),
-        ).rejects.toThrow(/exceeds Voice Isolation limit/);
+        ).rejects.toBeInstanceOf(ProviderInputRejectedError);
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses a clip known to be under the 4.6 s minimum without calling the API', async () => {
+        await expect(
+            elevenLabsDenoiser.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm', durationMs: 1_100 }),
+        ).rejects.toBeInstanceOf(ProviderInputRejectedError);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('maps the API\'s audio_too_short rejection to ProviderInputRejectedError', async () => {
+        fetchMock.mockResolvedValue(
+            new Response('{"detail":{"type":"validation_error","code":"audio_too_short"}}', { status: 400 }),
+        );
+
+        await expect(
+            elevenLabsDenoiser.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm' }),
+        ).rejects.toBeInstanceOf(ProviderInputRejectedError);
+    });
+
+    it('leaves other 400s as provider errors', async () => {
+        fetchMock.mockResolvedValue(new Response('{"detail":{"code":"invalid_file"}}', { status: 400 }));
+
+        const err = await elevenLabsDenoiser
+            .denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm' })
+            .catch((e: unknown) => e);
+        expect(err).not.toBeInstanceOf(ProviderInputRejectedError);
+        expect(String(err)).toMatch(/\(400\)/);
     });
 });
 

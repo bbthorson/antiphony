@@ -55,11 +55,12 @@ export function resolveModel(envVar: string, fallback: string): string {
 }
 
 /** Raised for a non-2xx provider response, carrying the status for logging. */
-class ElevenLabsError extends Error {
+export class ElevenLabsError extends Error {
     constructor(
         readonly status: number,
         readonly endpoint: string,
-        body: string,
+        /** The raw response body, untruncated, for callers that branch on the provider's error code. */
+        readonly body: string,
     ) {
         // Truncate: provider error bodies can be large, and this string ends up
         // in logs. The status + endpoint are what actually identify the failure.

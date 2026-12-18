@@ -19,6 +19,7 @@ import {
 import type { AudioProcessingDependencies, ProcessingSubject } from '../ports/audio-processing-dependencies';
 import type { TranscriberPort } from '../ports/transcription';
 import type { DenoiserPort } from '../ports/audio-denoiser';
+import { NoEligibleProviderError } from '../ports/provider-errors';
 import type { TrimmerPort } from '../ports/audio-trimmer';
 import type { WaveformPort } from '../ports/audio-waveform';
 import type { AssessorPort } from '../ports/assessor';
@@ -443,6 +444,17 @@ export class AudioProcessingService {
         // the same reason as `derivedBlobCids` above — the lease.
         const errors: ProcessingStageErrors = { ...(post.processing.errors ?? {}) };
         const failed = (stage: ProcessingStage, err: unknown): StatePatch => {
+            // No provider in the stage's list accepts this clip (too short for
+            // every denoiser, say). Nothing went wrong and a redrive would end
+            // the same way, so it settles `skipped`, not `failed`, and does not
+            // land in the failed list. Its reason is not stored yet: that is a
+            // contract change (specs/processing-profiles.md § 5, phase 3).
+            if (err instanceof NoEligibleProviderError) {
+                this.logger.info({ stage, reasons: err.reasons }, '[audio-processing] no eligible provider; stage skipped');
+                const patch: StatePatch = { ...cleared(stage) };
+                patch[stage] = 'skipped';
+                return patch;
+            }
             errors[stage] = { message: stageErrorMessage(err), at: this.deps.now() };
             const patch: StatePatch = { errors: { ...errors } };
             patch[stage] = 'failed';
@@ -659,7 +671,7 @@ export class AudioProcessingService {
                     transcribeOutcome = 'ready';
                     await this.settle(originAppId, postId, subject, { ...cleared('transcribe'), transcribe: 'ready' });
                 } catch (err) {
-                    transcribeOutcome = 'failed';
+                    transcribeOutcome = err instanceof NoEligibleProviderError ? 'skipped' : 'failed';
                     await this.settle(originAppId, postId, subject, failed('transcribe', err));
                 }
             }

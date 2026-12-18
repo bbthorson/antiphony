@@ -15,6 +15,7 @@ import type {
 } from 'shared/types/audio';
 import { QUALITY_SET, RELEVANCE_SET } from '../assess/question-sets';
 import type { AssessorPort } from '../ports/assessor';
+import { NoEligibleProviderError } from '../ports/provider-errors';
 import { BYTE_MUTATING_STAGES, MAX_STAGE_ERROR_LENGTH, type ProcessingState } from 'shared/types/processing';
 
 const AUDIO_CID = 'bafkreioriginal';
@@ -457,6 +458,39 @@ describe('AudioProcessingService.process', () => {
             expect(patches).toEqual([
                 { denoise: 'failed', errors: { denoise: { message: 'ElevenLabs 401: invalid api key', at: NOW } } },
             ]);
+        });
+
+        it('settles skipped, with no failure recorded, when no provider accepts the clip', async () => {
+            // A 1.1 s reply under every denoiser's minimum: nothing went wrong
+            // and a redrive would end the same way (specs/processing-profiles.md § 3).
+            const post = makePost({ processing: { denoise: 'pending', updatedAt: new Date() } });
+            const none = providers({
+                denoiser: {
+                    denoise: vi.fn(async () => {
+                        throw new NoEligibleProviderError('denoise', ['elevenlabs: 1.1s is under the 4.6s minimum']);
+                    }),
+                },
+            });
+            const { deps, patches } = makeDeps(post);
+            await new AudioProcessingService(deps, none).process('vox-pop', 'p1');
+
+            expect(patches).toEqual([{ denoise: 'skipped' }]);
+        });
+
+        it('skips assess, rather than failing it, when transcribe has no eligible provider', async () => {
+            const post = makePost({ processing: { transcribe: 'pending', assess: 'pending', updatedAt: new Date() } });
+            const none = providers({
+                transcriber: {
+                    transcribe: vi.fn(async () => {
+                        throw new NoEligibleProviderError('transcribe', ['x: too short']);
+                    }),
+                },
+            });
+            const { deps, patches } = makeDeps(post);
+            await new AudioProcessingService(deps, none).process('vox-pop', 'p1');
+
+            expect(patches).toContainEqual({ transcribe: 'skipped' });
+            expect(patches).not.toContainEqual(expect.objectContaining({ transcribe: 'failed' }));
         });
 
         it('records an unreadable source as the reason', async () => {
