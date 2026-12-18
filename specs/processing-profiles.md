@@ -1,6 +1,7 @@
 # Processing profiles: provider requirements, ordered providers, and one tenant config
 
-**Status:** proposal, 2026-12-18. Nothing here is built except the stopgap in § 1.1.
+**Status:** proposal, 2026-12-18; decisions recorded 2026-12-18 (§ 6). Nothing here is built
+except the stopgap in § 1.1.
 Amends [`provider-selection.md`](provider-selection.md): § 2.3 (an explicit choice never falls
 through), § 5 ("No fallback chains") and § 6.1 (the `appId:value` env registries). Those sections
 stay the record of why the current shape was chosen; this spec says what replaces it and why the
@@ -109,7 +110,8 @@ One profile per tenant, plus a deployment default, validated by a Zod schema in 
   and is rejected at validation if none does (today's `acceptsModel` rule, provider-selection § 6.2).
   The model still never crosses the port: it is closed over at wiring time.
 - **`params`** is stage-specific and typed per stage. `assess.sets` replaces
-  `ANTIPHONY_APP_ASSESS_SETS`; nothing else needs one yet.
+  `ANTIPHONY_APP_ASSESS_SETS`, and `transcribe.vocabulary` holds a tenant's transcription hints
+  ([`transcript-hints-and-corrections.md`](transcript-hints-and-corrections.md) § 2.1).
 - **Still ops config, never a request field.** provider-selection § 6.1's reason holds until
   metering exists (open-core-placement § 4.3).
 
@@ -160,8 +162,10 @@ The chain lives in composition (`core-api`), as a port implementation wrapping t
 | **B. A `processing_profile jsonb` column on `tenants`** | Next to the tenant it configures; changeable without a deploy | Needs an operator write path (an admin method or SQL), and a profile change is no longer reviewed |
 | **C. Tenant-writable over XRPC** | Where premium pins and bring-your-own-key end up (open-core § 4.3) | A cost surface with no metering behind it yet |
 
-**Recommendation: A now, B when premium pins become a paid tenant choice.** The schema is the
-same in all three, so moving is a change of loader, not of format. Under A, a value that does not
+**Decided: A now, and A is temporary.** The env-var profile is to be retired soon in favour of B;
+moving to B is the first follow-up once § 5's phases 1 to 3 land, and should not wait for premium
+pins. Keep the profile schema independent of where it is loaded from, so the move is a change of
+loader, not of format. Under A, a value that does not
 parse or fails validation stops the deployment (`assertRequiredConfig`), since a typo would
 otherwise switch every tenant to defaults without a word. An unknown provider name in one tenant's
 list is an `error` log and that entry dropped, scoped to the tenant (provider-selection § 6.4).
@@ -176,6 +180,45 @@ list is an `error` log and that entry dropped, scoped to the tenant (provider-se
    choice is the mistake this spec exists to remove.
 3. One release later, the old variables and `tenant-provider-config.ts` are deleted.
 
+### 4.2 Preventing unavailable providers
+
+Dropping a provider that is unavailable (decision 4) is a safety net, not the plan. A profile
+should never name a provider the deployment cannot run, and when it does, the operator should find
+out at deploy time, not from a post.
+
+**Why a provider is unavailable.** Availability is a configuration check made before any call:
+
+| Provider | Stages | Available when | How it ends up missing |
+| :--- | :--- | :--- | :--- |
+| `elevenlabs` | transcribe, denoise | `ELEVENLABS_API_KEY` secret is set | Never set on a new deployment or self-host; deleted or mistyped in `wrangler secret put` |
+| `workers-ai` | transcribe, assess | The `AI` binding is bound | `ai` block missing from the Worker config; a self-host not on Workers; a test harness |
+| `rnnoise`, `service` | denoise, trim, waveform | The container binding and its secrets, or `ANTIPHONY_RENDITION_SERVICE_URL` plus `SYSTEM_AUTH_TOKEN` | Container secrets unset (`containerBackendMissing()`); `SYSTEM_AUTH_TOKEN` unset |
+| `stub` | all | Always | Never chosen unless named |
+
+This is different from a provider that is **available but broken**: a revoked key, used-up
+credits, a container that crashes. Those are only found by calling, fail the stage, and show on
+`getProcessingHealth`. They are not dropped, by § 3 step 3.
+
+**Prevention, in order of value:**
+
+1. **Report the missing setting by name.** Every `available()` returns what is missing, the way
+   `renditionServiceConfig()` already does (`missing: ['SYSTEM_AUTH_TOKEN']`). `/health` gains a
+   `processing` block: per stage, the default list as resolved, and each dropped provider with the
+   settings it lacks. `/health` is public, so for tenant profiles it reports only how many lists
+   had a provider dropped; the detail per tenant goes on the authenticated `getProcessingHealth`,
+   where Vox Pop's admin page shows it ("denoise: elevenlabs ✓, rnnoise ✗, transcode backend not
+   configured").
+2. **Fail the deploy.** The deploy workflow's smoke test already reads `/health`; it fails if any
+   provider was dropped, in the default or in any tenant's list. A deploy that would drop a
+   provider never goes green, so dropping at runtime is left for config changed after a deploy.
+3. **Catch changes made outside a deploy.** Worker secrets can be changed with `wrangler secret`
+   without running the workflow. The hourly cron (`17 * * * *`) re-runs the check and logs at
+   `error` when a provider has become unavailable, and `/health` shows it. Alerting on that log
+   is outside this spec.
+4. **Probe keys (optional).** For "available but broken", the hourly cron could make one cheap
+   authenticated call per vendor key (for ElevenLabs, a read of the account's subscription, which
+   also shows remaining credit) and report the result in `/health`. Not proposed for phase 1.
+
 ## 5. Rollout
 
 1. **Manifests and ordered selection**, with today's behaviour as the default profile, except
@@ -185,21 +228,23 @@ list is an `error` log and that entry dropped, scoped to the tenant (provider-se
    Operator docs (`apps/docs/src/content/docs/self-hosting/configuration.md` § Providers) rewritten
    around the profile.
 3. **Skip reasons** in `ProcessingState` and `getProcessingHealth` (contract minor bump), then Vox
-   Pop's admin page reads them.
+   Pop's admin page reads them. With it, the availability reporting of § 4.2 items 1 to 3.
 4. **Remove the old variables.**
+5. **Move the profile to the `tenants` table** (§ 4, option B) and retire
+   `ANTIPHONY_PROCESSING_PROFILES`.
 
-## 6. Decisions for the reader
+## 6. Decisions
 
-1. **Store the profile in an env var first (A), or go straight to the `tenants` table (B)?**
-   Recommended: A.
-2. **Should a clip with unknown duration be measured before selection?** `embed.durationMs` is
-   client-reported and optional. Probing costs one ffmpeg pass on the transcode backend per post;
-   step 2 of § 3 already catches the cases a probe would. Recommended: no probe for now.
-3. **Should skip reasons go in `errors` or a new field?** Recommended: `errors`, with a `kind`,
+Recorded 2026-12-18.
+
+1. **Where the profile lives: an env var for now (A), retired soon for the `tenants` table (B).**
+   See § 4 and rollout step 5.
+2. **No duration probe before selection, for now.** `embed.durationMs` is client-reported and
+   optional; a probe would cost one ffmpeg pass per post, and § 3 step 2 already catches what a
+   probe would. Open to revisit.
+3. **Skip reasons are stored**, in `ProcessingState.errors` with a `kind` (`failed` or `skipped`),
    so `getProcessingHealth` has one list to read.
-4. **Is a provider that is unavailable on the deployment dropped from a list, or does it make the
-   whole list invalid?** Recommended: dropped with an `error` log, so one missing key does not take
-   a stage down when the next provider would have served.
-5. **Classes per request?** A Vox Pop prompt could ask for `denoise: 'premium'` instead of `true`
-   and the profile could hold a list per class. Out of scope here; the manifest's `class` field
-   leaves room for it.
+4. **An unavailable provider is dropped from a list**, with an `error` log, rather than making the
+   list invalid. Dropping is the safety net; § 4.2 is how it is prevented from happening.
+5. **Classes per request** (`denoise: 'premium'` instead of `true`, with a list per class in the
+   profile) stay out of scope. The manifest's `class` field leaves room for them.
