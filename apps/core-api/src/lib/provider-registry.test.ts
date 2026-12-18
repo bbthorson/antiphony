@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { selectAssessor, selectDenoiser, selectTranscriber } from './provider-registry.js';
 import { setWorkersAiForTest } from '../adapters/outbound/workers-ai/binding.js';
-import { elevenLabsDenoiser } from '../adapters/outbound/elevenlabs/denoiser.js';
+import { NoEligibleProviderError } from '@antiphony/core/ports/provider-errors';
 
 /**
  * End-to-end check on the one thing the two unit suites cannot see between
@@ -240,11 +240,22 @@ describe('denoiser selection', () => {
         expect(result.model).toBe('elevenlabs/audio-isolation');
     });
 
-    it('is the bare ElevenLabs denoiser when there is no transcode backend to fall back to', () => {
+    it('skips a too-short clip, with no call, when ElevenLabs is the only denoiser', async () => {
         delete process.env.ANTIPHONY_RENDITION_SERVICE_URL;
 
-        // The ElevenLabs denoiser is a module-level object, so identity is the check.
-        expect(selectDenoiser()).toBe(elevenLabsDenoiser);
+        await expect(
+            selectDenoiser()!.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm', durationMs: 1_100 }),
+        ).rejects.toBeInstanceOf(NoEligibleProviderError);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('lets a pin keep its single provider: a too-short clip is skipped, not sent to RNNoise', async () => {
+        process.env.ANTIPHONY_DENOISER = 'elevenlabs';
+
+        await expect(
+            selectDenoiser()!.denoise({ bytes: new Uint8Array([1]), mimeType: 'audio/webm', durationMs: 1_100 }),
+        ).rejects.toBeInstanceOf(NoEligibleProviderError);
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('sends a clip known to be under the Voice Isolation minimum to RNNoise without calling ElevenLabs', async () => {

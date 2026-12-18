@@ -1,7 +1,8 @@
 # Processing profiles: provider requirements, ordered providers, and one tenant config
 
-**Status:** proposal, 2026-12-18; decisions recorded 2026-12-18 (§ 6). Nothing here is built
-except the stopgap in § 1.1.
+**Status:** partial. Proposed and decided 2026-12-18 (§ 6). **Phase 1 built 2026-12-18** (§ 5):
+manifests, ordered selection and `skipped` for a clip no provider accepts; it replaced the § 1.1
+stopgap. Phases 2 to 5 are proposal.
 Amends [`provider-selection.md`](provider-selection.md): § 2.3 (an explicit choice never falls
 through), § 5 ("No fallback chains") and § 6.1 (the `appId:value` env registries). Those sections
 stay the record of why the current shape was chosen; this spec says what replaces it and why the
@@ -224,6 +225,18 @@ credits, a container that crashes. Those are only found by calling, fail the sta
 1. **Manifests and ordered selection**, with today's behaviour as the default profile, except
    denoise, which becomes `["elevenlabs", "rnnoise"]` where a transcode backend exists. Replaces
    the § 1.1 stopgap. No contract change.
+
+   **Built 2026-12-18.** As built:
+   - `ProviderInputRejectedError` and `NoEligibleProviderError` in
+     `packages/core/ports/provider-errors.ts`; the service settles the second `skipped`, without
+     a stored reason until phase 3.
+   - Manifests on every registry entry and `runChain` in `apps/core-api/src/lib/provider-chain.ts`.
+     Only ElevenLabs isolation declares limits (`ELEVENLABS_ISOLATION_REQUIRES`); no other provider
+     has documented ones, so the rest declare none rather than guesses.
+   - With no provider named, the list is every available non-stub provider in registry order. Its
+     first entry is what the old scan chose, so the only change in behaviour is for clips the
+     first provider cannot take. A named provider (tenant pin or deployment variable) is still a
+     list of one, as § 3.1 keeps for now: ordered lists for pins arrive with the profile.
 2. **`ANTIPHONY_PROCESSING_PROFILES`**, the loader, and the translation of the old variables.
    Operator docs (`apps/docs/src/content/docs/self-hosting/configuration.md` § Providers) rewritten
    around the profile.

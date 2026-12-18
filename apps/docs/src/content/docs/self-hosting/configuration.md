@@ -86,9 +86,12 @@ Optional, and rarely needed: with none of these set, each stage takes the first 
 | `ANTIPHONY_WAVEFORM` | `service` \| `stub` |
 | `ANTIPHONY_ASSESSOR` | `workers-ai` \| `stub` |
 
+**With no provider named, a stage tries the available providers in the order above, moving on only when a clip doesn't fit one.** Each provider declares the input it accepts; ElevenLabs Voice Isolator, for one, refuses clips under 4.6 seconds or over 5 minutes, so on a deployment with both denoisers a short clip is denoised by RNNoise. Moving on happens only for input the provider can't take, never because a call failed: an outage or a bad key still fails the stage. When no available provider fits, the stage settles `skipped`.
+
 Naming a stage's provider explicitly lets you mix them — a real transcriber next to a stub denoiser while evaluating one of them, say. Two behaviors are worth knowing before you reach for these:
 
 - **A named provider that isn't configured is a misconfiguration, not an opt-out.** `ANTIPHONY_TRANSCRIBER=elevenlabs` with no API key logs at `error` and leaves `transcribe` unavailable; it does **not** quietly fall back to another provider, on the same fail-closed principle as the webhook variables below.
+- **A named provider is the only one tried.** A clip it can't take settles the stage `skipped`; it is not passed to another provider.
 - **`stub` is only ever reachable by naming it.** A deployment that loses its API key reports the stage as unavailable and settles requests `skipped` — it never degrades into saving stub transcripts as real records. For stubs across the board, use `ANTIPHONY_PROCESSING_STUB` (below), which overrides all four of these.
 
 #### Choosing a provider or model per tenant
