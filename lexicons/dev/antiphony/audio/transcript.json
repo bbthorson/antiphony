@@ -29,6 +29,10 @@
                         "type": "string",
                         "description": "Identifier of the model/provider that produced this transcript (provenance)."
                     },
+                    "hinted": {
+                        "type": "boolean",
+                        "description": "True when vocabulary hints (the post's text, the app's per-post hints, the app's vocabulary) were sent to the provider and it used them. Provenance, so a transcript that echoes or misspells a hint can be traced to them. Absent means none were used."
+                    },
                     "createdAt": {
                         "type": "string",
                         "format": "datetime",

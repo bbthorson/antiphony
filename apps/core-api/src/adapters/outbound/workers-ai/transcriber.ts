@@ -95,6 +95,8 @@ export function workersAiTranscriber(modelOverride?: string): TranscriberPort {
                 },
                 ...(lang ? { lang } : {}),
                 model,
+                // Whisper always conditions on `initial_prompt` when sent.
+                ...(initialPrompt ? { hinted: true } : {}),
             };
         },
     };

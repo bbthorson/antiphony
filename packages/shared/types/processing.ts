@@ -66,6 +66,20 @@ export const BYTE_MUTATING_STAGES = ['denoise', 'trim'] as const satisfies reado
 /** Stages that are pure analysis over the final variant, modifying no audio. */
 export const DERIVED_STAGES = ['transcribe', 'waveform', 'assess'] as const satisfies readonly ProcessingStage[];
 
+/** At most this many per-post transcription hints (specs/transcript-hints-and-corrections.md § 2.3). */
+export const MAX_TRANSCRIBE_HINTS = 50;
+/** The longest one transcription hint may be. */
+export const MAX_TRANSCRIBE_HINT_LENGTH = 64;
+
+/**
+ * Words or short phrases the audio is likely to contain, which a general
+ * speech model would mishear: a show's name, a guest's, a product's. Bounded so
+ * a request cannot buy an unbounded provider prompt.
+ */
+export const TranscribeHintsSchema = z
+    .array(z.string().trim().min(1).max(MAX_TRANSCRIBE_HINT_LENGTH))
+    .max(MAX_TRANSCRIBE_HINTS);
+
 /**
  * What the calling app opts into, on `CreateAudioPostRequest`. All default
  * off; only `true` values request a stage.
@@ -86,6 +100,19 @@ export const ProcessingRequestSchema = z.object({
      * request carrying only `reprocess` requests no work.
      */
     reprocess: z.boolean().optional(),
+    /**
+     * Vocabulary for the transcriber, in priority order: what the app knows
+     * and the post's text does not say (for Vox Pop, the show's name, and the
+     * prompt's title on a reply). Sent to the provider ahead of the post's text
+     * and the tenant's vocabulary.
+     *
+     * A sibling of the stage flags rather than `transcribe: { hints }`, because
+     * a lexicon cannot express "boolean or object". Like `reprocess`, it names
+     * no stage: a request carrying only hints asks for no work. Stored with the
+     * post's processing state, so a later re-transcribe uses the same words;
+     * omitted on a later request keeps them, `[]` clears them.
+     */
+    transcribeHints: TranscribeHintsSchema.optional(),
 });
 export type ProcessingRequest = z.infer<typeof ProcessingRequestSchema>;
 
@@ -148,6 +175,12 @@ export type ProcessingStageErrors = z.infer<typeof ProcessingStageErrorsSchema>;
  */
 export const ResolvedProcessingSchema = ProcessingStageMapSchema.extend({
     reprocess: z.boolean().optional(),
+    /**
+     * The request's `transcribeHints`, persisted for the same reason as
+     * `reprocess`: the transcriber runs later, from a queue, and again on every
+     * re-transcribe. Internal: `toProcessingView` projects stages only.
+     */
+    transcribeHints: TranscribeHintsSchema.optional(),
 });
 export type ResolvedProcessing = z.infer<typeof ResolvedProcessingSchema>;
 

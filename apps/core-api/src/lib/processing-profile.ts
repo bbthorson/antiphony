@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TranscribeHintsSchema } from 'shared/types/processing';
 import { logger } from './logger.js';
 import { legacyProfileSources, readLegacyProfile } from './tenant-provider-config.js';
 
@@ -63,6 +64,16 @@ const PlainStageSchema = z.strictObject({ providers: ProvidersSchema.optional() 
 const TranscribeStageSchema = z.strictObject({
     providers: ProvidersSchema.optional(),
     model: ModelSchema.optional(),
+    params: z
+        .strictObject({
+            /**
+             * Words every post from this tenant may contain (a network's show
+             * names), sent as transcription hints after the post's own
+             * (specs/transcript-hints-and-corrections.md § 2.1, source 3).
+             */
+            vocabulary: TranscribeHintsSchema.min(1),
+        })
+        .optional(),
 });
 
 const AssessStageSchema = z.strictObject({
@@ -116,6 +127,8 @@ export interface ResolvedStage {
     readonly providers?: readonly string[];
     readonly model?: string;
     readonly sets?: readonly string[];
+    /** `transcribe.params.vocabulary`: the tenant's list REPLACES the default's, like `providers`. */
+    readonly vocabulary?: readonly string[];
     /** Where `providers` came from, for log lines: which layer named them. */
     readonly source: string;
 }
@@ -215,12 +228,14 @@ export function resolveStage(stage: ProfileStage, originAppId?: string): Resolve
         : `${PROFILE_VAR}.default.${stage}`;
     const model = modelOf(tenant) ?? modelOf(base);
     const sets = setsOf(tenant) ?? setsOf(base);
+    const vocabulary = vocabularyOf(tenant) ?? vocabularyOf(base);
 
     return {
         source,
         ...(providers ? { providers } : {}),
         ...(model ? { model } : {}),
         ...(sets ? { sets } : {}),
+        ...(vocabulary ? { vocabulary } : {}),
     };
 }
 
@@ -231,5 +246,11 @@ function modelOf(stage: AnyStage | undefined): string | undefined {
 }
 
 function setsOf(stage: AnyStage | undefined): readonly string[] | undefined {
-    return stage && 'params' in stage ? stage.params?.sets : undefined;
+    return stage && 'params' in stage && stage.params && 'sets' in stage.params ? stage.params.sets : undefined;
+}
+
+function vocabularyOf(stage: AnyStage | undefined): readonly string[] | undefined {
+    return stage && 'params' in stage && stage.params && 'vocabulary' in stage.params
+        ? stage.params.vocabulary
+        : undefined;
 }

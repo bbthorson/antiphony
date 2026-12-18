@@ -42,17 +42,25 @@ Rejected:
 
 ### 2.1 Where hints come from
 
-Three sources, merged in this order and de-duplicated, case-insensitively:
+Three sources. They are numbered here in the order they were built; they are sent in the order
+of § 2.3 (per-post list, post text, tenant list), de-duplicated case-insensitively:
 
 1. **The post's own `text`.** Already on the record, so this needs no contract change. A prompt
    titled "What should we cover on the Vergecast?" carries its own fix.
-2. **A per-post list** on the processing request: `processing.transcribe` accepts
-   `{ hints: string[] }` as well as `true`. An app sends what it knows and the post text does not
-   say: for Vox Pop, the creator's show name and the prompt's title for replies to it. Optional
-   field, so a contract **minor** bump.
+2. **A per-post list** on the processing request: `processing.transcribeHints: string[]`. An app
+   sends what it knows and the post text does not say: for Vox Pop, the creator's show name and
+   the prompt's title for replies to it. Optional field, so a contract **patch** bump
+   (`api-versioning.md`: a new optional field is additive).
 3. **A per-tenant list** in the processing profile: `transcribe.params.vocabulary`
    ([`processing-profiles.md`](processing-profiles.md) § 2.2). For words every post from that
    tenant may contain.
+
+**Changed while building step 2:** the per-post list is a sibling field, `transcribeHints`, not
+`transcribe: true | { hints }`. A lexicon property cannot be "boolean or object" (a union takes
+only object refs), and changing `transcribe` to an object would break every existing caller. Like
+`reprocess`, it names no stage. It is stored in the post's processing state, because the
+transcriber runs later from a queue and again on every re-transcribe: omitted on a later request
+keeps the stored list, `[]` clears it.
 
 A reply inherits nothing from its parent automatically; the app passes the parent's hints in (2)
 if it wants them, as Vox Pop would.
@@ -73,8 +81,13 @@ may cross the port (unlike a model name, provider-selection § 6.2). Each adapte
   `condition_on_previous_text` and `hallucination_silence_threshold`.
 - **ElevenLabs:** speech-to-text takes `keyterms`, a list of at most 1,000 terms, each at most 50
   characters and 5 words, at a **20% surcharge** on transcription. Whole sentences such as a
-  post's text do not fit, so the ElevenLabs adapter ignores `hints` until step 2 supplies real
-  term lists, and the surcharge makes it a per-tenant choice, not a default.
+  post's text do not fit, so the ElevenLabs adapter ignores `hints`, and the surcharge makes it a
+  per-tenant choice, not a default.
+
+  **Still deferred after step 2.** Sending `keyterms` needs the adapter to tell terms from
+  sentences (the post's text is one hint today) and a per-tenant opt-in for the surcharge, such as
+  `transcribe.params.keyterms: true`. Neither is built: Workers AI is the transcriber in use, and
+  nobody has asked for ElevenLabs hints. Until then ElevenLabs transcripts are never `hinted`.
 
 An adapter whose provider has no such parameter ignores `hints` and says so in its manifest
 (`hints: false`), so selection and docs do not promise it.
@@ -89,8 +102,9 @@ An adapter whose provider has no such parameter ignores `hints` and says so in i
   as a sentence rather than a bare list. A test transcribes a silent clip with hints and
   asserts the transcript is empty.
 - **Provenance:** the transcript record gains `hinted: true` when hints were sent, so a bad
-  transcript can be traced to them. A record field is a contract change, so it lands with step 2;
-  until then, a post's own text is what was sent.
+  transcript can be traced to them. **Built in step 2**, as "sent and used": the adapter reports
+  it (`TranscriptionResult.hinted`), so a provider that ignores hints does not mark its
+  transcript.
 
 ## 3. Author corrections
 
@@ -144,8 +158,18 @@ editor is reachable later from the prompt page. Replies show their transcript re
    `apps/core-api/src/adapters/outbound/workers-ai/transcriber.ts` dedupes, joins as sentences
    and cuts at 600 characters at a word. The silent-clip test in § 2.3 needs the real model and is
    not yet run: check a few short and silent clips after deploy for the prompt being echoed.
-2. **Per-post and per-tenant hints** (sources 2 and 3), contract minor bump; Vox Pop sends the
+2. **Per-post and per-tenant hints** (sources 2 and 3), contract patch bump; Vox Pop sends the
    show name.
+
+   **Built 2026-12-18**, contract `0.12.7`, `@antiphony/shared` `0.20.1`.
+   `ProcessingRequestSchema.transcribeHints` (`TranscribeHintsSchema`: at most 50, each 1 to 64
+   characters) in `packages/shared/types/processing.ts`, persisted on `ResolvedProcessing` by
+   `resolveInitialProcessing`; `transcribe.params.vocabulary` in the profile
+   (`apps/core-api/src/lib/processing-profile.ts`), passed as
+   `ProcessingProviders.transcribeVocabulary`; merged by `transcriptionHints` in
+   `packages/core/services/audio-processing.ts`; `hinted` on the transcript record. ElevenLabs
+   `keyterms` stays deferred (§ 2.2). Vox Pop sending the show name is its own change, after
+   `@antiphony/shared` `0.20.1` is published.
 3. **`correctTranscript`**, the `correction` field, `source` on the view, and the webhook.
    Contract minor bump.
 4. **Vox Pop's editor** in the prompt creation flow.

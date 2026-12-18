@@ -4,6 +4,7 @@ import {
     PROCESSING_EXECUTION_CEILING_MS,
     PROCESSING_LEASE_MS,
     stageErrorMessage,
+    transcriptionHints,
     type ProcessingProviders,
 } from './audio-processing';
 import { buildPostUri } from './audio-posts';
@@ -356,6 +357,52 @@ describe('AudioProcessingService.process', () => {
 
             const call = vi.mocked(p.transcriber!.transcribe).mock.calls[0]![0];
             expect(call).not.toHaveProperty('hints');
+        });
+
+        it("sends the app's per-post hints first, then the text, then the tenant vocabulary", async () => {
+            const post = makePost({
+                text: 'What should we cover?',
+                processing: {
+                    transcribe: 'pending',
+                    transcribeHints: ['The Vergecast', ' Nilay Patel '],
+                    updatedAt: new Date(),
+                },
+            });
+            const withVocabulary = { ...p, transcribeVocabulary: ['Decoder', 'Vox Media'] };
+            const { deps } = makeDeps(post);
+            await new AudioProcessingService(deps, withVocabulary).process('vox-pop', 'p1');
+
+            const call = vi.mocked(p.transcriber!.transcribe).mock.calls[0]![0];
+            expect(call.hints).toEqual([
+                'The Vergecast',
+                'Nilay Patel',
+                'What should we cover?',
+                'Decoder',
+                'Vox Media',
+            ]);
+        });
+
+        it('marks the transcript hinted only when the provider says it used the hints', async () => {
+            const post = makePost({ text: 'The Vergecast', processing: { transcribe: 'pending', updatedAt: new Date() } });
+            const hinting = providers({
+                transcriber: {
+                    transcribe: vi.fn(async () => ({ transcript: { segments: [] }, model: 'm', hinted: true })),
+                },
+            });
+            const first = makeDeps(post);
+            await new AudioProcessingService(first.deps, hinting).process('vox-pop', 'p1');
+            expect(first.saved[0]).toMatchObject({ hinted: true });
+
+            const ignoring = makeDeps(makePost({ text: 'The Vergecast', processing: { transcribe: 'pending', updatedAt: new Date() } }));
+            await new AudioProcessingService(ignoring.deps, p).process('vox-pop', 'p1');
+            expect(ignoring.saved[0]).not.toHaveProperty('hinted');
+        });
+    });
+
+    describe('transcriptionHints', () => {
+        it('drops blank entries and returns no key when nothing is left', () => {
+            expect(transcriptionHints(['  '], '', [])).toEqual({});
+            expect(transcriptionHints(undefined, undefined, undefined)).toEqual({});
         });
     });
 
