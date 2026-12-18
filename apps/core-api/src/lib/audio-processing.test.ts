@@ -29,6 +29,7 @@ const PROVIDER_ENV = [
     'ANTIPHONY_TRIMMER',
     'ANTIPHONY_WAVEFORM',
     'ANTIPHONY_APP_TRANSCRIBERS',
+    'ANTIPHONY_PROCESSING_PROFILES',
     'ANTIPHONY_APP_DENOISERS',
     'ANTIPHONY_APP_TRIMMERS',
     'ANTIPHONY_APP_WAVEFORMS',
@@ -194,58 +195,64 @@ describe('per-stage provider selection', () => {
 });
 
 describe('per-tenant provider selection', () => {
-    it('gives a pinned tenant a different provider from its neighbours', () => {
-        // The point of the tenant layer. No deployment default is set, and no
-        // key, so `acme` would otherwise have no transcriber at all.
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:stub';
-        expect(processingCapabilities('acme').transcribe).toBe(true);
-        expect(processingCapabilities('vox-pop').transcribe).toBe(false);
+    const ACME = 'did:web:acme.example';
+    const useProfile = (profile: object) => {
+        process.env.ANTIPHONY_PROCESSING_PROFILES = JSON.stringify(profile);
+    };
+
+    it('gives a tenant with its own list a different provider from its neighbours', () => {
+        // The point of the tenant layer. No default is set, and no key, so
+        // `acme` would otherwise have no transcriber at all.
+        useProfile({ tenants: { [ACME]: { transcribe: { providers: ['stub'] } } } });
+        expect(processingCapabilities(ACME).transcribe).toBe(true);
+        expect(processingCapabilities('did:web:vox-pop.example').transcribe).toBe(false);
     });
 
-    it('takes the deployment default for a tenant with no pin', () => {
+    it("lets a tenant's list replace the default's", () => {
+        // Narrowest layer wins: the default says elevenlabs (and has a key, so
+        // that would resolve), the tenant says stub.
         process.env.ELEVENLABS_API_KEY = 'test-key';
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:stub';
-        expect(processingCapabilities('vox-pop').transcribe).toBe(true);
+        useProfile({
+            default: { transcribe: { providers: ['elevenlabs'] } },
+            tenants: { [ACME]: { transcribe: { providers: ['stub'] } } },
+        });
+        expect(processingCapabilities(ACME).transcribe).toBe(true);
+        expect(processingCapabilities('did:web:vox-pop.example').transcribe).toBe(true);
     });
 
-    it('lets a tenant pin override the deployment default', () => {
-        // Narrowest layer wins: the deployment says elevenlabs (and has a key,
-        // so that would resolve), the tenant says stub.
-        process.env.ELEVENLABS_API_KEY = 'test-key';
-        process.env.ANTIPHONY_TRANSCRIBER = 'elevenlabs';
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:stub';
-        expect(processingCapabilities('acme').transcribe).toBe(true);
-        expect(processingCapabilities('vox-pop').transcribe).toBe(true);
+    it('disables the stage for a tenant whose only provider is not configured, without falling back', () => {
+        // Dropped from the list, and the list is then empty: honestly
+        // unavailable, and NOT fallen back to the default's list, which would
+        // silently overrule the tenant's choice.
+        useProfile({
+            default: { transcribe: { providers: ['stub'] } },
+            tenants: { [ACME]: { transcribe: { providers: ['elevenlabs'] } } },
+        });
+        expect(processingCapabilities(ACME).transcribe).toBe(false);
+        // The neighbour is untouched: one tenant's bad list is not an outage.
+        expect(processingCapabilities('did:web:vox-pop.example').transcribe).toBe(true);
     });
 
-    it('disables the stage for a tenant pinned to an unconfigured provider', () => {
-        // Misconfiguration at the tenant layer behaves exactly as at the
-        // deployment layer: logged, honestly unavailable, and NOT fallen back
-        // — including not falling back to the deployment default, which would
-        // silently overrule the pin.
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:elevenlabs';
-        expect(processingCapabilities('acme').transcribe).toBe(false);
-    });
-
-    it('does not fall back to the deployment default for an unknown tenant pin', () => {
-        process.env.ELEVENLABS_API_KEY = 'test-key';
-        process.env.ANTIPHONY_TRANSCRIBER = 'elevenlabs';
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:whisper';
-        expect(processingCapabilities('acme').transcribe).toBe(false);
-        // The neighbour is untouched — one tenant's bad pin is not an outage.
-        expect(processingCapabilities('vox-pop').transcribe).toBe(true);
-    });
-
-    it('ignores a malformed entry without dropping the rest of the var', () => {
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'noseparator,acme:stub';
-        expect(processingCapabilities('acme').transcribe).toBe(true);
+    it('drops an unconfigured or unknown provider and keeps the rest of the list', () => {
+        useProfile({ tenants: { [ACME]: { transcribe: { providers: ['whisper', 'elevenlabs', 'stub'] } } } });
+        expect(processingCapabilities(ACME).transcribe).toBe(true);
     });
 
     it('resolves the deployment wiring when no tenant is named', () => {
         // `resolveProviders()` with no app id skips the tenant layer entirely,
-        // so a tenant pin cannot leak into a deployment-wide answer.
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:stub';
+        // so a tenant's list cannot leak into a deployment-wide answer.
+        useProfile({ tenants: { [ACME]: { transcribe: { providers: ['stub'] } } } });
         expect(processingCapabilities().transcribe).toBe(false);
+    });
+
+    it('still honours a deprecated per-tenant variable written as did=value', () => {
+        process.env.ANTIPHONY_APP_TRANSCRIBERS = `${ACME}=stub`;
+        expect(processingCapabilities(ACME).transcribe).toBe(true);
+    });
+
+    it('ignores a deprecated per-tenant entry keyed by slug, which matches no tenant', () => {
+        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:stub';
+        expect(processingCapabilities(ACME).transcribe).toBe(false);
     });
 });
 

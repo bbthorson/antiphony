@@ -18,14 +18,7 @@ import { workersAiTranscriber } from '../adapters/outbound/workers-ai/transcribe
 import { workersAiAssessor } from '../adapters/outbound/workers-ai/assessor.js';
 import { renditionServiceConfig } from '../adapters/outbound/rendition/http.js';
 import { httpDenoiser, httpTrimmer, httpWaveform } from '../adapters/outbound/rendition/stages.js';
-import {
-    TENANT_MODEL_VARS,
-    TENANT_PROVIDER_VARS,
-    tenantModel,
-    tenantProvider,
-    type TenantModelStage,
-    type TenantProviderStage,
-} from './tenant-provider-config.js';
+import { resolveStage, type ProfileStage } from './processing-profile.js';
 import { logger } from './logger.js';
 import { runChain, type ChainCandidate, type InputFacts, type ProviderManifest } from './provider-chain.js';
 
@@ -38,13 +31,12 @@ import { runChain, type ChainCandidate, type InputFacts, type ProviderManifest }
  * different denoiser (or with a stub, while evaluating one of them) without a
  * new branch and a new flag to keep in sync with the key check.
  *
- * Selection resolves in three layers, narrowest first:
+ * Selection reads the processing profile (`processing-profile.ts`,
+ * specs/processing-profiles.md), narrowest first:
  *
- *   1. **Tenant** — `ANTIPHONY_APP_TRANSCRIBERS` and friends, `appId:provider`
- *      (see `tenant-provider-config.ts`), plus `ANTIPHONY_APP_STT_MODELS` for
- *      the model.
- *   2. **Deployment** — `ANTIPHONY_TRANSCRIBER` and friends.
- *   3. **Scan** — the first available non-`explicitOnly` entry.
+ *   1. **Tenant** — the tenant's own list and model for the stage.
+ *   2. **Deployment** — the profile's `default` for the stage.
+ *   3. **Scan** — every available non-`explicitOnly` entry, in registry order.
  *
  * All three are OPS config read off env. Nothing here is request-scoped: a
  * tenant cannot name a provider or model over the API, so it can never invoke
@@ -57,7 +49,7 @@ import { runChain, type ChainCandidate, type InputFacts, type ProviderManifest }
  */
 
 export interface ProviderEntry<T> {
-    /** The value this entry answers to in its stage's env var. */
+    /** The name this entry answers to in a processing profile's `providers` list. */
     readonly name: string;
     /** Whether this deployment can actually run it right now. */
     available(): boolean;
@@ -109,7 +101,7 @@ const UNCONSTRAINED: ProviderManifest = { class: 'standard', requires: {} };
 
 // `workers-ai` leads the scan: when the Worker has its `AI` binding,
 // transcription runs on Cloudflare (Whisper) with no vendor key. Set
-// `ANTIPHONY_TRANSCRIBER=elevenlabs` to keep Scribe on a deployment that has
+// `"transcribe": { "providers": ["elevenlabs"] }` in the profile to keep Scribe on a deployment that has
 // both. Where the binding is never set (tests, a harness), the scan falls
 // through to ElevenLabs exactly as before.
 const TRANSCRIBERS: ProviderEntry<TranscriberPort>[] = [
@@ -139,7 +131,7 @@ const TRANSCRIBERS: ProviderEntry<TranscriberPort>[] = [
 // ElevenLabs key keeps voice isolation for every clip that fits it, and clips
 // that do not (under 4.6 s, say) fall through to RNNoise. One without a key,
 // which used to have no denoiser at all, gets RNNoise for everything.
-// `ANTIPHONY_DENOISER=rnnoise` (or a tenant pin) chooses it on a deployment that
+// `"denoise": { "providers": ["rnnoise"] }` in the profile chooses it on a deployment that
 // has both. It has no `acceptsModel` either: the model is a file in the image,
 // swapped with `ANTIPHONY_RNNOISE_MODEL` on the service, not per tenant.
 const DENOISERS: ProviderEntry<DenoiserPort>[] = [
@@ -219,76 +211,75 @@ const ASSESSORS: ProviderEntry<AssessorPort>[] = [
 /**
  * Resolve one stage's ordered provider list (specs/processing-profiles.md § 3).
  *
- * With no env var set, the list is every available non-`explicitOnly` entry,
- * in registry order. The first one is what the old scan picked, so for any
- * clip it fits nothing changes; the later ones are reached only when a clip
- * does not fit the ones before (see `runChain`), never because a call failed.
+ * With no list in the profile for this stage, the list is every available
+ * non-`explicitOnly` entry, in registry order. The first one is what the old
+ * scan picked, so for any clip it fits nothing changes; the later ones are
+ * reached only when a clip does not fit the ones before (see `runChain`), never
+ * because a call failed.
  *
- * With an env var set (tenant pin or deployment default), the list is that one
- * provider, and an unavailable or unknown value is treated as a
- * MISCONFIGURATION rather than an opt-out: it logs and the stage goes
- * unavailable, and it deliberately does NOT fall through to the next entry.
- * An operator who named a provider believes they have it, and falling through
- * would overrule their explicit choice without a word. The stage resolving
- * unavailable is the recoverable outcome: `resolveInitialProcessing` settles it
- * `skipped` rather than failing posts one at a time against a provider that was
- * never going to answer. Ordered lists for pins arrive with the processing
- * profile (phase 2).
+ * With a list (the tenant's, else the default's), each name is checked:
+ *
+ *   - **Unknown** — logged at `error` and dropped. A typo must not be quiet.
+ *   - **Not available on this deployment** — logged at `error` and dropped
+ *     (spec § 6 decision 4), so one missing key does not take the stage down
+ *     when the next provider would have served. Dropping is the safety net;
+ *     reporting it before a deploy goes green is phase 3 (spec § 4.2).
+ *   - **`stub`** — allowed: naming it is the only way to reach it.
+ *
+ * A list with nothing left leaves the stage unavailable, which
+ * `resolveInitialProcessing` settles `skipped`. It never falls back to the
+ * default's list or the scan: that would overrule the operator's explicit
+ * choice without a word (provider-selection § 6.4).
  */
 function select<T>(
     entries: ProviderEntry<T>[],
-    stage: TenantProviderStage,
-    envVar: string,
+    stage: ProfileStage,
     originAppId: string | undefined,
 ): ChainCandidate<T>[] | undefined {
-    const model = resolveTenantModel(stage, originAppId);
+    const { providers, model, source } = resolveStage(stage, originAppId);
 
-    // Tenant override wins over the deployment default, which wins over the
-    // scan. Three layers, each one narrower than the last, and each one
-    // explicit — so a tenant's pin is never quietly overruled by a deployment
-    // default someone changed later.
-    const tenantChoice = originAppId ? tenantProvider(stage, originAppId) : undefined;
-    const requested = (tenantChoice ?? process.env[envVar])?.trim().toLowerCase();
-    // Reported on every failure below, so a log line says WHICH layer chose the
-    // provider that could not be wired.
-    const source = tenantChoice ? TENANT_PROVIDER_VARS[stage] : envVar;
-
-    if (!requested) {
+    if (!providers) {
         const listed = entries.filter((candidate) => !candidate.explicitOnly && candidate.available());
         return listed.length > 0 ? build(listed, stage, model, originAppId) : undefined;
     }
 
-    const entry = entries.find((candidate) => candidate.name === requested);
-    if (!entry) {
-        logger.error(
-            { source, originAppId, requested, known: entries.map((candidate) => candidate.name) },
-            '[audio-processing] unknown provider requested — stage disabled',
-        );
+    const listed: ProviderEntry<T>[] = [];
+    for (const name of providers) {
+        const entry = entries.find((candidate) => candidate.name === name);
+        if (!entry) {
+            logger.error(
+                { source, originAppId, requested: name, known: entries.map((candidate) => candidate.name) },
+                '[audio-processing] unknown provider in profile — dropped from the list',
+            );
+        } else if (!entry.available()) {
+            logger.error(
+                { source, originAppId, requested: name },
+                '[audio-processing] provider in profile is not configured on this deployment — dropped from the list',
+            );
+        } else {
+            listed.push(entry);
+        }
+    }
+    if (listed.length === 0) {
+        logger.error({ source, originAppId, stage }, '[audio-processing] no usable provider in profile — stage disabled');
         return undefined;
     }
-    if (!entry.available()) {
-        logger.error(
-            { source, originAppId, requested },
-            '[audio-processing] provider requested but not configured — stage disabled',
-        );
-        return undefined;
-    }
-    return build([entry], stage, model, originAppId);
+    return build(listed, stage, model, originAppId);
 }
 
 /**
- * Build each listed port. A tenant model goes to the FIRST entry that takes a
- * model (processing-profiles § 2.2), never to every one: model ids are
+ * Build each listed port. A model goes to the FIRST entry that takes a model
+ * (processing-profiles § 2.2), never to every one: model ids are
  * provider-specific, and a Whisper id handed to Scribe would be an error.
  *
  * A model no listed entry can take is reported rather than silently dropped.
  * The stage still runs — an ignorable model is not a reason to deny a tenant
  * transcription — but on the providers' own defaults, and the operator is told
- * rather than left believing the pin took effect.
+ * rather than left believing the setting took effect.
  */
 function build<T>(
     entries: ProviderEntry<T>[],
-    stage: TenantProviderStage,
+    stage: ProfileStage,
     model: string | undefined,
     originAppId: string | undefined,
 ): ChainCandidate<T>[] {
@@ -296,7 +287,7 @@ function build<T>(
     if (model !== undefined && !modelTaker) {
         logger.error(
             { stage, originAppId, providers: entries.map((entry) => entry.name), model },
-            '[audio-processing] tenant names a model for a provider that has none — ignored, the provider default is used',
+            '[audio-processing] profile names a model for providers that have none — ignored, the provider default is used',
         );
     }
     return entries.map((entry) => ({
@@ -304,19 +295,6 @@ function build<T>(
         manifest: entry.manifest,
         port: entry.create(entry === modelTaker ? model : undefined),
     }));
-}
-
-/** This tenant's model for a stage, when the stage has a model var at all. */
-function resolveTenantModel(
-    stage: TenantProviderStage,
-    originAppId: string | undefined,
-): string | undefined {
-    if (!originAppId || !isModelStage(stage)) return undefined;
-    return tenantModel(stage, originAppId);
-}
-
-function isModelStage(stage: TenantProviderStage): stage is TenantModelStage {
-    return stage in TENANT_MODEL_VARS;
 }
 
 /** Facts about an audio input, for checking it against provider requirements. */
@@ -333,7 +311,7 @@ function audioFacts(input: { bytes: Uint8Array; mimeType: string; durationMs?: n
 
 /** The transcriber this tenant runs, or undefined when the stage is unavailable. */
 export function selectTranscriber(originAppId?: string): TranscriberPort | undefined {
-    const list = select(TRANSCRIBERS, 'transcribe', 'ANTIPHONY_TRANSCRIBER', originAppId);
+    const list = select(TRANSCRIBERS, 'transcribe', originAppId);
     return list && {
         transcribe: (input) => runChain('transcribe', list, audioFacts(input), (port) => port.transcribe(input), logger),
     };
@@ -341,7 +319,7 @@ export function selectTranscriber(originAppId?: string): TranscriberPort | undef
 
 /** The denoiser this tenant runs, or undefined when the stage is unavailable. */
 export function selectDenoiser(originAppId?: string): DenoiserPort | undefined {
-    const list = select(DENOISERS, 'denoise', 'ANTIPHONY_DENOISER', originAppId);
+    const list = select(DENOISERS, 'denoise', originAppId);
     return list && {
         denoise: (input) => runChain('denoise', list, audioFacts(input), (port) => port.denoise(input), logger),
     };
@@ -349,7 +327,7 @@ export function selectDenoiser(originAppId?: string): DenoiserPort | undefined {
 
 /** The trimmer this tenant runs, or undefined when the stage is unavailable. */
 export function selectTrimmer(originAppId?: string): TrimmerPort | undefined {
-    const list = select(TRIMMERS, 'trim', 'ANTIPHONY_TRIMMER', originAppId);
+    const list = select(TRIMMERS, 'trim', originAppId);
     return list && {
         trim: (input) => runChain('trim', list, audioFacts(input), (port) => port.trim(input), logger),
     };
@@ -357,7 +335,7 @@ export function selectTrimmer(originAppId?: string): TrimmerPort | undefined {
 
 /** The waveform provider this tenant runs, or undefined when unavailable. */
 export function selectWaveform(originAppId?: string): WaveformPort | undefined {
-    const list = select(WAVEFORMS, 'waveform', 'ANTIPHONY_WAVEFORM', originAppId);
+    const list = select(WAVEFORMS, 'waveform', originAppId);
     return list && {
         waveform: (input) => runChain('waveform', list, audioFacts(input), (port) => port.waveform(input), logger),
     };
@@ -365,7 +343,7 @@ export function selectWaveform(originAppId?: string): WaveformPort | undefined {
 
 /** The assessor this tenant runs, or undefined when the stage is unavailable. */
 export function selectAssessor(originAppId?: string): AssessorPort | undefined {
-    const list = select(ASSESSORS, 'assess', 'ANTIPHONY_ASSESSOR', originAppId);
+    const list = select(ASSESSORS, 'assess', originAppId);
     return list && {
         assess: (input) =>
             runChain('assess', list, input.audio ? audioFacts(input.audio) : {}, (port) => port.assess(input), logger),

@@ -1,96 +1,66 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import {
-    tenantProvider,
-    tenantModel,
-    tenantAssessSets,
-    TENANT_PROVIDER_VARS,
-    TENANT_MODEL_VARS,
-    TENANT_ASSESS_SETS_VAR,
-} from './tenant-provider-config.js';
+import { describe, it, expect } from 'vitest';
+import { legacyProfileSources, readLegacyProfile } from './tenant-provider-config.js';
 
-const ALL_VARS = [
-    ...Object.values(TENANT_PROVIDER_VARS),
-    ...Object.values(TENANT_MODEL_VARS),
-    TENANT_ASSESS_SETS_VAR,
-];
+/**
+ * The deprecated variables, read only to translate them into a processing
+ * profile (specs/processing-profiles.md § 4.1). Each test passes its own env,
+ * so nothing here touches `process.env`.
+ */
 
-function clearVars() {
-    for (const v of ALL_VARS) delete process.env[v];
-}
+const VOXPOP = 'did:web:did.voxpop.audio';
 
-beforeEach(() => {
-    process.env.LOG_LEVEL = 'silent';
-    clearVars();
-});
-
-afterEach(() => {
-    clearVars();
-});
-
-describe('tenantProvider', () => {
-    it('returns undefined when the stage env var is unset or blank', () => {
-        expect(tenantProvider('transcribe', 'voxpop')).toBeUndefined();
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = '   ';
-        expect(tenantProvider('transcribe', 'voxpop')).toBeUndefined();
+describe('readLegacyProfile', () => {
+    it('is empty when no variable is set', () => {
+        expect(readLegacyProfile({})).toEqual({});
     });
 
-    it('resolves per-tenant providers across all four stages', () => {
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'voxpop:elevenlabs, bardcast:workers-ai';
-        process.env.ANTIPHONY_APP_DENOISERS = 'voxpop:elevenlabs';
-        process.env.ANTIPHONY_APP_TRIMMERS = 'bardcast:rendition';
-        process.env.ANTIPHONY_APP_WAVEFORMS = 'voxpop:stub';
-
-        expect(tenantProvider('transcribe', 'voxpop')).toBe('elevenlabs');
-        expect(tenantProvider('transcribe', 'bardcast')).toBe('workers-ai');
-        expect(tenantProvider('transcribe', 'unknown')).toBeUndefined();
-        expect(tenantProvider('denoise', 'voxpop')).toBe('elevenlabs');
-        expect(tenantProvider('trim', 'bardcast')).toBe('rendition');
-        expect(tenantProvider('waveform', 'voxpop')).toBe('stub');
+    it('translates per-stage deployment defaults into the default profile', () => {
+        expect(readLegacyProfile({ ANTIPHONY_DENOISER: ' RNNoise ', ANTIPHONY_TRANSCRIBER: 'elevenlabs' })).toEqual({
+            default: { transcribe: { providers: ['elevenlabs'] }, denoise: { providers: ['rnnoise'] } },
+        });
     });
 
-    it('ignores malformed entries without breaking valid sibling entries', () => {
-        process.env.ANTIPHONY_APP_TRANSCRIBERS =
-            'missing-colon, :no-app, no-value:, , voxpop:elevenlabs, bardcast:stub';
+    it('reads a DID tenant written as did=value, the case the old parser could not', () => {
+        const profile = readLegacyProfile({
+            ANTIPHONY_APP_DENOISERS: `${VOXPOP}=rnnoise`,
+            ANTIPHONY_APP_STT_MODELS: `${VOXPOP}=@cf/openai/whisper:v1`,
+            ANTIPHONY_APP_ASSESS_SETS: `${VOXPOP}=quality+Relevance`,
+        });
 
-        expect(tenantProvider('transcribe', 'voxpop')).toBe('elevenlabs');
-        expect(tenantProvider('transcribe', 'bardcast')).toBe('stub');
-        expect(tenantProvider('transcribe', 'missing-colon')).toBeUndefined();
-        expect(tenantProvider('transcribe', 'no-value')).toBeUndefined();
+        expect(profile.tenants?.[VOXPOP]).toEqual({
+            denoise: { providers: ['rnnoise'] },
+            // The value keeps its own colon: only the first `=` splits.
+            transcribe: { model: '@cf/openai/whisper:v1' },
+            assess: { params: { sets: ['quality', 'relevance'] } },
+        });
     });
 
-    it('invalidates the cache when the raw env string changes', () => {
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'voxpop:elevenlabs';
-        expect(tenantProvider('transcribe', 'voxpop')).toBe('elevenlabs');
+    it('drops keys that are not DIDs, which match no tenant', () => {
+        // `voxpop` is the pre-#279 slug; `did:web:…:rnnoise` without `=` splits
+        // on its first colon, giving the key `did`. Neither is a tenant.
+        expect(
+            readLegacyProfile({ ANTIPHONY_APP_DENOISERS: `voxpop:rnnoise,${VOXPOP}:rnnoise` }),
+        ).toEqual({});
+    });
 
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'voxpop:workers-ai';
-        expect(tenantProvider('transcribe', 'voxpop')).toBe('workers-ai');
+    it('drops a malformed entry without losing the rest of the variable', () => {
+        const profile = readLegacyProfile({
+            ANTIPHONY_APP_TRANSCRIBERS: `missing-separator, ${VOXPOP}=workers-ai, did:web:x.example=bad name!`,
+        });
 
-        delete process.env.ANTIPHONY_APP_TRANSCRIBERS;
-        expect(tenantProvider('transcribe', 'voxpop')).toBeUndefined();
+        expect(profile.tenants).toEqual({ [VOXPOP]: { transcribe: { providers: ['workers-ai'] } } });
     });
 });
 
-describe('tenantModel', () => {
-    it('splits on the first colon so model IDs containing colons stay intact', () => {
-        process.env.ANTIPHONY_APP_STT_MODELS = 'voxpop:scribe_v2,bardcast:@cf/openai/whisper:v1';
-
-        expect(tenantModel('transcribe', 'voxpop')).toBe('scribe_v2');
-        expect(tenantModel('transcribe', 'bardcast')).toBe('@cf/openai/whisper:v1');
-        expect(tenantModel('transcribe', 'other')).toBeUndefined();
-    });
-
-    it('reads per-tenant assess models from ANTIPHONY_APP_ASSESS_MODELS', () => {
-        process.env.ANTIPHONY_APP_ASSESS_MODELS = 'voxpop:@cf/cloudflare/clef';
-        expect(tenantModel('assess', 'voxpop')).toBe('@cf/cloudflare/clef');
-        expect(tenantModel('assess', 'other')).toBeUndefined();
-    });
-});
-
-describe('tenantAssessSets', () => {
-    it('parses appId:set+set pairs from ANTIPHONY_APP_ASSESS_SETS', () => {
-        process.env.ANTIPHONY_APP_ASSESS_SETS = 'voxpop:quality+relevance, bardcast:quality';
-        expect(tenantAssessSets('voxpop')).toEqual(['quality', 'relevance']);
-        expect(tenantAssessSets('bardcast')).toEqual(['quality']);
-        expect(tenantAssessSets('other')).toBeUndefined();
+describe('legacyProfileSources', () => {
+    it('names every replaced variable that is set, and only those', () => {
+        expect(
+            legacyProfileSources({
+                ANTIPHONY_DENOISER: 'rnnoise',
+                ANTIPHONY_APP_ASSESS_SETS: `${VOXPOP}=quality`,
+                ANTIPHONY_APP_TRIMMERS: '  ',
+                ANTIPHONY_PROCESSING_PROFILES: '{}',
+            }),
+        ).toEqual(['ANTIPHONY_DENOISER', 'ANTIPHONY_APP_ASSESS_SETS']);
     });
 });
