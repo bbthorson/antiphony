@@ -301,6 +301,13 @@ export const TranscriptEnrichmentRecordSchema = z.object({
     lang: z.string().optional(),
     /** Model/provider provenance (the generator is a pluggable port). */
     model: z.string().optional(),
+    /**
+     * True when vocabulary hints were sent to the provider and it used them
+     * (specs/transcript-hints-and-corrections.md § 2.3). Provenance: a
+     * transcript that echoes a hint, or spells a word oddly, can be traced to
+     * them. Absent means none were sent, or the provider has no way to use them.
+     */
+    hinted: z.boolean().optional(),
     createdAt: TimestampSchema,
 });
 export type TranscriptEnrichmentRecord = z.infer<typeof TranscriptEnrichmentRecordSchema>;

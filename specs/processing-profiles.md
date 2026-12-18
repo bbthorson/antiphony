@@ -112,7 +112,7 @@ One profile per tenant, plus a deployment default, validated by a Zod schema in 
   and is rejected at validation if none does (today's `acceptsModel` rule, provider-selection § 6.2).
   The model still never crosses the port: it is closed over at wiring time.
 - **`params`** is stage-specific and typed per stage. `assess.sets` replaces
-  `ANTIPHONY_APP_ASSESS_SETS`, and `transcribe.vocabulary` holds a tenant's transcription hints
+  `ANTIPHONY_APP_ASSESS_SETS`, and `transcribe.params.vocabulary` holds a tenant's transcription hints
   ([`transcript-hints-and-corrections.md`](transcript-hints-and-corrections.md) § 2.1).
 - **Still ops config, never a request field.** provider-selection § 6.1's reason holds until
   metering exists (open-core-placement § 4.3).
@@ -252,8 +252,9 @@ credits, a container that crashes. Those are only found by calling, fail the sta
      any key that is not a DID with a warning saying to write it as `did=value`.
    - **A `model` on a stage with no models is refused at startup**, by the schema, rather than
      logged at selection.
-   - **`transcribe.params.vocabulary` is not in the schema yet.** It arrives with step 2 of
-     `transcript-hints-and-corrections.md`, which is what reads it.
+   - **`transcribe.params.vocabulary`** arrived with step 2 of
+     `transcript-hints-and-corrections.md` (2026-12-18): up to 50 terms of up to 64 characters,
+     a tenant's list replacing the default's, like `providers`.
 
    The per-stage deployment variables (`ANTIPHONY_TRANSCRIBER` and friends) are translated too,
    into `default.<stage>.providers`, and count as old variables for the both-set check.

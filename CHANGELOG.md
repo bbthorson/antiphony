@@ -8,6 +8,29 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.7] — 2026-12-18
+
+Transcription vocabulary hints, step 2
+([`specs/transcript-hints-and-corrections.md`](./specs/transcript-hints-and-corrections.md) § 2).
+
+### Added
+
+- **`transcribeHints`** on the processing request (`dev.antiphony.audio.defs#processingRequest`,
+  so `createPost`, `reprocessPost`, `POST /api/v1/posts` and remote-post registration): up to 50
+  words or short phrases of up to 64 characters that the audio is likely to contain, such as a
+  show's name. Sent to the transcriber first, ahead of the post's text and the tenant's
+  vocabulary. Kept with the post, so a re-transcribe uses them again; omitted on a later request
+  keeps them, `[]` clears them. Names no stage.
+- **`hinted`** on the transcript record (`dev.antiphony.audio.transcript`): `true` when hints
+  were sent and the provider used them. Provenance for a transcript that echoes or misspells a
+  hint.
+- **Operator:** `transcribe.params.vocabulary` in `ANTIPHONY_PROCESSING_PROFILES`, the
+  per-tenant word list.
+
+Additive, so patch: one optional request field and one optional record field. Carried by
+`@antiphony/shared` `0.20.1` (`TranscribeHintsSchema`, `MAX_TRANSCRIBE_HINTS`,
+`MAX_TRANSCRIBE_HINT_LENGTH`).
+
 ## [0.12.6] — 2026-12-16
 
 Wave 2 schema and boundary hardening: adds explicit `.max()` bounds across XRPC query/body

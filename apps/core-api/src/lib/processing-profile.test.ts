@@ -112,6 +112,24 @@ describe('resolveStage', () => {
         expect(resolveStage('assess', VOXPOP).sets).toEqual(['quality', 'relevance']);
     });
 
+    it('reads transcribe vocabulary, the tenant list replacing the default one', () => {
+        useProfile({
+            default: { transcribe: { params: { vocabulary: ['Antiphony'] } } },
+            tenants: { [VOXPOP]: { transcribe: { params: { vocabulary: ['The Vergecast', 'Decoder'] } } } },
+        });
+        expect(resolveStage('transcribe', VOXPOP).vocabulary).toEqual(['The Vergecast', 'Decoder']);
+        expect(resolveStage('transcribe', 'did:web:other.example').vocabulary).toEqual(['Antiphony']);
+        expect(resolveStage('assess', VOXPOP)).not.toHaveProperty('vocabulary');
+    });
+
+    it('refuses a vocabulary term longer than a hint may be', () => {
+        expect(() =>
+            parseProcessingProfiles(
+                JSON.stringify({ default: { transcribe: { params: { vocabulary: ['x'.repeat(65)] } } } }),
+            ),
+        ).toThrow(/default\.transcribe\.params\.vocabulary\.0/);
+    });
+
     it('falls back to the deprecated variables when the profile is unset', () => {
         vi.stubEnv(PROFILE_VAR, '');
         vi.stubEnv('ANTIPHONY_DENOISER', 'rnnoise');

@@ -76,6 +76,15 @@ describe('workersAiTranscriber', () => {
         expect(ai.run.mock.calls[0]![1]).not.toHaveProperty('initial_prompt');
     });
 
+    it('reports hinted only when it sent an initial_prompt', async () => {
+        setWorkersAiForTest(fakeAi({ text: 'hi' }));
+        const hinted = await workersAiTranscriber().transcribe({ ...input, hints: ['The Vergecast'] });
+        expect(hinted.hinted).toBe(true);
+
+        const plain = await workersAiTranscriber().transcribe({ ...input, hints: ['  '] });
+        expect(plain).not.toHaveProperty('hinted');
+    });
+
     it('prefers a tenant model over WORKERS_AI_STT_MODEL over the default', async () => {
         const ai = fakeAi({ text: 'hi' });
         setWorkersAiForTest(ai);

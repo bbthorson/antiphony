@@ -36,6 +36,11 @@ export interface ProcessingProviders {
     assessor?: AssessorPort;
     /** Question sets to run when `assess` executes. Defaults to `[quality]`. */
     assessSets?: readonly AssessQuestionSet[];
+    /**
+     * The tenant's transcription vocabulary, from its processing profile:
+     * words every post from it may contain. Sent after the post's own hints.
+     */
+    transcribeVocabulary?: readonly string[];
 }
 
 /** Which stages a deployment can actually perform, given its wired providers. */
@@ -156,13 +161,28 @@ type StatePatch = Partial<Omit<ProcessingState, 'updatedAt'>>;
 const SOURCE_UNREADABLE = 'the source audio blob could not be read';
 
 /**
- * Hints for the transcriber from a post's text: the trimmed text as one hint,
- * or nothing for a pure-audio post (most replies). Spread into the input so an
- * absent hint is an absent key, not `hints: undefined`.
+ * Hints for the transcriber, in priority order
+ * (specs/transcript-hints-and-corrections.md § 2.1):
+ *
+ *  1. the app's per-post `transcribeHints`, chosen deliberately, so first;
+ *  2. the post's own trimmed `text`, the cheapest vocabulary there is: a
+ *     prompt titled "What should we cover on the Vergecast?" names the word
+ *     the audio will say;
+ *  3. the tenant's profile vocabulary.
+ *
+ * Order matters because the adapter cuts to the provider's budget from the
+ * end. De-duplication is the adapter's, which knows how it joins them.
+ * Spread into the input so no hints is an absent key, not `hints: []`.
  */
-function transcriptionHints(text: string | undefined): { hints?: string[] } {
-    const trimmed = text?.trim();
-    return trimmed ? { hints: [trimmed] } : {};
+export function transcriptionHints(
+    perPost: readonly string[] | undefined,
+    text: string | undefined,
+    vocabulary: readonly string[] | undefined,
+): { hints?: string[] } {
+    const hints = [...(perPost ?? []), text ?? '', ...(vocabulary ?? [])]
+        .map((hint) => hint.trim())
+        .filter((hint) => hint.length > 0);
+    return hints.length > 0 ? { hints } : {};
 }
 
 /**
@@ -668,10 +688,11 @@ export class AudioProcessingService {
                         mimeType: working.mimeType,
                         durationMs: post.embed?.durationMs,
                         langHint: post.langs?.[0],
-                        // The post's own text is the cheapest vocabulary
-                        // there is: a prompt titled "What should we cover on
-                        // the Vergecast?" names the word the audio will say.
-                        ...transcriptionHints(post.text),
+                        ...transcriptionHints(
+                            post.processing.transcribeHints,
+                            post.text,
+                            this.providers.transcribeVocabulary,
+                        ),
                     });
                     await this.deps.saveTranscript(originAppId, {
                         id: this.deps.newTranscriptId(),
@@ -679,6 +700,7 @@ export class AudioProcessingService {
                         transcript: result.transcript,
                         lang: result.lang,
                         model: result.model,
+                        ...(result.hinted ? { hinted: true } : {}),
                         createdAt: this.deps.now(),
                     });
                     freshTranscriptText = transcriptTextOf(result.transcript);

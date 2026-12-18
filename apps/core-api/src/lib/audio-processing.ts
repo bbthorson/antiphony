@@ -79,6 +79,7 @@ export function resolveProviders(originAppId?: string): ProcessingProviders {
                 waveform: stubWaveform,
                 assessor: stubAssessor,
                 assessSets: resolveQuestionSets(resolveStage('assess', originAppId).sets),
+                ...transcribeVocabulary(originAppId),
             };
         }
     }
@@ -104,7 +105,14 @@ export function resolveProviders(originAppId?: string): ProcessingProviders {
         waveform: selectWaveform(originAppId),
         assessor: selectAssessor(originAppId),
         assessSets: resolveQuestionSets(resolveStage('assess', originAppId).sets),
+        ...transcribeVocabulary(originAppId),
     };
+}
+
+/** The tenant's `transcribe.params.vocabulary`, as an absent key when it has none. */
+function transcribeVocabulary(originAppId?: string): Pick<ProcessingProviders, 'transcribeVocabulary'> {
+    const vocabulary = resolveStage('transcribe', originAppId).vocabulary;
+    return vocabulary ? { transcribeVocabulary: vocabulary } : {};
 }
 
 /**
@@ -158,6 +166,9 @@ export function resolveInitialProcessing(
     // silently govern a later request that never asked to opt out. Absent
     // remains true for posts written before this field existed.
     state.reprocess = request.reprocess !== false;
+    // Written only when sent: absent keeps whatever an earlier request stored
+    // (the merge), and `[]` is stored as-is, which clears them.
+    if (request.transcribeHints) state.transcribeHints = request.transcribeHints;
     return state;
 }
 

@@ -226,6 +226,12 @@
                     "type": "boolean",
                     "default": true,
                     "description": "Whether a completed byte-mutating stage invalidates and recomputes the derived artifacts describing the superseded audio. Defaults to true — a transcript of replaced audio is wrong, not merely stale. Names no stage, so a request carrying only this asks for no work."
+                },
+                "transcribeHints": {
+                    "type": "array",
+                    "maxLength": 50,
+                    "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                    "description": "Words or short phrases the audio is likely to contain that a general speech model would mishear (a show's name, a guest's), in priority order. Sent to the transcriber ahead of the post's text and the deployment's vocabulary for this app; a provider with no way to use them ignores them. Kept with the post, so a later re-transcribe uses them again; omitted on a later request keeps them, an empty list clears them. Names no stage."
                 }
             }
         },

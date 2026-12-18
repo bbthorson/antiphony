@@ -288,6 +288,16 @@ describe('resolveInitialProcessing', () => {
         });
     });
 
+    it('stores per-post transcribe hints only when the request sends them', () => {
+        process.env.ANTIPHONY_PROCESSING_STUB = 'true';
+        expect(
+            resolveInitialProcessing(TENANT, { transcribe: true, transcribeHints: ['The Vergecast'] })?.transcribeHints,
+        ).toEqual(['The Vergecast']);
+        // `[]` is kept, so the merge clears earlier hints; absent keeps them.
+        expect(resolveInitialProcessing(TENANT, { transcribe: true, transcribeHints: [] })?.transcribeHints).toEqual([]);
+        expect(resolveInitialProcessing(TENANT, { transcribe: true })).not.toHaveProperty('transcribeHints');
+    });
+
     it('carries an explicit reprocess opt-out through to the stored state', () => {
         process.env.ANTIPHONY_PROCESSING_STUB = 'true';
         expect(resolveInitialProcessing(TENANT, { denoise: true, reprocess: false })?.reprocess).toBe(false);

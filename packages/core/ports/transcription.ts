@@ -14,8 +14,9 @@ export interface TranscriptionInput {
     /**
      * Words or phrases the audio is likely to contain, in priority order:
      * names and terms a general model would mishear ("Vergecast", not
-     * "Virtual Gas"). Today the post's own `text`
-     * (specs/transcript-hints-and-corrections.md § 2.1).
+     * "Virtual Gas"): the app's per-post hints, then the post's own `text`,
+     * then the tenant's vocabulary (specs/transcript-hints-and-corrections.md
+     * § 2.1).
      *
      * Vocabulary, not a vendor concept, so it may cross the port (a model name
      * may not). Advisory: a provider with no way to use it ignores it.
@@ -29,6 +30,12 @@ export interface TranscriptionResult {
     lang?: string;
     /** Provider/model identifier, recorded as transcript provenance. */
     model: string;
+    /**
+     * True when the provider actually used `hints`. Reported by the adapter,
+     * not inferred from the input, because a provider with no hint parameter
+     * ignores them, and the transcript record must not claim otherwise.
+     */
+    hinted?: boolean;
 }
 
 /**
