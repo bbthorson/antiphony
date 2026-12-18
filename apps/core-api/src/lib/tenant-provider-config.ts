@@ -1,30 +1,46 @@
 import { logger } from './logger.js';
 
 /**
- * Per-tenant provider and model overrides — the tenant-scoped layer over the
- * deployment-wide selection in `provider-registry.ts`.
+ * DEPRECATED: the variables `ANTIPHONY_PROCESSING_PROFILES` replaces, read only
+ * to translate them into a profile while deployments move over
+ * (specs/processing-profiles.md § 4.1). Deleted one release after the profile
+ * ships (rollout step 4); nothing but `processing-profile.ts` reads this.
  *
- * Follows the established per-tenant registry shape (`ANTIPHONY_APP_TOKENS`,
- * `ANTIPHONY_APP_DIDS`, `ANTIPHONY_APP_WEBHOOK_URLS`): `appId:value`
- * comma-separated, cached parse, fail-closed per entry.
+ * Two kinds of variable:
  *
- *   - `ANTIPHONY_APP_TRANSCRIBERS` — `voxpop:elevenlabs,acme:stub`
- *   - `ANTIPHONY_APP_DENOISERS`    — same shape
- *   - `ANTIPHONY_APP_TRIMMERS`     — same shape
- *   - `ANTIPHONY_APP_WAVEFORMS`    — same shape
- *   - `ANTIPHONY_APP_STT_MODELS`   — `voxpop:scribe_v2,acme:scribe_v1`
+ *   - **Per-stage deployment defaults** — `ANTIPHONY_TRANSCRIBER=elevenlabs`.
+ *     Translated to `default.<stage>.providers = [value]`.
+ *   - **Per-tenant registries** — `ANTIPHONY_APP_DENOISERS` and friends, comma-
+ *     separated `key=value` or `key:value` pairs. Translated to
+ *     `tenants[key].<stage>`.
  *
- * **Ops config, not tenant-facing.** A tenant cannot name its own model over
- * the API: the model reaches the provider through deployment config only, so a
- * tenant can never invoke an arbitrary expensive model on the deployment's key.
- * That is the whole reason this is an env registry rather than a request field.
+ * ## The DID problem, and the fix that is possible here
  *
- * Absent is the normal case. A tenant with no entry gets the deployment
- * default, so every existing deployment is unaffected by this module existing.
+ * The per-tenant variables split each pair on its FIRST colon. Tenants have
+ * been keyed by DID since #279, so `did:web:did.voxpop.audio:rnnoise` was
+ * stored under the key `did` and matched no tenant, with no log. Splitting on
+ * the last colon instead is not safe: model ids may contain colons
+ * (`@cf/openai/whisper:v1`). So a pair containing `=` splits on the first `=`
+ * (a DID never contains one), which is the `did=value` form the operator docs
+ * already promised; a pair without one keeps the old first-colon rule.
+ *
+ * Keys that are not DIDs (`voxpop`, the pre-#279 slug) can never match a
+ * tenant. They are dropped with a warning naming them, rather than translated:
+ * translating a slug needs the database, and this is read synchronously at
+ * wiring time.
  */
 
-/** Which env var carries each stage's per-tenant provider choice. */
-export const TENANT_PROVIDER_VARS = {
+/** Per-stage deployment defaults, by profile stage. */
+const DEPLOYMENT_PROVIDER_VARS = {
+    transcribe: 'ANTIPHONY_TRANSCRIBER',
+    denoise: 'ANTIPHONY_DENOISER',
+    trim: 'ANTIPHONY_TRIMMER',
+    waveform: 'ANTIPHONY_WAVEFORM',
+    assess: 'ANTIPHONY_ASSESSOR',
+} as const;
+
+/** Per-tenant provider choice, by profile stage. */
+const TENANT_PROVIDER_VARS = {
     transcribe: 'ANTIPHONY_APP_TRANSCRIBERS',
     denoise: 'ANTIPHONY_APP_DENOISERS',
     trim: 'ANTIPHONY_APP_TRIMMERS',
@@ -32,96 +48,132 @@ export const TENANT_PROVIDER_VARS = {
     assess: 'ANTIPHONY_APP_ASSESSORS',
 } as const;
 
-/**
- * Which env var carries each stage's per-tenant model choice.
- *
- * Only stages whose providers HAVE a model appear here. `denoise` is absent
- * because `/audio-isolation` accepts no `model_id`, and `trim`/`waveform` are
- * local compute — see `specs/provider-selection.md` § 3.
- */
-export const TENANT_MODEL_VARS = {
+/** Per-tenant model choice; only stages whose providers have a model. */
+const TENANT_MODEL_VARS = {
     transcribe: 'ANTIPHONY_APP_STT_MODELS',
     assess: 'ANTIPHONY_APP_ASSESS_MODELS',
 } as const;
 
-/** Env var carrying per-tenant assess question sets (`appId:set+set`, e.g. `voxpop:quality+relevance`). */
-export const TENANT_ASSESS_SETS_VAR = 'ANTIPHONY_APP_ASSESS_SETS';
+/** Per-tenant assess question sets, `key=set+set`. */
+const TENANT_ASSESS_SETS_VAR = 'ANTIPHONY_APP_ASSESS_SETS';
 
-export type TenantProviderStage = keyof typeof TENANT_PROVIDER_VARS;
-export type TenantModelStage = keyof typeof TENANT_MODEL_VARS;
+type Stage = keyof typeof DEPLOYMENT_PROVIDER_VARS;
 
-/** Cache keyed on the raw env string, so a changed value re-parses (tests). */
-const caches = new Map<string, { raw: string | undefined; pairs: Map<string, string> }>();
+/** Every variable the profile replaces, in a fixed order. */
+const ALL_LEGACY_VARS: readonly string[] = [
+    ...Object.values(DEPLOYMENT_PROVIDER_VARS),
+    ...Object.values(TENANT_PROVIDER_VARS),
+    ...Object.values(TENANT_MODEL_VARS),
+    TENANT_ASSESS_SETS_VAR,
+];
 
-/**
- * This tenant's provider name for a stage, or undefined to take the
- * deployment default.
- */
-export function tenantProvider(
-    stage: TenantProviderStage,
-    originAppId: string,
-): string | undefined {
-    return pairsFor(TENANT_PROVIDER_VARS[stage]).get(originAppId);
+/** The replaced variables that are set (non-blank) in `env`. */
+export function legacyProfileSources(env: NodeJS.ProcessEnv): string[] {
+    return ALL_LEGACY_VARS.filter((name) => !!env[name]?.trim());
+}
+
+/** The same rules the profile schema enforces, so a translated profile always validates. */
+const PROVIDER_NAME = /^[a-z0-9-]{1,32}$/;
+const TENANT_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/;
+const MAX_MODEL_CHARS = 200;
+const SET_NAME = /^[a-z0-9-]{1,32}$/;
+
+/** A stage's translated settings: the profile's stage shape, as plain data. */
+interface LegacyStage {
+    providers?: string[];
+    model?: string;
+    params?: { sets: string[] };
+}
+
+/** A translated profile: plain data in the profile's shape, validated by its loader. */
+export interface LegacyProfile {
+    default?: Partial<Record<Stage, LegacyStage>>;
+    tenants?: Record<string, Partial<Record<Stage, LegacyStage>>>;
 }
 
 /**
- * This tenant's model for a stage, or undefined to take the adapter's own
- * default (`ELEVENLABS_STT_MODEL`, then the adapter constant).
+ * Translate the old variables into a profile. Lenient per entry, like the
+ * parser it replaces: a bad entry is logged and dropped, never the whole
+ * variable, and what is kept always satisfies the profile schema.
  */
-export function tenantModel(stage: TenantModelStage, originAppId: string): string | undefined {
-    return pairsFor(TENANT_MODEL_VARS[stage]).get(originAppId);
+export function readLegacyProfile(env: NodeJS.ProcessEnv): LegacyProfile {
+    const defaults: Partial<Record<Stage, LegacyStage>> = {};
+    const tenants: Record<string, Partial<Record<Stage, LegacyStage>>> = {};
+    const tenantStage = (did: string, stage: Stage): LegacyStage => {
+        const entry = (tenants[did] ??= {});
+        return (entry[stage] ??= {});
+    };
+
+    for (const [stage, name] of entries(DEPLOYMENT_PROVIDER_VARS)) {
+        const value = env[name]?.trim().toLowerCase();
+        if (!value) continue;
+        if (PROVIDER_NAME.test(value)) defaults[stage] = { providers: [value] };
+        else logger.error({ variable: name }, '[tenant-provider-config] invalid provider name; ignoring');
+    }
+
+    for (const [stage, name] of entries(TENANT_PROVIDER_VARS)) {
+        for (const [did, value] of tenantPairs(env, name)) {
+            const provider = value.toLowerCase();
+            if (PROVIDER_NAME.test(provider)) tenantStage(did, stage).providers = [provider];
+            else logger.error({ variable: name, tenant: did }, '[tenant-provider-config] invalid provider name; ignoring');
+        }
+    }
+
+    for (const [stage, name] of entries(TENANT_MODEL_VARS)) {
+        for (const [did, value] of tenantPairs(env, name)) {
+            if (value.length <= MAX_MODEL_CHARS) tenantStage(did, stage).model = value;
+            else logger.error({ variable: name, tenant: did }, '[tenant-provider-config] model id too long; ignoring');
+        }
+    }
+
+    for (const [did, value] of tenantPairs(env, TENANT_ASSESS_SETS_VAR)) {
+        const sets = value
+            .split('+')
+            .map((set) => set.trim().toLowerCase())
+            .filter((set) => SET_NAME.test(set))
+            .slice(0, 8);
+        if (sets.length > 0) tenantStage(did, 'assess').params = { sets };
+    }
+
+    return {
+        ...(Object.keys(defaults).length > 0 ? { default: defaults } : {}),
+        ...(Object.keys(tenants).length > 0 ? { tenants } : {}),
+    };
+}
+
+/** `Object.entries` keeping the key type. */
+function entries<K extends string, V>(record: Record<K, V>): [K, V][] {
+    return Object.entries(record) as [K, V][];
 }
 
 /**
- * This tenant's configured assess question set names (`appId:set+set`), or
- * undefined to take the default (`['quality']`).
+ * The `[did, value]` pairs of one per-tenant variable. Splits on the first `=`
+ * when the entry has one, else on the first `:` (see the module comment).
+ * Keys that are not DIDs are reported and dropped: they match no tenant.
  */
-export function tenantAssessSets(originAppId: string): string[] | undefined {
-    const raw = pairsFor(TENANT_ASSESS_SETS_VAR).get(originAppId);
-    if (!raw) return undefined;
-    const names = raw
-        .split('+')
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
-    return names.length > 0 ? names : undefined;
-}
-
-function pairsFor(varName: string): Map<string, string> {
-    const raw = process.env[varName];
-    const hit = caches.get(varName);
-    if (hit && hit.raw === raw) return hit.pairs;
-    const pairs = parsePairs(raw, varName);
-    caches.set(varName, { raw, pairs });
-    return pairs;
-}
-
-/**
- * Parse `appId:value` comma-separated pairs, splitting on the FIRST colon —
- * mirroring `parseAppDids` and `webhook-config.ts`'s parser. A malformed entry
- * drops with an error log rather than failing the whole var, so one bad pair
- * cannot take out every other tenant's config.
- *
- * Unlike those two there is no value validator: a provider name is checked
- * against the registry (which knows the valid names) and a model id is
- * deliberately unvalidated, for the reason given in `resolveModel`.
- */
-function parsePairs(raw: string | undefined, varName: string): Map<string, string> {
-    const out = new Map<string, string>();
-    if (!raw || !raw.trim()) return out;
+function tenantPairs(env: NodeJS.ProcessEnv, varName: string): [string, string][] {
+    const raw = env[varName];
+    if (!raw?.trim()) return [];
+    const pairs: [string, string][] = [];
     for (const entry of raw.split(',')) {
         const trimmed = entry.trim();
         if (!trimmed) continue;
-        const sep = trimmed.indexOf(':');
-        const appId = sep > 0 ? trimmed.slice(0, sep).trim() : '';
+        const eq = trimmed.indexOf('=');
+        const sep = eq > 0 ? eq : trimmed.indexOf(':');
+        const key = sep > 0 ? trimmed.slice(0, sep).trim() : '';
         const value = sep > 0 ? trimmed.slice(sep + 1).trim() : '';
-        if (!appId || !value) {
-            logger.error(
-                { entry: trimmed.slice(0, 24) },
-                `[tenant-providers] malformed ${varName} entry; ignoring`,
+        if (!key || !value) {
+            logger.error({ entry: trimmed.slice(0, 24) }, `[tenant-provider-config] malformed ${varName} entry; ignoring`);
+            continue;
+        }
+        if (!TENANT_DID.test(key) || key.length > 2048) {
+            logger.warn(
+                { variable: varName, key: key.slice(0, 64) },
+                '[tenant-provider-config] key is not a DID, so it matches no tenant (tenants are DIDs); write it as did=value',
             );
             continue;
         }
-        out.set(appId, value);
+        pairs.push([key, value]);
     }
-    return out;
+    return pairs;
 }

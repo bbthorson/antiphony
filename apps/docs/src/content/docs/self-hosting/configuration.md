@@ -74,47 +74,65 @@ Opt-in processing runs five stages over a post's audio: **transcribe** (Whisper 
 The value is only checked for being non-empty. A URL like `https://…-REPLACE_ME.run.app` therefore counts as *configured*: every miss fetches a host that does not resolve, waits, logs `service unreachable`, and 404s anyway. This shipped to production for a day. If the URL needs to change, change it to a real one or **remove it** — never to a marker.
 :::
 
-#### Choosing a provider per stage
+#### Choosing providers and models: the processing profile
 
-Optional, and rarely needed: with none of these set, each stage takes the first provider it can run, which is the behavior described above.
+Optional, and rarely needed for a single-tenant deployment: with no profile, each stage tries every provider it can run, in this order, which is the behavior described above.
 
-| Variable | Purpose |
+| Stage | Providers, in default order |
 |---|---|
-| `ANTIPHONY_TRANSCRIBER` | `workers-ai` \| `elevenlabs` \| `stub` — set `elevenlabs` to keep Scribe on a Worker that also has the `AI` binding |
-| `ANTIPHONY_DENOISER` | `elevenlabs` \| `rnnoise` \| `stub` — set `rnnoise` to use the open denoiser on a deployment that also has an ElevenLabs key. The RNNoise model is a file in the service image; set `ANTIPHONY_RNNOISE_MODEL` on the service to point at another `.rnnn` model |
-| `ANTIPHONY_TRIMMER` | `service` \| `stub` |
-| `ANTIPHONY_WAVEFORM` | `service` \| `stub` |
-| `ANTIPHONY_ASSESSOR` | `workers-ai` \| `stub` |
+| `transcribe` | `workers-ai`, `elevenlabs` (and `stub`, only when named) |
+| `denoise` | `elevenlabs`, `rnnoise` (and `stub`). The RNNoise model is a file in the service image; set `ANTIPHONY_RNNOISE_MODEL` on the service to point at another `.rnnn` model |
+| `trim` | `service` (and `stub`) |
+| `waveform` | `service` (and `stub`) |
+| `assess` | `workers-ai` (and `stub`) |
 
-**With no provider named, a stage tries the available providers in the order above, moving on only when a clip doesn't fit one.** Each provider declares the input it accepts; ElevenLabs Voice Isolator, for one, refuses clips under 4.6 seconds or over 5 minutes, so on a deployment with both denoisers a short clip is denoised by RNNoise. Moving on happens only for input the provider can't take, never because a call failed: an outage or a bad key still fails the stage. When no available provider fits, the stage settles `skipped`.
+**A stage moves to the next provider only when a clip doesn't fit one.** Each provider declares the input it accepts; ElevenLabs Voice Isolator, for one, refuses clips under 4.6 seconds or over 5 minutes, so on a deployment with both denoisers a short clip is denoised by RNNoise. Moving on happens only for input the provider can't take, never because a call failed: an outage or a bad key still fails the stage. When no provider fits, the stage settles `skipped`.
 
-Naming a stage's provider explicitly lets you mix them — a real transcriber next to a stub denoiser while evaluating one of them, say. Two behaviors are worth knowing before you reach for these:
+To choose differently, set **`ANTIPHONY_PROCESSING_PROFILES`** to a JSON object with a `default` for every tenant and overrides per tenant, keyed by the tenant's DID (its `originAppId`):
 
-- **A named provider that isn't configured is a misconfiguration, not an opt-out.** `ANTIPHONY_TRANSCRIBER=elevenlabs` with no API key logs at `error` and leaves `transcribe` unavailable; it does **not** quietly fall back to another provider, on the same fail-closed principle as the webhook variables below.
-- **A named provider is the only one tried.** A clip it can't take settles the stage `skipped`; it is not passed to another provider.
-- **`stub` is only ever reachable by naming it.** A deployment that loses its API key reports the stage as unavailable and settles requests `skipped` — it never degrades into saving stub transcripts as real records. For stubs across the board, use `ANTIPHONY_PROCESSING_STUB` (below), which overrides all four of these.
+```json
+{
+  "default": {
+    "transcribe": { "providers": ["elevenlabs"] },
+    "denoise": { "providers": ["rnnoise"] }
+  },
+  "tenants": {
+    "did:web:did.example.com": {
+      "transcribe": { "providers": ["workers-ai"], "model": "@cf/openai/whisper-large-v3-turbo" },
+      "assess": { "params": { "sets": ["quality", "relevance"] } }
+    }
+  }
+}
+```
 
-#### Choosing a provider or model per tenant
+| Field | Stages | Meaning |
+|---|---|---|
+| `providers` | all | Providers to try, in order. Replaces the default order; a tenant's list replaces the `default`'s, never adds to it |
+| `model` | `transcribe`, `assess` | The model for the first listed provider that takes one. Other stages have no model to set, and the profile is refused if one is given |
+| `params.sets` | `assess` | Named question sets (default `quality`; `relevance` always includes `quality` and applies its questions to replies only) |
 
-Optional. Pins one tenant (`originAppId`, its app DID) to a provider or model of its own, leaving every other tenant on the deployment default. Comma-separated `did=value` (or `appId:value`) pairs.
+A tenant's settings are laid over the `default`'s field by field: a tenant that sets only `model` keeps the default's providers.
 
-| Variable | Purpose |
+- **Checked at startup.** A profile that isn't valid JSON, has an unknown stage or field, or keys a tenant by anything but a DID stops the deployment, with every problem listed. A typo would otherwise leave every tenant on defaults without a word.
+- **An unknown or unconfigured provider is dropped from its list,** with an `error` log, and the rest of the list stands. A list with nothing left leaves the stage unavailable for that tenant only (its neighbours keep working); it never falls back to the `default`'s list, which would silently overrule the tenant's.
+- **`stub` is only ever reachable by naming it.** A deployment that loses its API key reports the stage as unavailable and settles requests `skipped`; it never degrades into saving stub transcripts as real records. For stubs across the board, use `ANTIPHONY_PROCESSING_STUB` (below), which overrides the profile.
+- **This is ops config, not a tenant-facing feature.** A tenant cannot name its own provider or model over the API, so it can never invoke an arbitrary expensive model on your key. Changing the profile is a deploy, not a request.
+- **Capabilities are per tenant.** `processing` opt-ins settle `skipped` for a tenant whose providers can't run, while the same request succeeds for a tenant on working ones.
+
+The profile is stored in an environment variable for now; it is planned to move into the database's `tenants` table.
+
+#### Deprecated: per-stage and per-tenant provider variables
+
+These are replaced by the processing profile and will be removed in a later release. While the profile is unset they are still read, translated into a profile, with a warning naming each one. **Setting the profile and any of these together stops the deployment.**
+
+| Variable | Profile equivalent |
 |---|---|
-| `ANTIPHONY_APP_TRANSCRIBERS` | `voxpop:elevenlabs,acme:stub` |
-| `ANTIPHONY_APP_DENOISERS` | same shape |
-| `ANTIPHONY_APP_TRIMMERS` | same shape |
-| `ANTIPHONY_APP_WAVEFORMS` | same shape |
-| `ANTIPHONY_APP_ASSESSORS` | same shape (`voxpop:workers-ai,acme:stub`) |
-| `ANTIPHONY_APP_STT_MODELS` | `voxpop:scribe_v2,acme:scribe_v1` — the transcription model per tenant |
-| `ANTIPHONY_APP_ASSESS_MODELS` | `voxpop:@cf/cloudflare/clef` — the `assess` model per tenant |
-| `ANTIPHONY_APP_ASSESS_SETS` | `voxpop:quality+relevance` — named question sets evaluated by `assess` per tenant (default `quality`; `relevance` always includes `quality` and applies its questions to replies only) |
+| `ANTIPHONY_TRANSCRIBER`, `ANTIPHONY_DENOISER`, `ANTIPHONY_TRIMMER`, `ANTIPHONY_WAVEFORM`, `ANTIPHONY_ASSESSOR` | `default.<stage>.providers`, a list of one |
+| `ANTIPHONY_APP_TRANSCRIBERS`, `ANTIPHONY_APP_DENOISERS`, `ANTIPHONY_APP_TRIMMERS`, `ANTIPHONY_APP_WAVEFORMS`, `ANTIPHONY_APP_ASSESSORS` | `tenants[did].<stage>.providers` |
+| `ANTIPHONY_APP_STT_MODELS`, `ANTIPHONY_APP_ASSESS_MODELS` | `tenants[did].transcribe.model`, `tenants[did].assess.model` |
+| `ANTIPHONY_APP_ASSESS_SETS` | `tenants[did].assess.params.sets` |
 
-Selection resolves in three layers, narrowest first: **tenant pin → deployment default → first available provider.** A tenant with no entry is unaffected by these existing at all.
-
-- **This is ops config, not a tenant-facing feature.** A tenant cannot name its own provider or model over the API, so it can never invoke an arbitrary expensive model on your key. Changing a pin is a deploy, not a request.
-- **A bad pin is scoped to its tenant.** An unknown or unconfigured provider name logs at `error` and leaves that stage unavailable **for that tenant only** — its neighbours keep working, and it does not fall back to the deployment default (which would silently overrule the pin). A malformed entry drops with a log without taking out the rest of the variable.
-- **Capabilities are per tenant.** `processing` opt-ins settle `skipped` for a tenant whose pinned provider can't run, while the same request succeeds for a tenant on a working one.
-- **A model pin aimed at a provider with no model is reported and ignored.** `denoise`, `trim`, and `waveform` have no model to set — only `ANTIPHONY_APP_STT_MODELS` exists for that reason. The stage still runs, on the provider's own default.
+The per-tenant variables are comma-separated pairs. **Write each as `did=value`**: tenants are identified by DID, and a DID contains colons, so an entry written `did:web:example.com:rnnoise` is split at its first colon and matches no tenant. Entries whose key is not a DID (an old slug such as `voxpop`) are dropped with a warning.
 
 ### Dispatch
 

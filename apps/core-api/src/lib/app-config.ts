@@ -1,3 +1,4 @@
+import { assertProcessingProfileConfig } from './processing-profile.js';
 import { httpsUrl } from '@antiphony/shared/types/url';
 import { looksLikePrivateKeyHex, looksLikePublicKeyMultibase } from './service-key.js';
 
@@ -110,6 +111,12 @@ export function assertRequiredConfig(env: NodeJS.ProcessEnv = process.env): void
             throw new Error(`[app-config] ${name} is not a multibase Multikey (z…).`);
         }
     }
+
+    // The processing profile decides which provider every stage runs for every
+    // tenant. One that does not parse would leave every tenant on defaults
+    // without a word, so it stops the deployment, as does setting it next to
+    // the variables it replaces (specs/processing-profiles.md § 4).
+    assertProcessingProfileConfig(env);
 
     // Security/operational guards: processing stubs and inline processing are for
     // dev and test environments only. A production deployment must never run stubs

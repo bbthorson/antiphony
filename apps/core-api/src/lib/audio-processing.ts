@@ -26,7 +26,7 @@ import {
     selectWaveform,
     selectAssessor,
 } from './provider-registry.js';
-import { tenantAssessSets } from './tenant-provider-config.js';
+import { resolveStage } from './processing-profile.js';
 import { inlineDispatcher } from '../adapters/outbound/dispatch/inline.js';
 import { noopDispatcher } from '../adapters/outbound/dispatch/noop.js';
 import { logger } from './logger.js';
@@ -78,15 +78,14 @@ export function resolveProviders(originAppId?: string): ProcessingProviders {
                 trimmer: stubTrimmer,
                 waveform: stubWaveform,
                 assessor: stubAssessor,
-                assessSets: resolveQuestionSets(
-                    originAppId ? tenantAssessSets(originAppId) : undefined,
-                ),
+                assessSets: resolveQuestionSets(resolveStage('assess', originAppId).sets),
             };
         }
     }
 
-    // Each stage selects independently — tenant pin, then deployment default,
-    // then the first available provider (see `provider-registry.ts`). Real
+    // Each stage selects independently from the processing profile — the
+    // tenant's list, then the default's, then every available provider (see
+    // `provider-registry.ts`). Real
     // providers still select off their API key alone, with no separate enable
     // flag to keep in sync with it: key present ⇒ the stage is available.
     //
@@ -104,7 +103,7 @@ export function resolveProviders(originAppId?: string): ProcessingProviders {
         trimmer: selectTrimmer(originAppId),
         waveform: selectWaveform(originAppId),
         assessor: selectAssessor(originAppId),
-        assessSets: resolveQuestionSets(originAppId ? tenantAssessSets(originAppId) : undefined),
+        assessSets: resolveQuestionSets(resolveStage('assess', originAppId).sets),
     };
 }
 

@@ -236,7 +236,8 @@
 	// needed. Like R2 above, the binding is the credential. It never appears in
 	// `process.env`, which is why `worker.ts` hands `env` to
 	// `workers-ai/binding.ts` at the top of every handler. Denoise has no Workers
-	// AI equivalent and stays on ElevenLabs. `ANTIPHONY_TRANSCRIBER=elevenlabs`
+	// AI equivalent and stays on ElevenLabs (or RNNoise). A processing profile
+	// (`ANTIPHONY_PROCESSING_PROFILES`) listing `elevenlabs` for `transcribe`
 	// keeps Scribe; `WORKERS_AI_STT_MODEL` overrides the Whisper model.
 	"ai": {
 		"binding": "AI"

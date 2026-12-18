@@ -2,7 +2,8 @@
 
 **Status:** partial. Proposed and decided 2026-12-18 (§ 6). **Phase 1 built 2026-12-18** (§ 5):
 manifests, ordered selection and `skipped` for a clip no provider accepts; it replaced the § 1.1
-stopgap. Phases 2 to 5 are proposal.
+stopgap. **Phase 2 built 2026-12-18:** `ANTIPHONY_PROCESSING_PROFILES` and the translation of the
+old variables. Phases 3 to 5 are proposal.
 Amends [`provider-selection.md`](provider-selection.md): § 2.3 (an explicit choice never falls
 through), § 5 ("No fallback chains") and § 6.1 (the `appId:value` env registries). Those sections
 stay the record of why the current shape was chosen; this spec says what replaces it and why the
@@ -240,6 +241,22 @@ credits, a container that crashes. Those are only found by calling, fail the sta
 2. **`ANTIPHONY_PROCESSING_PROFILES`**, the loader, and the translation of the old variables.
    Operator docs (`apps/docs/src/content/docs/self-hosting/configuration.md` § Providers) rewritten
    around the profile.
+
+   **Built 2026-12-18.** As built, with four differences from the text above:
+   - **The schema lives in core-api** (`apps/core-api/src/lib/processing-profile.ts`), not
+     `packages/shared`: it is core-api's own ops config, read by no client, and the shared package
+     is the published wire contract.
+   - **Slug keys are not translated to DIDs.** Translating needs the database, and the profile is
+     read synchronously at wiring time. Instead the old per-tenant variables accept `did=value`
+     (the form the operator docs already promised), keep `key:value` for compatibility, and drop
+     any key that is not a DID with a warning saying to write it as `did=value`.
+   - **A `model` on a stage with no models is refused at startup**, by the schema, rather than
+     logged at selection.
+   - **`transcribe.params.vocabulary` is not in the schema yet.** It arrives with step 2 of
+     `transcript-hints-and-corrections.md`, which is what reads it.
+
+   The per-stage deployment variables (`ANTIPHONY_TRANSCRIBER` and friends) are translated too,
+   into `default.<stage>.providers`, and count as old variables for the both-set check.
 3. **Skip reasons** in `ProcessingState` and `getProcessingHealth` (contract minor bump), then Vox
    Pop's admin page reads them. With it, the availability reporting of § 4.2 items 1 to 3.
 4. **Remove the old variables.**

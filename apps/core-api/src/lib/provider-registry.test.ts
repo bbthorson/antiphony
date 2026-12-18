@@ -19,6 +19,7 @@ const ENV = [
     'ANTIPHONY_TRANSCRIBER',
     'ANTIPHONY_APP_TRANSCRIBERS',
     'ANTIPHONY_APP_STT_MODELS',
+    'ANTIPHONY_PROCESSING_PROFILES',
 ] as const;
 const saved: Record<string, string | undefined> = {};
 
@@ -49,6 +50,16 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+const ACME = 'did:web:acme.example';
+const BROKEN = 'did:web:broken.example';
+
+/** Set the processing profile, the way a deployment does. */
+function useProfile(profile: object): void {
+    process.env.ANTIPHONY_PROCESSING_PROFILES = JSON.stringify(profile);
+}
+
+const ACME_SCRIBE_V1 = { tenants: { [ACME]: { transcribe: { model: 'scribe_v1' } } } };
+
 const modelSent = () => (fetchMock.mock.calls[0]![1].body as FormData).get('model_id');
 
 async function transcribeAs(originAppId?: string) {
@@ -59,22 +70,22 @@ async function transcribeAs(originAppId?: string) {
 
 describe('per-tenant model binding', () => {
     it('sends the tenant pinned model', async () => {
-        process.env.ANTIPHONY_APP_STT_MODELS = 'acme:scribe_v1';
-        await transcribeAs('acme');
+        useProfile(ACME_SCRIBE_V1);
+        await transcribeAs(ACME);
         expect(modelSent()).toBe('scribe_v1');
     });
 
     it('sends the deployment model for a tenant with no pin', async () => {
         process.env.ELEVENLABS_STT_MODEL = 'scribe_v2';
-        process.env.ANTIPHONY_APP_STT_MODELS = 'acme:scribe_v1';
+        useProfile(ACME_SCRIBE_V1);
         await transcribeAs('vox-pop');
         expect(modelSent()).toBe('scribe_v2');
     });
 
     it('lets a tenant pin beat the deployment model', async () => {
         process.env.ELEVENLABS_STT_MODEL = 'scribe_v2';
-        process.env.ANTIPHONY_APP_STT_MODELS = 'acme:scribe_v1';
-        await transcribeAs('acme');
+        useProfile(ACME_SCRIBE_V1);
+        await transcribeAs(ACME);
         expect(modelSent()).toBe('scribe_v1');
     });
 
@@ -82,7 +93,7 @@ describe('per-tenant model binding', () => {
         // `resolveProviders()` with no app id is the deployment-wide wiring; a
         // tenant pin must not leak into it.
         process.env.ELEVENLABS_STT_MODEL = 'scribe_v2';
-        process.env.ANTIPHONY_APP_STT_MODELS = 'acme:scribe_v1';
+        useProfile(ACME_SCRIBE_V1);
         await transcribeAs();
         expect(modelSent()).toBe('scribe_v2');
     });
@@ -96,8 +107,8 @@ describe('per-tenant model binding', () => {
         // resolving afresh for `vox-pop` — not by coincidentally matching
         // whatever `scribe_v2` happens to mean.
         process.env.ELEVENLABS_STT_MODEL = 'deployment-model';
-        process.env.ANTIPHONY_APP_STT_MODELS = 'acme:scribe_v1';
-        await transcribeAs('acme');
+        useProfile(ACME_SCRIBE_V1);
+        await transcribeAs(ACME);
         expect(modelSent()).toBe('scribe_v1');
 
         fetchMock.mockClear();
@@ -109,9 +120,8 @@ describe('per-tenant model binding', () => {
         // `stub` does not accept a model. The pin is reported, not obeyed, and
         // crucially the stage still runs — an ignorable model is not a reason
         // to deny a tenant transcription.
-        process.env.ANTIPHONY_APP_TRANSCRIBERS = 'acme:stub';
-        process.env.ANTIPHONY_APP_STT_MODELS = 'acme:scribe_v1';
-        const transcriber = selectTranscriber('acme');
+        useProfile({ tenants: { [ACME]: { transcribe: { providers: ['stub'], model: 'scribe_v1' } } } });
+        const transcriber = selectTranscriber(ACME);
         expect(transcriber).toBeDefined();
         const result = await transcriber!.transcribe({ bytes: new Uint8Array([1]), mimeType: 'audio/wav' });
         expect(result.model).toBe('stub');
@@ -145,8 +155,8 @@ describe('workers-ai transcriber selection', () => {
     it('carries a tenant pinned model to Whisper', async () => {
         const ai = whisper();
         setWorkersAiForTest(ai);
-        process.env.ANTIPHONY_APP_STT_MODELS = 'acme:@cf/openai/whisper';
-        const result = await selectTranscriber('acme')!.transcribe({ bytes: new Uint8Array([1]), mimeType: 'audio/wav' });
+        useProfile({ tenants: { [ACME]: { transcribe: { model: '@cf/openai/whisper' } } } });
+        const result = await selectTranscriber(ACME)!.transcribe({ bytes: new Uint8Array([1]), mimeType: 'audio/wav' });
         expect(result.model).toBe('@cf/openai/whisper');
     });
 
@@ -161,6 +171,7 @@ describe('assessor selection', () => {
         delete process.env.ANTIPHONY_ASSESSOR;
         delete process.env.ANTIPHONY_APP_ASSESSORS;
         delete process.env.ANTIPHONY_APP_ASSESS_MODELS;
+        delete process.env.ANTIPHONY_PROCESSING_PROFILES;
         setWorkersAiForTest(undefined);
     });
 
@@ -175,9 +186,9 @@ describe('assessor selection', () => {
             }),
         };
         setWorkersAiForTest(ai);
-        process.env.ANTIPHONY_APP_ASSESS_MODELS = 'acme:@cf/cloudflare/clef';
+        useProfile({ tenants: { [ACME]: { assess: { model: '@cf/cloudflare/clef' } } } });
 
-        const assessor = selectAssessor('acme');
+        const assessor = selectAssessor(ACME);
         expect(assessor).toBeDefined();
         const res = await assessor!.assess({
             text: 'hello',
@@ -188,9 +199,14 @@ describe('assessor selection', () => {
     });
 
     it('supports explicit per-tenant stub pin and disables on unknown provider', async () => {
-        process.env.ANTIPHONY_APP_ASSESSORS = 'acme:stub,broken:does-not-exist';
+        useProfile({
+            tenants: {
+                [ACME]: { assess: { providers: ['stub'] } },
+                [BROKEN]: { assess: { providers: ['does-not-exist'] } },
+            },
+        });
 
-        const acme = selectAssessor('acme');
+        const acme = selectAssessor(ACME);
         expect(acme).toBeDefined();
         const res = await acme!.assess({
             text: 'hello',
@@ -199,7 +215,7 @@ describe('assessor selection', () => {
         expect(res.model).toBe('stub');
         expect(res.answers['quality.speech']!.distribution).toEqual({ true: 0.5, false: 0.5 });
 
-        expect(selectAssessor('broken')).toBeUndefined();
+        expect(selectAssessor(BROKEN)).toBeUndefined();
     });
 });
 

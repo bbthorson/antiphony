@@ -16,7 +16,7 @@ import { workersAi } from './binding.js';
  * adapter applies (non-negative, `endMs >= startMs`, BCP-47 `lang`).
  *
  * A factory for the same reason `elevenLabsTranscriber` is one: a tenant's
- * model (`ANTIPHONY_APP_STT_MODELS`) is closed over at wiring time and never
+ * model (the processing profile's `transcribe.model`) is closed over at wiring time and never
  * crosses the port.
  */
 
