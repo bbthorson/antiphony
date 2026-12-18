@@ -336,6 +336,29 @@ describe('AudioProcessingService.process', () => {
         expect(patches).toContainEqual({ transcribe: 'ready' });
     });
 
+    describe('transcription hints', () => {
+        it("passes the post's text to the transcriber as a hint", async () => {
+            const post = makePost({
+                text: '  What should we cover on the Vergecast?  ',
+                processing: { transcribe: 'pending', updatedAt: new Date() },
+            });
+            const { deps } = makeDeps(post);
+            await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
+
+            const call = vi.mocked(p.transcriber!.transcribe).mock.calls[0]![0];
+            expect(call.hints).toEqual(['What should we cover on the Vergecast?']);
+        });
+
+        it('sends no hints for a post with no text', async () => {
+            const post = makePost({ text: '', processing: { transcribe: 'pending', updatedAt: new Date() } });
+            const { deps } = makeDeps(post);
+            await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
+
+            const call = vi.mocked(p.transcriber!.transcribe).mock.calls[0]![0];
+            expect(call).not.toHaveProperty('hints');
+        });
+    });
+
     describe('denoise provenance', () => {
         // A cleaned variant is a blob CID, not a record, so unlike a transcript
         // it has nowhere of its own to carry which denoiser produced it.

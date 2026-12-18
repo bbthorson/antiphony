@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindWorkersAi, setWorkersAiForTest, workersAi } from './binding.js';
-import { bytesToBase64, toSegments, workersAiTranscriber } from './transcriber.js';
+import {
+    buildInitialPrompt,
+    bytesToBase64,
+    MAX_INITIAL_PROMPT_CHARS,
+    toSegments,
+    workersAiTranscriber,
+} from './transcriber.js';
 
 const input = { bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/mpeg', durationMs: 4000 };
 
@@ -46,6 +52,28 @@ describe('workersAiTranscriber', () => {
             language: 'en',
             vad_filter: true,
         });
+    });
+
+    it('sends hints as initial_prompt, so Whisper spells names it would mishear', async () => {
+        const ai = fakeAi({ text: 'hi' });
+        setWorkersAiForTest(ai);
+
+        await workersAiTranscriber().transcribe({ ...input, hints: ['What should we cover on the Vergecast?'] });
+
+        expect(ai.run).toHaveBeenCalledWith('@cf/openai/whisper-large-v3-turbo', {
+            audio: 'AQID',
+            initial_prompt: 'What should we cover on the Vergecast?',
+            vad_filter: true,
+        });
+    });
+
+    it('sends no initial_prompt when there are no usable hints', async () => {
+        const ai = fakeAi({ text: 'hi' });
+        setWorkersAiForTest(ai);
+
+        await workersAiTranscriber().transcribe({ ...input, hints: ['  ', ''] });
+
+        expect(ai.run.mock.calls[0]![1]).not.toHaveProperty('initial_prompt');
     });
 
     it('prefers a tenant model over WORKERS_AI_STT_MODEL over the default', async () => {
@@ -115,5 +143,28 @@ describe('bytesToBase64', () => {
     it('matches btoa across chunk boundaries', () => {
         const bytes = new Uint8Array(0x8000 * 2 + 5).map((_, i) => i % 256);
         expect(bytesToBase64(bytes)).toBe(Buffer.from(bytes).toString('base64'));
+    });
+});
+
+describe('buildInitialPrompt', () => {
+    it('is undefined with no hints', () => {
+        expect(buildInitialPrompt(undefined)).toBeUndefined();
+        expect(buildInitialPrompt([])).toBeUndefined();
+        expect(buildInitialPrompt([' ', '\n'])).toBeUndefined();
+    });
+
+    it('joins hints as sentences, collapsing whitespace and dropping case-insensitive duplicates', () => {
+        expect(buildInitialPrompt(['The  Vergecast', 'the vergecast', 'Ask us anything!'])).toBe(
+            'The Vergecast. Ask us anything!',
+        );
+    });
+
+    it('cuts an over-long prompt at a word, keeping the first hints', () => {
+        const long = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ');
+        const prompt = buildInitialPrompt(['The Vergecast', long])!;
+
+        expect(prompt.length).toBeLessThanOrEqual(MAX_INITIAL_PROMPT_CHARS);
+        expect(prompt.startsWith('The Vergecast. word0')).toBe(true);
+        expect(prompt).toMatch(/word\d+$/);
     });
 });

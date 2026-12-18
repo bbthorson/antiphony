@@ -58,9 +58,16 @@ export function workersAiTranscriber(modelOverride?: string): TranscriberPort {
             // BCP-47 or POSIX hint (`en-US`, `en_US`) keeps its language only.
             const language = input.langHint?.split(/[-_]/)[0]?.trim().toLowerCase();
 
+            const initialPrompt = buildInitialPrompt(input.hints);
+
             const raw = await ai.run(model, {
                 audio: bytesToBase64(input.bytes),
                 ...(language ? { language } : {}),
+                // Whisper conditions its spelling on this text, which is how a
+                // show name it has never heard comes out right. Cloudflare
+                // documents it as "a text prompt to help provide context to
+                // the model on the contents of the audio".
+                ...(initialPrompt ? { initial_prompt: initialPrompt } : {}),
                 // Voice replies routinely open and close on silence, which is
                 // where Whisper hallucinates; VAD trims it before decoding.
                 vad_filter: true,
@@ -91,6 +98,45 @@ export function workersAiTranscriber(modelOverride?: string): TranscriberPort {
             };
         },
     };
+}
+
+/**
+ * Whisper's prompt budget is about 224 tokens, and it keeps the END of an
+ * over-long prompt. 600 characters is roughly 150 English tokens: inside the
+ * budget with room to spare, and the cut is ours, at a word, from the end
+ * rather than Whisper's from the start, so the first (highest-priority) hints
+ * survive.
+ */
+export const MAX_INITIAL_PROMPT_CHARS = 600;
+
+/**
+ * Turn hints into Whisper's `initial_prompt`: trimmed, empty and duplicate
+ * (case-insensitive) hints dropped, joined as sentences, and cut to
+ * `MAX_INITIAL_PROMPT_CHARS` at a word boundary. Undefined when there is
+ * nothing to send.
+ *
+ * Sentences rather than a bare word list: Whisper treats the prompt as text
+ * that came before the audio, and a list of words reads to it as a list, which
+ * it may continue. Exported for tests.
+ */
+export function buildInitialPrompt(hints: readonly string[] | undefined): string | undefined {
+    if (!hints) return undefined;
+    const seen = new Set<string>();
+    const kept: string[] = [];
+    for (const hint of hints) {
+        const text = hint.replace(/\s+/g, ' ').trim();
+        const key = text.toLowerCase();
+        if (!text || seen.has(key)) continue;
+        seen.add(key);
+        kept.push(/[.!?]$/.test(text) ? text : `${text}.`);
+    }
+    if (kept.length === 0) return undefined;
+
+    const joined = kept.join(' ');
+    if (joined.length <= MAX_INITIAL_PROMPT_CHARS) return joined;
+    const cut = joined.slice(0, MAX_INITIAL_PROMPT_CHARS);
+    const lastSpace = cut.lastIndexOf(' ');
+    return (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trim();
 }
 
 /** Exported for tests. Whisper reports seconds; the schema is integer ms. */

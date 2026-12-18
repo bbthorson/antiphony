@@ -11,6 +11,16 @@ export interface TranscriptionInput {
     durationMs?: number;
     /** BCP-47 language hint (the post's first `langs` entry), when present. */
     langHint?: string;
+    /**
+     * Words or phrases the audio is likely to contain, in priority order:
+     * names and terms a general model would mishear ("Vergecast", not
+     * "Virtual Gas"). Today the post's own `text`
+     * (specs/transcript-hints-and-corrections.md § 2.1).
+     *
+     * Vocabulary, not a vendor concept, so it may cross the port (a model name
+     * may not). Advisory: a provider with no way to use it ignores it.
+     */
+    hints?: readonly string[];
 }
 
 export interface TranscriptionResult {

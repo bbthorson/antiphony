@@ -156,6 +156,16 @@ type StatePatch = Partial<Omit<ProcessingState, 'updatedAt'>>;
 const SOURCE_UNREADABLE = 'the source audio blob could not be read';
 
 /**
+ * Hints for the transcriber from a post's text: the trimmed text as one hint,
+ * or nothing for a pure-audio post (most replies). Spread into the input so an
+ * absent hint is an absent key, not `hints: undefined`.
+ */
+function transcriptionHints(text: string | undefined): { hints?: string[] } {
+    const trimmed = text?.trim();
+    return trimmed ? { hints: [trimmed] } : {};
+}
+
+/**
  * The failure reason stored for a stage: the error's message, bounded.
  *
  * Bounded because a provider error can carry its response body, and this is
@@ -658,6 +668,10 @@ export class AudioProcessingService {
                         mimeType: working.mimeType,
                         durationMs: post.embed?.durationMs,
                         langHint: post.langs?.[0],
+                        // The post's own text is the cheapest vocabulary
+                        // there is: a prompt titled "What should we cover on
+                        // the Vergecast?" names the word the audio will say.
+                        ...transcriptionHints(post.text),
                     });
                     await this.deps.saveTranscript(originAppId, {
                         id: this.deps.newTranscriptId(),

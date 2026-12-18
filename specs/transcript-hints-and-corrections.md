@@ -1,6 +1,7 @@
 # Transcript vocabulary hints and author corrections
 
-**Status:** proposal, 2026-12-18. Nothing here is built.
+**Status:** partial. Proposed 2026-12-18. **Step 1 built 2026-12-18** (§ 4): the post's own text
+is sent to Whisper as `initial_prompt`. Steps 2 to 4 are proposal.
 
 Two changes to the `transcribe` stage, from one report: a creator uploaded a prompt for *The
 Vergecast*, made a share video from it, and the captions read "Virtual Gas".
@@ -65,9 +66,17 @@ may cross the port (unlike a model name, provider-selection § 6.2). Each adapte
   ("This is The Vergecast."), which is how Whisper conditions on spelling.
 - **ElevenLabs Scribe:** its key-terms parameter, if the model in use supports one.
 
-**Verify before building:** that `@cf/openai/whisper-large-v3-turbo` on Workers AI accepts
-`initial_prompt`, and which ElevenLabs STT models accept key terms and under what name. An
-adapter whose provider has no such parameter ignores `hints` and says so in its manifest
+**Verified 2026-12-18:**
+
+- **Workers AI:** the `whisper-large-v3-turbo` model page documents `initial_prompt` ("a text
+  prompt to help provide context to the model on the contents of the audio"), alongside `prefix`,
+  `condition_on_previous_text` and `hallucination_silence_threshold`.
+- **ElevenLabs:** speech-to-text takes `keyterms`, a list of at most 1,000 terms, each at most 50
+  characters and 5 words, at a **20% surcharge** on transcription. Whole sentences such as a
+  post's text do not fit, so the ElevenLabs adapter ignores `hints` until step 2 supplies real
+  term lists, and the surcharge makes it a per-tenant choice, not a default.
+
+An adapter whose provider has no such parameter ignores `hints` and says so in its manifest
 (`hints: false`), so selection and docs do not promise it.
 
 ### 2.3 Limits
@@ -80,7 +89,8 @@ adapter whose provider has no such parameter ignores `hints` and says so in its 
   as a sentence rather than a bare list. A test transcribes a silent clip with hints and
   asserts the transcript is empty.
 - **Provenance:** the transcript record gains `hinted: true` when hints were sent, so a bad
-  transcript can be traced to them.
+  transcript can be traced to them. A record field is a contract change, so it lands with step 2;
+  until then, a post's own text is what was sent.
 
 ## 3. Author corrections
 
@@ -128,6 +138,12 @@ editor is reachable later from the prompt page. Replies show their transcript re
 
 1. **Post text as hints** (§ 2.1 source 1), Workers AI adapter first. No contract change. Fixes
    the reported case if the prompt text names the show.
+
+   **Built 2026-12-18.** `TranscriptionInput.hints` in `packages/core/ports/transcription.ts`,
+   filled from the post's trimmed `text` by `AudioProcessingService`; `buildInitialPrompt` in
+   `apps/core-api/src/adapters/outbound/workers-ai/transcriber.ts` dedupes, joins as sentences
+   and cuts at 600 characters at a word. The silent-clip test in § 2.3 needs the real model and is
+   not yet run: check a few short and silent clips after deploy for the prompt being echoed.
 2. **Per-post and per-tenant hints** (sources 2 and 3), contract minor bump; Vox Pop sends the
    show name.
 3. **`correctTranscript`**, the `correction` field, `source` on the view, and the webhook.
