@@ -318,7 +318,7 @@
 		// Allowlisted application DIDs permitted to self-register via
 		// POST /xrpc/dev.antiphony.tenant.register and authenticate with
 		// AT Protocol inter-service JWTs signed by their #atproto key.
-		"ANTIPHONY_ALLOWED_APP_DIDS": "did:web:did.voxpop.audio,did:web:did.bardcast.app",
+		"ANTIPHONY_ALLOWED_APP_DIDS": "did:web:did.voxpop.audio,did:web:did.bardcast.app,did:web:bardcast.app",
 		"NODE_ENV": "production",
 		"LOG_LEVEL": "info",
 
