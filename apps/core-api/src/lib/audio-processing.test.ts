@@ -1,5 +1,11 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { resolveInitialProcessing, hasPendingStage, processingCapabilities } from './audio-processing.js';
+import { ServiceError } from 'shared/errors';
+import {
+    deploymentClassesServed,
+    resolveInitialProcessing,
+    hasPendingStage,
+    processingCapabilities,
+} from './audio-processing.js';
 
 /**
  * Unit tests for the processing composition seam — the pure capability
@@ -311,6 +317,85 @@ describe('resolveInitialProcessing', () => {
         expect(resolveInitialProcessing(TENANT, { denoise: true })?.reprocess).toBe(true);
     });
 
+    describe('processing classes (specs/processing-classes.md)', () => {
+        /** ElevenLabs (premium) and RNNoise on the transcode backend (standard). */
+        function bothDenoisers(): void {
+            process.env.ELEVENLABS_API_KEY = 'test-key';
+            process.env.ANTIPHONY_RENDITION_SERVICE_URL = 'https://rendition.test';
+            process.env.SYSTEM_AUTH_TOKEN = 'sys-tok';
+        }
+
+        function refusal(run: () => unknown): ServiceError {
+            try {
+                run();
+            } catch (err) {
+                if (err instanceof ServiceError) return err;
+                throw err;
+            }
+            throw new Error('expected a refusal');
+        }
+
+        it('stores the classes only when the request sends them', () => {
+            bothDenoisers();
+            expect(resolveInitialProcessing(TENANT, { denoise: true, classes: { denoise: 'standard' } })?.classes).toEqual({
+                denoise: 'standard',
+            });
+            expect(resolveInitialProcessing(TENANT, { denoise: true })).not.toHaveProperty('classes');
+        });
+
+        it('accepts either class where both are configured', () => {
+            bothDenoisers();
+            for (const denoise of ['standard', 'premium'] as const) {
+                expect(resolveInitialProcessing(TENANT, { denoise: true, classes: { denoise } })?.denoise).toBe('pending');
+            }
+        });
+
+        it('refuses a class the providers cannot serve, naming what is available', () => {
+            bothDenoisers();
+            delete process.env.ELEVENLABS_API_KEY;
+
+            const err = refusal(() => resolveInitialProcessing(TENANT, { denoise: true, classes: { denoise: 'premium' } }));
+
+            expect(err.status).toBe(400);
+            expect(err.code).toBe('PROCESSING_CLASS_UNAVAILABLE');
+            expect(err.details).toEqual({ stage: 'denoise', requested: 'premium', available: ['standard'] });
+        });
+
+        it('refuses premium on a stage that has no premium provider at all', () => {
+            bothDenoisers();
+
+            expect(refusal(() => resolveInitialProcessing(TENANT, { trim: true, classes: { trim: 'premium' } })).code).toBe(
+                'PROCESSING_CLASS_UNAVAILABLE',
+            );
+        });
+
+        it('checks a class sent for a stage this request does not ask for, since it is stored', () => {
+            bothDenoisers();
+            delete process.env.ELEVENLABS_API_KEY;
+
+            expect(() =>
+                resolveInitialProcessing(TENANT, { trim: true, classes: { denoise: 'premium' } }),
+            ).toThrow(ServiceError);
+        });
+
+        it('leaves a stage unavailable to the tenant skipped, whatever class was asked for', () => {
+            expect(resolveInitialProcessing(TENANT, { denoise: true, classes: { denoise: 'premium' } })?.denoise).toBe(
+                'skipped',
+            );
+        });
+
+        it('offers only standard under the stub override, because stubs are standard', () => {
+            process.env.ANTIPHONY_PROCESSING_STUB = 'true';
+
+            expect(resolveInitialProcessing(TENANT, { denoise: true, classes: { denoise: 'standard' } })?.denoise).toBe(
+                'pending',
+            );
+            expect(() => resolveInitialProcessing(TENANT, { denoise: true, classes: { denoise: 'premium' } })).toThrow(
+                ServiceError,
+            );
+        });
+    });
+
     it('does not treat reprocess alone as a request for work', () => {
         // It names no stage, so there is nothing to run.
         expect(resolveInitialProcessing(TENANT, { reprocess: true })).toBeUndefined();
@@ -325,5 +410,22 @@ describe('hasPendingStage', () => {
         expect(hasPendingStage({ transcribe: 'ready' })).toBe(false);
         expect(hasPendingStage({ transcribe: 'pending' })).toBe(true);
         expect(hasPendingStage({ denoise: 'pending', transcribe: 'skipped' })).toBe(true);
+    });
+});
+
+describe('deploymentClassesServed', () => {
+    it('lists the classes per runnable stage and leaves out the rest', () => {
+        process.env.ELEVENLABS_API_KEY = 'test-key';
+        process.env.ANTIPHONY_RENDITION_SERVICE_URL = 'https://rendition.test';
+        process.env.SYSTEM_AUTH_TOKEN = 'sys-tok';
+
+        const served = deploymentClassesServed();
+
+        expect(served.denoise).toEqual(['premium', 'standard']);
+        expect(served.trim).toEqual(['standard']);
+        expect(served.waveform).toEqual(['standard']);
+        // No AI binding in tests: Scribe is the only transcriber, and nothing assesses.
+        expect(served.transcribe).toEqual(['premium']);
+        expect(served).not.toHaveProperty('assess');
     });
 });

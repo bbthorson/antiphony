@@ -5,9 +5,13 @@ import {
 } from '@antiphony/core/services/audio-processing';
 import { resolveQuestionSets } from '@antiphony/core/assess/question-sets';
 import type { ProcessingDispatchPort } from '@antiphony/core/ports/processing-dispatch';
+import { ServiceError } from 'shared/errors';
+import type { ProcessingClassesServed } from 'shared/api-codecs';
 import {
     PROCESSING_STAGES,
+    type ProcessingClass,
     type ProcessingRequest,
+    type ProcessingStage,
     type ProcessingStageMap,
     type ResolvedProcessing,
 } from 'shared/types/processing';
@@ -25,6 +29,7 @@ import {
     selectTrimmer,
     selectWaveform,
     selectAssessor,
+    stageClasses,
 } from './provider-registry.js';
 import { resolveStage } from './processing-profile.js';
 import { inlineDispatcher } from '../adapters/outbound/dispatch/inline.js';
@@ -60,28 +65,35 @@ import { logger } from './logger.js';
  * `AudioProcessingService` outside any request that resolved providers already.
  * Still called per invocation rather than memoized — see the module docstring.
  */
+/**
+ * Whether the wholesale stub override is in force. Stub wins when explicitly
+ * set, so a dev/test env with a real key lying around in the shell cannot
+ * accidentally bill a live provider — except in production, where it is
+ * refused with a warning.
+ */
+function stubbed(): boolean {
+    if (process.env.ANTIPHONY_PROCESSING_STUB !== 'true') return false;
+    if (process.env.NODE_ENV === 'production') {
+        logger.warn('[audio-processing] ANTIPHONY_PROCESSING_STUB=true is not permitted in production; ignoring');
+        return false;
+    }
+    return true;
+}
+
 export function resolveProviders(originAppId?: string): ProcessingProviders {
-    // Stub wins when explicitly set, so a dev/test env with a real key lying
-    // around in the shell cannot accidentally bill a live provider. Still a
-    // wholesale override, ahead of any per-stage selection: the per-stage
-    // `stub` names in the registry are for mixing one stub into an otherwise
-    // real deployment, not for expressing this.
-    if (process.env.ANTIPHONY_PROCESSING_STUB === 'true') {
-        if (process.env.NODE_ENV === 'production') {
-            logger.warn(
-                '[audio-processing] ANTIPHONY_PROCESSING_STUB=true is not permitted in production; ignoring',
-            );
-        } else {
-            return {
-                transcriber: stubTranscriber,
-                denoiser: stubDenoiser,
-                trimmer: stubTrimmer,
-                waveform: stubWaveform,
-                assessor: stubAssessor,
-                assessSets: resolveQuestionSets(resolveStage('assess', originAppId).sets),
-                ...transcribeVocabulary(originAppId),
-            };
-        }
+    // Still a wholesale override, ahead of any per-stage selection: the
+    // per-stage `stub` names in the registry are for mixing one stub into an
+    // otherwise real deployment, not for expressing this.
+    if (stubbed()) {
+        return {
+            transcriber: stubTranscriber,
+            denoiser: stubDenoiser,
+            trimmer: stubTrimmer,
+            waveform: stubWaveform,
+            assessor: stubAssessor,
+            assessSets: resolveQuestionSets(resolveStage('assess', originAppId).sets),
+            ...transcribeVocabulary(originAppId),
+        };
     }
 
     // Each stage selects independently from the processing profile — the
@@ -135,6 +147,57 @@ export function processingCapabilities(originAppId?: string): ProcessingCapabili
 }
 
 /**
+ * The classes a tenant can get for `stage`, `premium` first; empty when the
+ * stage is unavailable to it. Omit `originAppId` for the deployment default,
+ * which is what `describeServer` reports (specs/processing-classes.md § 4).
+ *
+ * Under the wholesale stub override every stage runs a stub, and stubs are
+ * standard, so that is the only class on offer.
+ */
+function tenantStageClasses(stage: ProcessingStage, originAppId?: string): ProcessingClass[] {
+    return stubbed() ? ['standard'] : stageClasses(stage, originAppId);
+}
+
+/**
+ * Per stage, the classes the deployment default can serve, for
+ * `describeServer` (specs/processing-classes.md § 4). A stage the deployment
+ * cannot run is absent. Public, so it never reads a tenant's override.
+ */
+export function deploymentClassesServed(): ProcessingClassesServed {
+    const served: ProcessingClassesServed = {};
+    for (const stage of PROCESSING_STAGES) {
+        const classes = tenantStageClasses(stage);
+        if (classes.length > 0) served[stage] = classes;
+    }
+    return served;
+}
+
+/**
+ * Refuse a class the tenant's providers cannot serve (specs/processing-classes.md
+ * § 3.2), before anything is written. Running the other class instead would
+ * deliver, and later bill, something other than what was asked for.
+ *
+ * A stage unavailable to the tenant is left alone: it settles `skipped` as it
+ * always has, and a class adds nothing to that case. Checked for every class
+ * sent, requested stage or not, because the classes are stored and govern a
+ * later reprocess too.
+ */
+function assertClassesServed(originAppId: string, request: ProcessingRequest): void {
+    for (const [stage, wanted] of Object.entries(request.classes ?? {}) as [ProcessingStage, ProcessingClass | undefined][]) {
+        if (!wanted) continue;
+        const available = tenantStageClasses(stage, originAppId);
+        if (available.length > 0 && !available.includes(wanted)) {
+            throw new ServiceError(
+                `No ${wanted} provider is configured for ${stage}; available: ${available.join(', ')}`,
+                400,
+                { stage, requested: wanted, available },
+                'PROCESSING_CLASS_UNAVAILABLE',
+            );
+        }
+    }
+}
+
+/**
  * Resolve an app's opt-in request into the initial per-stage state to store:
  * `pending` when this tenant can do it, `skipped` when it can't. Returns
  * undefined when nothing was requested.
@@ -145,6 +208,7 @@ export function resolveInitialProcessing(
     options?: { allowExistingTranscript?: boolean },
 ): ResolvedProcessing | undefined {
     if (!request || !PROCESSING_STAGES.some((stage) => request[stage])) return undefined;
+    assertClassesServed(originAppId, request);
     const caps = processingCapabilities(originAppId);
     const state: ResolvedProcessing = {};
     for (const stage of PROCESSING_STAGES) {
@@ -169,6 +233,8 @@ export function resolveInitialProcessing(
     // Written only when sent: absent keeps whatever an earlier request stored
     // (the merge), and `[]` is stored as-is, which clears them.
     if (request.transcribeHints) state.transcribeHints = request.transcribeHints;
+    // Same rule: absent keeps the stored classes; sent replaces them wholesale.
+    if (request.classes) state.classes = request.classes;
     return state;
 }
 

@@ -12,9 +12,17 @@
  * **Local compute**, like trim — no API key, so the stage is available on its
  * binary alone.
  */
+
+import type { ProcessingClass } from 'shared/types/processing';
 export interface WaveformInput {
     bytes: Uint8Array;
     mimeType: string;
+    /**
+     * The billing class the request asked for (specs/processing-classes.md),
+     * absent when it named none. Selection in composition reads it; an adapter
+     * ignores it. Not a vendor concept, so the provider policy holds.
+     */
+    processingClass?: ProcessingClass;
 }
 
 export interface WaveformResult {

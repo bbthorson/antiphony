@@ -8,6 +8,7 @@ import {
     type ProcessingStage,
     type ProcessingStageErrors,
     type ProcessingStageMap,
+    type ProcessingClass,
     type ProcessingState,
 } from 'shared/types/processing';
 import {
@@ -159,6 +160,19 @@ type StatePatch = Partial<Omit<ProcessingState, 'updatedAt'>>;
 
 /** The reason recorded when the pass could not read the audio it was to work on. */
 const SOURCE_UNREADABLE = 'the source audio blob could not be read';
+
+/**
+ * The class the post's request stored for `stage` (specs/processing-classes.md),
+ * spread into a port input. Absent stays an absent key: "no class" means the
+ * tenant's providers as configured, which is not the same as either class.
+ */
+function stageClass(
+    processing: ProcessingState | undefined,
+    stage: ProcessingStage,
+): { processingClass?: ProcessingClass } {
+    const processingClass = processing?.classes?.[stage];
+    return processingClass ? { processingClass } : {};
+}
 
 /**
  * Hints for the transcriber, in priority order
@@ -525,6 +539,7 @@ export class AudioProcessingService {
                         bytes: working.bytes,
                         mimeType: working.mimeType,
                         durationMs: post.embed?.durationMs,
+                        ...stageClass(post.processing, 'denoise'),
                     });
                     const processedBlobCid = await this.deps.writeDerivedBlob(
                         originAppId,
@@ -573,6 +588,7 @@ export class AudioProcessingService {
                     const trimmed = await trimmer.trim({
                         bytes: working.bytes,
                         mimeType: working.mimeType,
+                        ...stageClass(post.processing, 'trim'),
                     });
                     const processedBlobCid = await this.deps.writeDerivedBlob(
                         originAppId,
@@ -688,6 +704,7 @@ export class AudioProcessingService {
                         mimeType: working.mimeType,
                         durationMs: post.embed?.durationMs,
                         langHint: post.langs?.[0],
+                        ...stageClass(post.processing, 'transcribe'),
                         ...transcriptionHints(
                             post.processing.transcribeHints,
                             post.text,
@@ -768,6 +785,7 @@ export class AudioProcessingService {
                             text: transcriptText,
                             ...(parent ? { parent } : {}),
                             questions,
+                            ...stageClass(post.processing, 'assess'),
                         });
 
                         const answers = questions.map((q) => {
@@ -818,6 +836,7 @@ export class AudioProcessingService {
                     const result = await this.providers.waveform.waveform({
                         bytes: working.bytes,
                         mimeType: working.mimeType,
+                        ...stageClass(post.processing, 'waveform'),
                     });
                     // Peaks and status in ONE patch. Split across two, a crash
                     // between them leaves `ready` over absent peaks — a state

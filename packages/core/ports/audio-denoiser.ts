@@ -8,10 +8,18 @@
  * original is never mutated (its CID is the record's immutable content
  * address). The view swaps playback to the cleaned variant when it exists.
  */
+
+import type { ProcessingClass } from 'shared/types/processing';
 export interface DenoiseInput {
     bytes: Uint8Array;
     mimeType: string;
     durationMs?: number;
+    /**
+     * The billing class the request asked for (specs/processing-classes.md),
+     * absent when it named none. Selection in composition reads it; an adapter
+     * ignores it. Not a vendor concept, so the provider policy holds.
+     */
+    processingClass?: ProcessingClass;
 }
 
 export interface DenoiseResult {

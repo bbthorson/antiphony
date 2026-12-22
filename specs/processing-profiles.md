@@ -115,7 +115,8 @@ One profile per tenant, plus a deployment default, validated by a Zod schema in 
   `ANTIPHONY_APP_ASSESS_SETS`, and `transcribe.params.vocabulary` holds a tenant's transcription hints
   ([`transcript-hints-and-corrections.md`](transcript-hints-and-corrections.md) § 2.1).
 - **Still ops config, never a request field.** provider-selection § 6.1's reason holds until
-  metering exists (open-core-placement § 4.3).
+  metering exists (open-core-placement § 4.3). *Amended 2026-12-22:* a request may now name a
+  billing class, which only narrows this list ([`processing-classes.md`](processing-classes.md)).
 
 ## 3. Selection per post: the first provider that fits
 
@@ -279,3 +280,6 @@ Recorded 2026-12-18.
    list invalid. Dropping is the safety net; § 4.2 is how it is prevented from happening.
 5. **Classes per request** (`denoise: 'premium'` instead of `true`, with a list per class in the
    profile) stay out of scope. The manifest's `class` field leaves room for them.
+   *Lifted 2026-12-22* by [`processing-classes.md`](processing-classes.md), in a smaller shape: a
+   request's `classes` filters and reorders the one list by manifest class, so the profile needs
+   no list per class.

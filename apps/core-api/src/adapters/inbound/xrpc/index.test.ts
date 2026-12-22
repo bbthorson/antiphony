@@ -1180,6 +1180,8 @@ describe('GET /xrpc/dev.antiphony.server.describeServer', () => {
             status: 'ok',
         });
         expect(typeof body.version).toBe('string');
+        // Per stage, the classes the deployment serves (specs/processing-classes.md § 4).
+        expect(typeof body.processing).toBe('object');
     });
 });
 

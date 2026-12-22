@@ -232,7 +232,23 @@
                     "maxLength": 50,
                     "items": { "type": "string", "minLength": 1, "maxLength": 64 },
                     "description": "Words or short phrases the audio is likely to contain that a general speech model would mishear (a show's name, a guest's), in priority order. Sent to the transcriber ahead of the post's text and the deployment's vocabulary for this app; a provider with no way to use them ignores them. Kept with the post, so a later re-transcribe uses them again; omitted on a later request keeps them, an empty list clears them. Names no stage."
+                },
+                "classes": {
+                    "type": "ref",
+                    "ref": "#processingClasses",
+                    "description": "The billing class each stage may run in. Absent for a stage means the providers this app is configured with, as before classes existed. Kept with the post; omitted on a later request keeps them, sent it replaces them. Names no stage."
                 }
+            }
+        },
+        "processingClasses": {
+            "type": "object",
+            "description": "One optional class per stage. `standard` runs only providers on compute the deployment controls; `premium` tries vendor-priced providers first and falls through to standard ones only for a clip no premium provider accepts. A class never names a provider or model. A class this app's providers cannot serve fails the request rather than running the other class; a stage with no provider at all settles `skipped` as usual. `dev.antiphony.server.describeServer` lists the classes the deployment serves per stage.",
+            "properties": {
+                "denoise": { "type": "string", "enum": ["standard", "premium"] },
+                "trim": { "type": "string", "enum": ["standard", "premium"] },
+                "transcribe": { "type": "string", "enum": ["standard", "premium"] },
+                "waveform": { "type": "string", "enum": ["standard", "premium"] },
+                "assess": { "type": "string", "enum": ["standard", "premium"] }
             }
         },
         "processingView": {

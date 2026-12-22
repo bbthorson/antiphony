@@ -131,6 +131,8 @@ a request field:
 
 1. **Default:** standard-class providers, inside the allowance.
 2. **Premium pin:** the tenant opts a stage into a premium provider and pays per minute.
+   *Built per post 2026-12-22:* a request names a class per stage
+   ([`processing-classes.md`](processing-classes.md)), within what the tenant's profile lists.
 3. **Bring your own key:** the tenant supplies its own vendor key for a stage. Antiphony pays
    nothing to the vendor, so the stage is billed as standard. This needs a per-tenant secret store,
    which does not exist yet.

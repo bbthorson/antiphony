@@ -337,6 +337,32 @@ describe('AudioProcessingService.process', () => {
         expect(patches).toContainEqual({ transcribe: 'ready' });
     });
 
+    describe('processing classes', () => {
+        it("passes each stage the class the post's request stored", async () => {
+            const post = makePost({
+                processing: {
+                    denoise: 'pending',
+                    transcribe: 'pending',
+                    classes: { denoise: 'standard', transcribe: 'premium' },
+                    updatedAt: new Date(),
+                },
+            });
+            const { deps } = makeDeps(post);
+            await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
+
+            expect(vi.mocked(p.denoiser!.denoise).mock.calls[0]![0].processingClass).toBe('standard');
+            expect(vi.mocked(p.transcriber!.transcribe).mock.calls[0]![0].processingClass).toBe('premium');
+        });
+
+        it('sends no class when none was stored, so the configured list runs as before', async () => {
+            const post = makePost({ processing: { denoise: 'pending', updatedAt: new Date() } });
+            const { deps } = makeDeps(post);
+            await new AudioProcessingService(deps, p).process('vox-pop', 'p1');
+
+            expect(vi.mocked(p.denoiser!.denoise).mock.calls[0]![0]).not.toHaveProperty('processingClass');
+        });
+    });
+
     describe('transcription hints', () => {
         it("passes the post's text to the transcriber as a hint", async () => {
             const post = makePost({
