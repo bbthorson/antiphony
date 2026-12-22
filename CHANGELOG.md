@@ -8,6 +8,28 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.8] — 2026-12-22
+
+Processing classes per request ([`specs/processing-classes.md`](./specs/processing-classes.md)).
+
+### Added
+
+- **`classes`** on the processing request (`dev.antiphony.audio.defs#processingRequest`, so
+  `createPost`, `reprocessPost`, `POST /api/v1/posts` and remote-post registration and
+  reprocess): per stage, `standard` or `premium`. `standard` runs only the app's standard
+  providers (RNNoise, Whisper on Workers AI, the transcode service); `premium` tries its premium
+  ones (the ElevenLabs providers) first and falls through to standard only for a clip no premium
+  provider accepts. Absent means the app's providers as configured, as before. Kept with the post;
+  omitted on a later request keeps them, sent it replaces them. Names no stage.
+- A class the app's providers cannot serve is refused with **400 `PROCESSING_CLASS_UNAVAILABLE`**,
+  whose details name the stage, the class asked for and the classes available. A stage with no
+  provider at all still settles `skipped`.
+- **`processing`** on `dev.antiphony.server.describeServer`: per stage, the classes the
+  deployment's default configuration serves.
+
+Additive, so patch. Carried by `@antiphony/shared` `0.20.2` (`ProcessingClassSchema`,
+`ProcessingClassesSchema`, `ProcessingClassesServedSchema`, `PROCESSING_CLASSES`).
+
 ## [0.12.7] — 2026-12-18
 
 Transcription vocabulary hints, step 2

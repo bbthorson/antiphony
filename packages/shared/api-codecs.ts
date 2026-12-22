@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AudioEmbedSchema, ReplyRefSchema } from './types/audio';
 import { BlobRefSchema } from './types/blob';
-import { ProcessingRequestSchema } from './types/processing';
+import { ProcessingClassSchema, ProcessingRequestSchema } from './types/processing';
 import { RepliesPolicySchema } from './types/deletion';
 import { ScopedSpaceKeySchema, SpaceAuthorSchema, SpaceKeySchema, SpacePolicySchema } from './types/spaces';
 import { DidStringSchema, TenantDidRoleSchema, TenantDidViewSchema } from './types/dids';
@@ -135,12 +135,33 @@ export const EraseAuthorXrpcRequestSchema = EraseAuthorRequestSchema.extend({
 });
 export type EraseAuthorXrpcRequest = z.infer<typeof EraseAuthorXrpcRequestSchema>;
 
+/**
+ * The classes one stage can be served in, `premium` before `standard`
+ * (specs/processing-classes.md § 4).
+ */
+const ClassesServedSchema = z.array(ProcessingClassSchema).max(2);
+
+/**
+ * `dev.antiphony.server.describeServer#processingClassesServed`: per stage, the
+ * classes the deployment's default provider configuration serves. A stage the
+ * deployment cannot run is absent.
+ */
+export const ProcessingClassesServedSchema = z.object({
+  denoise: ClassesServedSchema.optional(),
+  trim: ClassesServedSchema.optional(),
+  transcribe: ClassesServedSchema.optional(),
+  waveform: ClassesServedSchema.optional(),
+  assess: ClassesServedSchema.optional(),
+});
+export type ProcessingClassesServed = z.infer<typeof ProcessingClassesServedSchema>;
+
 /** `dev.antiphony.server.describeServer`: public deployment identity. */
 export const DescribeServerResultSchema = z.object({
   service: z.string(),
   version: z.string(),
   status: z.enum(['ok']),
   did: DidStringSchema.optional(),
+  processing: ProcessingClassesServedSchema.optional(),
 });
 export type DescribeServerResult = z.infer<typeof DescribeServerResultSchema>;
 

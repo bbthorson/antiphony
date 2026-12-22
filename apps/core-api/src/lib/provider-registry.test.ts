@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { selectAssessor, selectDenoiser, selectTranscriber } from './provider-registry.js';
+import { forClass, selectAssessor, selectDenoiser, selectTranscriber, stageClasses } from './provider-registry.js';
+import type { ChainCandidate } from './provider-chain.js';
 import { setWorkersAiForTest } from '../adapters/outbound/workers-ai/binding.js';
 import { NoEligibleProviderError } from '@antiphony/core/ports/provider-errors';
 
@@ -338,5 +339,104 @@ describe('denoiser selection', () => {
         delete process.env.ANTIPHONY_RENDITION_SERVICE_URL;
 
         expect(selectDenoiser()).toBeUndefined();
+    });
+
+    // specs/processing-classes.md § 3: the request's class reorders or narrows
+    // the list; it never adds to it.
+    describe('with a processing class', () => {
+        const clip = { bytes: new Uint8Array([1]), mimeType: 'audio/webm' };
+
+        it('runs RNNoise for standard even where ElevenLabs is first', async () => {
+            const result = await selectDenoiser()!.denoise({ ...clip, processingClass: 'standard' });
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(fetchMock.mock.calls[0]![0]).toBe('https://rendition.test/denoise');
+            expect(result.model).toBe('rnnoise/lq');
+        });
+
+        it('never runs a premium provider for standard: no standard one means skipped, with no call', async () => {
+            delete process.env.ANTIPHONY_RENDITION_SERVICE_URL;
+
+            await expect(selectDenoiser()!.denoise({ ...clip, processingClass: 'standard' })).rejects.toBeInstanceOf(
+                NoEligibleProviderError,
+            );
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
+
+        it('tries the premium provider first for premium, even when the profile lists RNNoise first', async () => {
+            useProfile({ default: { denoise: { providers: ['rnnoise', 'elevenlabs'] } } });
+            fetchMock.mockResolvedValueOnce(
+                new Response(new Uint8Array([7]), { status: 200, headers: { 'content-type': 'audio/mpeg' } }),
+            );
+
+            const result = await selectDenoiser()!.denoise({ ...clip, processingClass: 'premium' });
+
+            expect(fetchMock.mock.calls[0]![0]).toBe('https://api.elevenlabs.io/v1/audio-isolation');
+            expect(result.model).toBe('elevenlabs/audio-isolation');
+        });
+
+        it('lets a premium request fall through to RNNoise for a clip ElevenLabs cannot take', async () => {
+            const result = await selectDenoiser()!.denoise({ ...clip, durationMs: 1_100, processingClass: 'premium' });
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(result.model).toBe('rnnoise/lq');
+        });
+
+        it('leaves the configured order alone with no class', async () => {
+            useProfile({ default: { denoise: { providers: ['rnnoise', 'elevenlabs'] } } });
+
+            await denoise();
+
+            expect(fetchMock.mock.calls[0]![0]).toBe('https://rendition.test/denoise');
+        });
+    });
+
+    describe('stageClasses', () => {
+        it('reports both classes, premium first, where both denoisers are configured', () => {
+            expect(stageClasses('denoise')).toEqual(['premium', 'standard']);
+        });
+
+        it('reports only what the tenant list holds', () => {
+            useProfile({ tenants: { [ACME]: { denoise: { providers: ['rnnoise'] } } } });
+
+            expect(stageClasses('denoise', ACME)).toEqual(['standard']);
+            expect(stageClasses('denoise')).toEqual(['premium', 'standard']);
+        });
+
+        it('reports standard alone without an ElevenLabs key, and for stages with no premium provider', () => {
+            delete process.env.ELEVENLABS_API_KEY;
+
+            expect(stageClasses('denoise')).toEqual(['standard']);
+            expect(stageClasses('trim')).toEqual(['standard']);
+        });
+
+        it('reports nothing for a stage the deployment cannot run', () => {
+            delete process.env.ELEVENLABS_API_KEY;
+            delete process.env.ANTIPHONY_RENDITION_SERVICE_URL;
+
+            expect(stageClasses('denoise')).toEqual([]);
+        });
+    });
+});
+
+describe('forClass', () => {
+    const candidate = (name: string, processingClass: 'standard' | 'premium'): ChainCandidate<string> => ({
+        name,
+        manifest: { class: processingClass, requires: {} },
+        port: name,
+    });
+    const list = [candidate('a', 'standard'), candidate('b', 'premium'), candidate('c', 'standard'), candidate('d', 'premium')];
+    const names = (candidates: readonly ChainCandidate<string>[]) => candidates.map((c) => c.name);
+
+    it('keeps the list as configured with no class', () => {
+        expect(names(forClass(list, undefined))).toEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it('keeps only standard providers, in order, for standard', () => {
+        expect(names(forClass(list, 'standard'))).toEqual(['a', 'c']);
+    });
+
+    it('moves premium providers to the front, each group in order, for premium', () => {
+        expect(names(forClass(list, 'premium'))).toEqual(['b', 'd', 'a', 'c']);
     });
 });

@@ -22,7 +22,7 @@ import {
     TranscriptSegmentSchema,
     ViewerStateSchema,
 } from './audio';
-import { ProcessingRequestSchema, ProcessingViewSchema } from './processing';
+import { ProcessingClassesSchema, ProcessingRequestSchema, ProcessingViewSchema } from './processing';
 import { ScopedSpaceKeySchema, SpaceKeySchema, SpaceViewSchema } from './spaces';
 import { PostStatsSchema, StatCountsSchema, StatWindowsSchema, TenantStatsSchema } from './stats';
 import {
@@ -61,6 +61,7 @@ import {
     CreateAudioPostRequestSchema,
     DeleteSpaceXrpcRequestSchema,
     DescribeServerResultSchema,
+    ProcessingClassesServedSchema,
     EraseAuthorXrpcRequestSchema,
     PatchAudioPostRequestSchema,
     PutSpaceXrpcRequestSchema,
@@ -416,6 +417,7 @@ const CASES: ParityCase[] = [
         lexicon: 'dev.antiphony.audio.defs#processingRequest',
         schema: ProcessingRequestSchema,
     },
+    { lexicon: 'dev.antiphony.audio.defs#processingClasses', schema: ProcessingClassesSchema },
     { lexicon: 'dev.antiphony.audio.defs#processingView', schema: ProcessingViewSchema },
     { lexicon: 'dev.antiphony.audio.defs#spaceKey', schema: SpaceKeySchema },
     { lexicon: 'dev.antiphony.audio.defs#scopedSpaceKey', schema: ScopedSpaceKeySchema },
@@ -429,6 +431,10 @@ const CASES: ParityCase[] = [
     { lexicon: 'dev.antiphony.audio.eraseAuthor#main', part: 'input', schema: EraseAuthorXrpcRequestSchema },
     { lexicon: 'dev.antiphony.audio.eraseAuthor#main', part: 'output', schema: EraseAuthorResultSchema },
     { lexicon: 'dev.antiphony.server.describeServer#main', part: 'output', schema: DescribeServerResultSchema },
+    {
+        lexicon: 'dev.antiphony.server.describeServer#processingClassesServed',
+        schema: ProcessingClassesServedSchema,
+    },
 
     // Remote posts (specs/audio-service-mode.md): the view, the inline
     // outputs of the methods over them, and the procedure inputs.

@@ -81,6 +81,31 @@ export const TranscribeHintsSchema = z
     .max(MAX_TRANSCRIBE_HINTS);
 
 /**
+ * What a stage may be billed as (specs/processing-classes.md): `standard` runs
+ * on compute the deployment controls, `premium` is vendor-priced. Every
+ * provider declares one in its manifest. A class never names a provider or a
+ * model, so self-hosters stay free to swap them.
+ */
+export const PROCESSING_CLASSES = ['standard', 'premium'] as const;
+export const ProcessingClassSchema = z.enum(PROCESSING_CLASSES);
+export type ProcessingClass = z.infer<typeof ProcessingClassSchema>;
+
+/**
+ * One optional class per stage. Absent for a stage means "the tenant's list as
+ * configured", which is what every request got before classes existed.
+ */
+export const ProcessingClassesSchema = z
+    .object({
+        transcribe: ProcessingClassSchema.optional(),
+        denoise: ProcessingClassSchema.optional(),
+        trim: ProcessingClassSchema.optional(),
+        waveform: ProcessingClassSchema.optional(),
+        assess: ProcessingClassSchema.optional(),
+    })
+    .strict();
+export type ProcessingClasses = z.infer<typeof ProcessingClassesSchema>;
+
+/**
  * What the calling app opts into, on `CreateAudioPostRequest`. All default
  * off; only `true` values request a stage.
  */
@@ -113,6 +138,17 @@ export const ProcessingRequestSchema = z.object({
      * omitted on a later request keeps them, `[]` clears them.
      */
     transcribeHints: TranscribeHintsSchema.optional(),
+    /**
+     * The class each stage may run in (specs/processing-classes.md):
+     * `standard` runs only standard providers, `premium` tries premium
+     * providers first. A class the tenant's providers cannot serve refuses the
+     * request (400 `PROCESSING_CLASS_UNAVAILABLE`) rather than running the other
+     * one. A sibling of the stage flags for the same reason as
+     * `transcribeHints`, and like it names no stage: classes alone request no
+     * work. Stored with the post; omitted on a later request keeps them, sent
+     * it replaces them wholesale.
+     */
+    classes: ProcessingClassesSchema.optional(),
 });
 export type ProcessingRequest = z.infer<typeof ProcessingRequestSchema>;
 
@@ -181,6 +217,12 @@ export const ResolvedProcessingSchema = ProcessingStageMapSchema.extend({
      * re-transcribe. Internal: `toProcessingView` projects stages only.
      */
     transcribeHints: TranscribeHintsSchema.optional(),
+    /**
+     * The request's `classes`, persisted like `transcribeHints`: the work runs
+     * later from a queue, and again on every reprocess and redrive, and must
+     * honour the class asked for each time. Internal, like the hints.
+     */
+    classes: ProcessingClassesSchema.optional(),
 });
 export type ResolvedProcessing = z.infer<typeof ResolvedProcessingSchema>;
 

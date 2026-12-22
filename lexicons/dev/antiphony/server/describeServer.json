@@ -29,9 +29,25 @@
                             "type": "string",
                             "format": "did",
                             "description": "This deployment's service DID (e.g. `did:web:api.antiphony.dev`), present when its DID document is published."
+                        },
+                        "processing": {
+                            "type": "ref",
+                            "ref": "#processingClassesServed",
+                            "description": "For each processing stage this deployment can run, the billing classes its default provider configuration serves. A stage it cannot run is absent. An app with its own configuration may differ; a request for a class it cannot serve fails with the classes it can."
                         }
                     }
                 }
+            }
+        },
+        "processingClassesServed": {
+            "type": "object",
+            "description": "Classes served per stage, `premium` before `standard`.",
+            "properties": {
+                "denoise": { "type": "array", "maxLength": 2, "items": { "type": "string", "knownValues": ["standard", "premium"] } },
+                "trim": { "type": "array", "maxLength": 2, "items": { "type": "string", "knownValues": ["standard", "premium"] } },
+                "transcribe": { "type": "array", "maxLength": 2, "items": { "type": "string", "knownValues": ["standard", "premium"] } },
+                "waveform": { "type": "array", "maxLength": 2, "items": { "type": "string", "knownValues": ["standard", "premium"] } },
+                "assess": { "type": "array", "maxLength": 2, "items": { "type": "string", "knownValues": ["standard", "premium"] } }
             }
         }
     }

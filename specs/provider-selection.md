@@ -353,6 +353,9 @@ Three layers, narrowest first: **tenant pin → deployment default → first
 available**. A tenant with no entry resolves exactly as before, which is the
 regression gate.
 
+*Amended 2026-12-22:* a request may name a billing class, never a provider or model, and the class
+only narrows the operator's list ([`processing-classes.md`](processing-classes.md)).
+
 **Ops config, deliberately — not a request field.** The alternative shape was a
 `model` on the `processing` opt-in. Rejected: it is a contract change, and it
 would let a tenant invoke an arbitrary expensive model on the deployment's key.

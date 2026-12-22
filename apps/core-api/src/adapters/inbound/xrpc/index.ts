@@ -44,7 +44,12 @@ import { serveAudio } from '../audio-read-operation.js';
 import { SERVICE_INFO } from '../../../lib/service-info.js';
 import { serviceDidDocument } from '../../../lib/service-did-document.js';
 import { spacesReadiness } from '../../../lib/spaces-readiness.js';
-import { resolveInitialProcessing, hasPendingStage, dispatchProcessing } from '../../../lib/audio-processing.js';
+import {
+    resolveInitialProcessing,
+    hasPendingStage,
+    dispatchProcessing,
+    deploymentClassesServed,
+} from '../../../lib/audio-processing.js';
 import { xrpcError, xrpcErrorHandler, xrpcSymbol } from './errors.js';
 import {
     MAX_AUDIO_UPLOAD_SIZE,
@@ -852,6 +857,7 @@ export function xrpcRoute(): Hono {
                 version: SERVICE_INFO.version,
                 status: 'ok' as const,
                 ...(doc ? { did: doc.id } : {}),
+                processing: deploymentClassesServed(),
             });
         },
     );

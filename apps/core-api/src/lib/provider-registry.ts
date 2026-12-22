@@ -3,6 +3,7 @@ import type { DenoiserPort } from '@antiphony/core/ports/audio-denoiser';
 import type { TrimmerPort } from '@antiphony/core/ports/audio-trimmer';
 import type { WaveformPort } from '@antiphony/core/ports/audio-waveform';
 import type { AssessorPort } from '@antiphony/core/ports/assessor';
+import type { ProcessingClass } from 'shared/types/processing';
 import {
     stubTranscriber,
     stubDenoiser,
@@ -38,9 +39,11 @@ import { runChain, type ChainCandidate, type InputFacts, type ProviderManifest }
  *   2. **Deployment** — the profile's `default` for the stage.
  *   3. **Scan** — every available non-`explicitOnly` entry, in registry order.
  *
- * All three are OPS config read off env. Nothing here is request-scoped: a
- * tenant cannot name a provider or model over the API, so it can never invoke
- * an arbitrary expensive model on the deployment's key. See
+ * All three are OPS config read off env. The one request-scoped input is a
+ * billing class (specs/processing-classes.md), and it can only NARROW the list
+ * the operator configured — reorder it, or drop its premium providers — never
+ * add to it. A tenant still cannot name a provider or model over the API, so it
+ * can never invoke an expensive model the operator did not list for it. See
  * `specs/provider-selection.md` § 5.
  *
  * Nothing here leaks upward. `@antiphony/core` still sees only the four ports,
@@ -303,6 +306,37 @@ function audioFacts(input: { bytes: Uint8Array; mimeType: string; durationMs?: n
 }
 
 /**
+ * A stage's ordered list as the request's class wants it
+ * (specs/processing-classes.md § 3):
+ *
+ *   - **none** — unchanged, which is what every request got before classes.
+ *   - **`standard`** — standard providers only. A premium one never runs.
+ *   - **`premium`** — premium providers first, then standard ones, each group
+ *     in list order. Without the reorder, a list written `["rnnoise",
+ *     "elevenlabs"]` would run RNNoise on every clip it accepts, which is every
+ *     clip. Standard ones stay behind so a clip no premium provider accepts
+ *     still falls through, exactly as it does with no class.
+ *
+ * The request was refused at the door when the list held no provider of the
+ * class (`resolveInitialProcessing`). If the profile changed since, the result
+ * here can be empty, and `runChain` settles the stage `skipped` rather than
+ * running a class nobody asked for.
+ */
+export function forClass<T>(
+    list: readonly ChainCandidate<T>[],
+    processingClass: ProcessingClass | undefined,
+): readonly ChainCandidate<T>[] {
+    if (processingClass === 'standard') return list.filter((candidate) => candidate.manifest.class === 'standard');
+    if (processingClass === 'premium') {
+        return [
+            ...list.filter((candidate) => candidate.manifest.class === 'premium'),
+            ...list.filter((candidate) => candidate.manifest.class !== 'premium'),
+        ];
+    }
+    return list;
+}
+
+/**
  * Each `select*` returns ONE port, as before, so `AudioProcessingService` and
  * the four ports are untouched. Behind it is the ordered list, run by
  * `runChain`; a single-entry list is wrapped too, so a clip that does not fit
@@ -313,7 +347,8 @@ function audioFacts(input: { bytes: Uint8Array; mimeType: string; durationMs?: n
 export function selectTranscriber(originAppId?: string): TranscriberPort | undefined {
     const list = select(TRANSCRIBERS, 'transcribe', originAppId);
     return list && {
-        transcribe: (input) => runChain('transcribe', list, audioFacts(input), (port) => port.transcribe(input), logger),
+        transcribe: (input) =>
+            runChain('transcribe', forClass(list, input.processingClass), audioFacts(input), (port) => port.transcribe(input), logger),
     };
 }
 
@@ -321,7 +356,8 @@ export function selectTranscriber(originAppId?: string): TranscriberPort | undef
 export function selectDenoiser(originAppId?: string): DenoiserPort | undefined {
     const list = select(DENOISERS, 'denoise', originAppId);
     return list && {
-        denoise: (input) => runChain('denoise', list, audioFacts(input), (port) => port.denoise(input), logger),
+        denoise: (input) =>
+            runChain('denoise', forClass(list, input.processingClass), audioFacts(input), (port) => port.denoise(input), logger),
     };
 }
 
@@ -329,7 +365,8 @@ export function selectDenoiser(originAppId?: string): DenoiserPort | undefined {
 export function selectTrimmer(originAppId?: string): TrimmerPort | undefined {
     const list = select(TRIMMERS, 'trim', originAppId);
     return list && {
-        trim: (input) => runChain('trim', list, audioFacts(input), (port) => port.trim(input), logger),
+        trim: (input) =>
+            runChain('trim', forClass(list, input.processingClass), audioFacts(input), (port) => port.trim(input), logger),
     };
 }
 
@@ -337,7 +374,8 @@ export function selectTrimmer(originAppId?: string): TrimmerPort | undefined {
 export function selectWaveform(originAppId?: string): WaveformPort | undefined {
     const list = select(WAVEFORMS, 'waveform', originAppId);
     return list && {
-        waveform: (input) => runChain('waveform', list, audioFacts(input), (port) => port.waveform(input), logger),
+        waveform: (input) =>
+            runChain('waveform', forClass(list, input.processingClass), audioFacts(input), (port) => port.waveform(input), logger),
     };
 }
 
@@ -346,6 +384,36 @@ export function selectAssessor(originAppId?: string): AssessorPort | undefined {
     const list = select(ASSESSORS, 'assess', originAppId);
     return list && {
         assess: (input) =>
-            runChain('assess', list, input.audio ? audioFacts(input.audio) : {}, (port) => port.assess(input), logger),
+            runChain(
+                'assess',
+                forClass(list, input.processingClass),
+                input.audio ? audioFacts(input.audio) : {},
+                (port) => port.assess(input),
+                logger,
+            ),
     };
+}
+
+const REGISTRIES = {
+    transcribe: TRANSCRIBERS,
+    denoise: DENOISERS,
+    trim: TRIMMERS,
+    waveform: WAVEFORMS,
+    assess: ASSESSORS,
+} satisfies Record<ProfileStage, ProviderEntry<unknown>[]>;
+
+/**
+ * The classes this tenant's list for `stage` can serve, `premium` first; empty
+ * when the stage is unavailable to it (specs/processing-classes.md § 3.2, § 4).
+ * Omit `originAppId` for the deployment default.
+ *
+ * Reads the same `select` the ports are built from, so it cannot advertise a
+ * class the stage would not run. It builds the ports to do so, which is cheap:
+ * every factory is a closure over config, with no I/O.
+ */
+export function stageClasses(stage: ProfileStage, originAppId?: string): ProcessingClass[] {
+    const entries: ProviderEntry<unknown>[] = REGISTRIES[stage];
+    const list = select(entries, stage, originAppId) ?? [];
+    const held = new Set(list.map((candidate) => candidate.manifest.class));
+    return (['premium', 'standard'] as const).filter((processingClass) => held.has(processingClass));
 }

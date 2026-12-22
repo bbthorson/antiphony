@@ -1,3 +1,4 @@
+import type { ProcessingClass } from 'shared/types/processing';
 import type { TimedTranscript } from 'shared/types/audio';
 
 /**
@@ -22,6 +23,12 @@ export interface TranscriptionInput {
      * may not). Advisory: a provider with no way to use it ignores it.
      */
     hints?: readonly string[];
+    /**
+     * The billing class the request asked for (specs/processing-classes.md),
+     * absent when it named none. Selection in composition reads it; an adapter
+     * ignores it. Not a vendor concept, so the provider policy holds.
+     */
+    processingClass?: ProcessingClass;
 }
 
 export interface TranscriptionResult {
