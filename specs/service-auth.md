@@ -12,7 +12,8 @@ Standard [AT Protocol inter-service authentication](https://atproto.com/specs/xr
 
 | Claim / Header | Rule |
 | :--- | :--- |
-| `alg` | `ES256` (P-256) or `ES256K` (secp256k1). All other algorithms are refused. |
+| `alg` | `ES256` (P-256) or `ES256K` (secp256k1). All other algorithms are refused. Signatures must use canonical low-S (`@antiphony/client` normalizes WebCrypto ES256 signatures automatically). |
+| `typ` | OAuth/DPoP token types (`at+jwt`, `refresh+jwt`, `dpop+jwt`) are refused to prevent token-type confusion. |
 | `iss` | The calling application's AT Protocol DID (`did:web:...` or `did:plc:...`). Becomes `originAppId` for registered tenants. |
 | `aud` | This Antiphony deployment's own service DID (`serviceDid()`, defaulting to `did:web:<host of ANTIPHONY_PUBLIC_BASE_URL>`). |
 | `lxm` | The exact XRPC method NSID being called (e.g. `dev.antiphony.audio.createPost`). |
@@ -20,13 +21,13 @@ Standard [AT Protocol inter-service authentication](https://atproto.com/specs/xr
 
 Verification order in `verifyAtprotoServiceAuth`:
 
-1. Structure & `alg` check (`ES256` / `ES256K`).
+1. Structure, `alg` (`ES256` / `ES256K`), and `typ` check (rejecting `at+jwt`, `refresh+jwt`, and `dpop+jwt`).
 2. Claims shape (`iss` is a valid DID, `aud`, `exp`, optional `iat`/`lxm`/`jti`).
 3. Resolve `iss`'s DID document (`did:web` or `did:plc`, HTTPS-only, no redirects, 5s timeout) and extract the `#atproto` `verificationMethod` `publicKeyMultibase`. Cached in isolate memory + `PIN_CACHE` KV (1h fresh, 24h stale tolerance on transient resolution outages, 1m retry backoff).
-4. **Verify cryptographic signature** before trusting any claims.
+4. **Verify cryptographic signature** (strict low-S) before trusting any claims. If verification fails against a cached key, perform at most one fresh DID resolution per 60 seconds (`refreshNotBefore` cooldown) and retry verification once for zero-downtime key rotation.
 5. Check `aud`, `lxm`, `exp`, `iat`, and max lifetime.
 
-Use [`@antiphony/client/service-auth`](../packages/client/service-auth.ts) (`createServiceAuthSigner` + `importPrivateKeyPkcs8` / `importPrivateKeyJwk`) to mint tokens using standard WebCrypto (`crypto.subtle`) with zero dependencies.
+Use [`@antiphony/client/service-auth`](../packages/client/service-auth.ts) (`createServiceAuthSigner` + `importPrivateKeyPkcs8` / `importPrivateKeyJwk`) to mint canonical low-S tokens using standard WebCrypto (`crypto.subtle`) with zero dependencies.
 
 ## Request headers
 

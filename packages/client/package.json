@@ -1,6 +1,6 @@
 {
   "name": "@antiphony/client",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Typed, framework-free XRPC client, signed service-auth signer, and managed-space checkAccess helper for Antiphony.",
   "license": "MIT",
   "homepage": "https://docs.antiphony.dev",

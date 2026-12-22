@@ -87,4 +87,40 @@ describe('signServiceAuth & createServiceAuthSigner', () => {
         expect((decodeSegment(tokA.split('.')[1]) as { lxm: string }).lxm).toBe('dev.antiphony.audio.createPost');
         expect((decodeSegment(tokB.split('.')[1]) as { lxm: string }).lxm).toBe('dev.antiphony.audio.getPost');
     });
+
+    it('always emits canonical low-S P-256 signatures across 64 consecutive JWTs', async () => {
+        const P256_ORDER = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+        const P256_HALF_ORDER = P256_ORDER >> 1n;
+
+        const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+            'sign',
+            'verify',
+        ]);
+
+        // 64 signatures: probability of missing a high-S without normalization is 2^-64.
+        for (let i = 0; i < 64; i++) {
+            const token = await signServiceAuth({
+                iss: 'did:web:did.voxpop.audio',
+                aud: 'did:web:api.antiphony.dev',
+                privateKey: pair.privateKey,
+                operation: { kind: 'xrpc', lxm: 'dev.antiphony.space.putSpace' },
+                nowSec: 1_760_000_000 + i,
+            });
+            const [headerB64, payloadB64, sigB64] = token.split('.');
+            const sigBytes = base64UrlToBytes(sigB64);
+            expect(sigBytes.byteLength).toBe(64);
+
+            let s = 0n;
+            for (let j = 32; j < 64; j++) s = (s << 8n) | BigInt(sigBytes[j]!);
+            expect(s > 0n && s <= P256_HALF_ORDER).toBe(true);
+
+            const verified = await crypto.subtle.verify(
+                { name: 'ECDSA', hash: 'SHA-256' },
+                pair.publicKey,
+                sigBytes,
+                new TextEncoder().encode(`${headerB64}.${payloadB64}`),
+            );
+            expect(verified).toBe(true);
+        }
+    });
 });
