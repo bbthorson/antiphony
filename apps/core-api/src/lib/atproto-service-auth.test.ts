@@ -257,5 +257,134 @@ describe('verifyAtprotoServiceAuth', () => {
 
             expect(res).toEqual({ ok: false, reason: 'did-resolution-failed' });
         });
+
+        it('rejects OAuth and DPoP token typ headers', async () => {
+            const signer = await P256Keypair.create();
+            for (const typ of ['at+jwt', 'refresh+jwt', 'dpop+jwt', 'AT+JWT']) {
+                const header = b64url(JSON.stringify({ typ, alg: 'ES256' }));
+                const payload = b64url(JSON.stringify({ iss: ISS, aud: AUD, lxm: LXM, iat: NOW, exp: NOW + 60 }));
+                const sig = await signer.sign(new TextEncoder().encode(`${header}.${payload}`));
+                const token = `${header}.${payload}.${b64url(sig)}`;
+                expect(
+                    await verifyAtprotoServiceAuth(token, {
+                        expectedAudience: AUD,
+                        expectedLxm: LXM,
+                        nowSec: NOW,
+                        resolveDidKey: async () => signer.did(),
+                    }),
+                ).toEqual({ ok: false, reason: 'invalid-typ' });
+            }
+        });
+
+        it('refreshes a cached key once on bad-signature after rotation and updates KV', async () => {
+            const iss = 'did:web:tenant-rotates.example.com';
+            const keyA = await P256Keypair.create();
+            const keyB = await P256Keypair.create();
+            let activeKey = keyA.did();
+            let fetchCount = 0;
+
+            const kvData = new Map<string, string>();
+            const mockKv = {
+                async get(key: string, _type: 'json') {
+                    const raw = kvData.get(key);
+                    return raw ? JSON.parse(raw) : null;
+                },
+                async put(key: string, value: string) {
+                    kvData.set(key, value);
+                },
+                async delete(key: string) {
+                    kvData.delete(key);
+                },
+            };
+
+            const fetchImpl = workersFetch(() => {
+                fetchCount++;
+                return new Response(didDocument(iss, activeKey), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json; charset=utf-8' },
+                });
+            });
+
+            // Populate cache + KV with Key A.
+            const tokA = await signJwt(keyA, 'ES256', { iss, aud: AUD, lxm: LXM, iat: NOW, exp: NOW + 60 });
+            expect(
+                await verifyAtprotoServiceAuth(tokA, {
+                    expectedAudience: AUD,
+                    expectedLxm: LXM,
+                    nowSec: NOW,
+                    kv: mockKv,
+                    fetchImpl,
+                }),
+            ).toMatchObject({ ok: true, iss });
+            expect(fetchCount).toBe(1);
+
+            // Rotate DID doc to Key B within the 1-hour cache TTL.
+            activeKey = keyB.did();
+            const tokB = await signJwt(keyB, 'ES256', {
+                iss,
+                aud: AUD,
+                lxm: LXM,
+                iat: NOW + 10,
+                exp: NOW + 70,
+            });
+            expect(
+                await verifyAtprotoServiceAuth(tokB, {
+                    expectedAudience: AUD,
+                    expectedLxm: LXM,
+                    nowSec: NOW + 10,
+                    kv: mockKv,
+                    fetchImpl,
+                }),
+            ).toMatchObject({ ok: true, iss });
+            expect(fetchCount).toBe(2);
+            expect(JSON.parse(kvData.get(`didkey:${iss}`)!)).toMatchObject({ didKey: keyB.did() });
+        });
+
+        it('rate-limits cache-bypass refreshes to at most once per 60s under forged bad-signature floods', async () => {
+            const iss = 'did:web:tenant-cooldown.example.com';
+            const realKey = await P256Keypair.create();
+            const attackerKey = await P256Keypair.create();
+            let fetchCount = 0;
+
+            const fetchImpl = workersFetch(() => {
+                fetchCount++;
+                return new Response(didDocument(iss, realKey.did()), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json; charset=utf-8' },
+                });
+            });
+
+            // Seed cache with realKey.
+            const goodTok = await signJwt(realKey, 'ES256', { iss, aud: AUD, lxm: LXM, iat: NOW, exp: NOW + 60 });
+            expect(
+                await verifyAtprotoServiceAuth(goodTok, {
+                    expectedAudience: AUD,
+                    expectedLxm: LXM,
+                    nowSec: NOW,
+                    fetchImpl,
+                }),
+            ).toMatchObject({ ok: true, iss });
+            expect(fetchCount).toBe(1);
+
+            // Send 5 forged tokens within the 60s cooldown window: only 1 refresh fetch should happen.
+            for (let i = 0; i < 5; i++) {
+                const forged = await signJwt(attackerKey, 'ES256', {
+                    iss,
+                    aud: AUD,
+                    lxm: LXM,
+                    iat: NOW + i,
+                    exp: NOW + 60 + i,
+                });
+                expect(
+                    await verifyAtprotoServiceAuth(forged, {
+                        expectedAudience: AUD,
+                        expectedLxm: LXM,
+                        nowSec: NOW + i,
+                        fetchImpl,
+                    }),
+                ).toEqual({ ok: false, reason: 'bad-signature' });
+            }
+            expect(fetchCount).toBe(2);
+        });
     });
 });

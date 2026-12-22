@@ -23,6 +23,7 @@ const DOC_TIMEOUT_MS = 5_000;
 const CLOCK_SKEW_SEC = 30;
 const MAX_LIFETIME_SEC = 600; // 10 minutes
 const ALLOWED_ALGS = new Set(['ES256', 'ES256K']);
+const DISALLOWED_TYPS = new Set(['at+jwt', 'refresh+jwt', 'dpop+jwt']);
 
 const KEY_FRESH_MS = 60 * 60 * 1000; // 1 hour
 const KEY_STALE_TOLERANCE_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -42,6 +43,7 @@ export function requestLxm(path: string): string | null {
 export type AtprotoServiceAuthFailure =
     | 'malformed-token'
     | 'unsupported-alg'
+    | 'invalid-typ'
     | 'malformed-claims'
     | 'audience-unconfigured'
     | 'did-resolution-failed'
@@ -85,6 +87,7 @@ interface CachedDidKey {
     didKey: string;
     resolvedAt: number;
     retryNotBefore?: number;
+    refreshNotBefore?: number;
 }
 
 const didKeyCache = new Map<string, CachedDidKey>();
@@ -269,21 +272,48 @@ async function writeKvDidKey(kv: PinCacheKV, did: string, entry: CachedDidKey): 
  */
 async function resolveDidKeyCached(
     iss: string,
-    opts: { kv?: PinCacheKV; fetchImpl: typeof fetch; nowMs: number },
-): Promise<{ ok: true; didKey: string | null } | { ok: false }> {
+    opts: { kv?: PinCacheKV; fetchImpl: typeof fetch; nowMs: number; forceRefresh?: boolean },
+): Promise<{ ok: true; didKey: string | null; fromCache: boolean } | { ok: false }> {
     const local = didKeyCache.get(iss);
+    if (opts.forceRefresh) {
+        if (local?.refreshNotBefore !== undefined && opts.nowMs < local.refreshNotBefore) {
+            return { ok: true, didKey: local.didKey, fromCache: true };
+        }
+        try {
+            const didKey = await defaultResolveDidKey(iss, opts.fetchImpl);
+            if (didKey) {
+                const entry: CachedDidKey = {
+                    didKey,
+                    resolvedAt: opts.nowMs,
+                    refreshNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS,
+                };
+                didKeyCache.set(iss, entry);
+                if (opts.kv) await writeKvDidKey(opts.kv, iss, { didKey, resolvedAt: opts.nowMs });
+            } else {
+                didKeyCache.delete(iss);
+            }
+            return { ok: true, didKey, fromCache: false };
+        } catch (err) {
+            logger.warn({ err, did: iss }, '[atproto-service-auth] DID document refresh failed');
+            if (local) {
+                didKeyCache.set(iss, { ...local, refreshNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
+            }
+            return { ok: false };
+        }
+    }
+
     if (local && opts.nowMs - local.resolvedAt < KEY_FRESH_MS) {
-        return { ok: true, didKey: local.didKey };
+        return { ok: true, didKey: local.didKey, fromCache: true };
     }
     if (local && local.retryNotBefore !== undefined && opts.nowMs < local.retryNotBefore) {
-        return { ok: true, didKey: local.didKey };
+        return { ok: true, didKey: local.didKey, fromCache: true };
     }
 
     if (!local && opts.kv) {
         const kvEntry = await readKvDidKey(opts.kv, iss);
         if (kvEntry && opts.nowMs - kvEntry.resolvedAt < KEY_FRESH_MS) {
             didKeyCache.set(iss, kvEntry);
-            return { ok: true, didKey: kvEntry.didKey };
+            return { ok: true, didKey: kvEntry.didKey, fromCache: true };
         }
     }
 
@@ -294,7 +324,7 @@ async function resolveDidKeyCached(
             didKeyCache.set(iss, entry);
             if (opts.kv) await writeKvDidKey(opts.kv, iss, entry);
         }
-        return { ok: true, didKey };
+        return { ok: true, didKey, fromCache: false };
     } catch (err) {
         // The verifier reports only `did-resolution-failed`, so this is the one
         // place the actual cause is visible. Without it, a runtime refusing the
@@ -303,7 +333,7 @@ async function resolveDidKeyCached(
         const lastGood = local ?? (opts.kv ? await readKvDidKey(opts.kv, iss) : null);
         if (lastGood && opts.nowMs - lastGood.resolvedAt < KEY_STALE_TOLERANCE_MS) {
             didKeyCache.set(iss, { ...lastGood, retryNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
-            return { ok: true, didKey: lastGood.didKey };
+            return { ok: true, didKey: lastGood.didKey, fromCache: true };
         }
         return { ok: false };
     }
@@ -334,6 +364,9 @@ export async function verifyAtprotoServiceAuth(
     }
     if (!ALLOWED_ALGS.has(header.alg)) {
         return { ok: false, reason: 'unsupported-alg' };
+    }
+    if (typeof header.typ === 'string' && DISALLOWED_TYPS.has(header.typ.toLowerCase())) {
+        return { ok: false, reason: 'invalid-typ' };
     }
 
     const payload = parseJsonObject(payloadBytes);
@@ -367,6 +400,7 @@ export async function verifyAtprotoServiceAuth(
 
     // Resolve key and verify cryptographic signature BEFORE checking claims.
     let didKey: string | null;
+    let resolvedFromCache = false;
     if (opts.resolveDidKey) {
         try {
             didKey = await opts.resolveDidKey(claims.iss);
@@ -381,6 +415,7 @@ export async function verifyAtprotoServiceAuth(
         });
         if (!resolved.ok) return { ok: false, reason: 'did-resolution-failed' };
         didKey = resolved.didKey;
+        resolvedFromCache = resolved.fromCache;
     }
 
     if (!didKey) {
@@ -393,6 +428,21 @@ export async function verifyAtprotoServiceAuth(
         validSig = await verifySignature(didKey, signingInput, sigBytes);
     } catch {
         validSig = false;
+    }
+    if (!validSig && !opts.resolveDidKey && resolvedFromCache) {
+        const refreshed = await resolveDidKeyCached(claims.iss, {
+            kv: opts.kv,
+            fetchImpl: opts.fetchImpl ?? fetch,
+            nowMs: nowSec * 1000,
+            forceRefresh: true,
+        });
+        if (refreshed.ok && refreshed.didKey && refreshed.didKey !== didKey) {
+            try {
+                validSig = await verifySignature(refreshed.didKey, signingInput, sigBytes);
+            } catch {
+                validSig = false;
+            }
+        }
     }
     if (!validSig) {
         return { ok: false, reason: 'bad-signature' };
