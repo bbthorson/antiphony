@@ -69,9 +69,17 @@ jobs:
         # regardless of outcome, so the conclusion is checked rather than
         # assumed. `workflow_dispatch` carries no `workflow_run` context and
         # falls through the empty-string comparison.
+        #
+        # The event and repository checks are the security boundary: the
+        # `branches: [master]` filter matches the CI run's head BRANCH NAME, so
+        # a fork's PR from a branch named `master` would pass it. Only a CI run
+        # from a push to this repository's master may deploy (see deploy.yml).
+        # `deploy` needs this job, so guarding it guards both.
         if: >-
             github.event_name == 'workflow_dispatch' ||
-            github.event.workflow_run.conclusion == 'success'
+            (github.event.workflow_run.conclusion == 'success' &&
+             github.event.workflow_run.event == 'push' &&
+             github.event.workflow_run.head_repository.full_name == github.repository)
         runs-on: ubuntu-latest
         timeout-minutes: 10
         outputs:

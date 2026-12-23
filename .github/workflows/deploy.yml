@@ -138,9 +138,19 @@ jobs:
             url: https://api.antiphony.dev
         # `workflow_dispatch` carries no `workflow_run` context, so it falls
         # through on the empty-string comparison.
+        #
+        # The event and repository checks are the security boundary, not the
+        # `branches: [master]` filter above. That filter matches the HEAD
+        # BRANCH NAME of the CI run, and CI also runs on `pull_request`, so a
+        # fork's PR from a branch it named `master` would pass it, and this job
+        # would check out the fork's `head_sha` and run it with production
+        # secrets. Only a CI run from a push to this repository's master may
+        # deploy.
         if: >-
             github.event_name == 'workflow_dispatch' ||
-            github.event.workflow_run.conclusion == 'success'
+            (github.event.workflow_run.conclusion == 'success' &&
+             github.event.workflow_run.event == 'push' &&
+             github.event.workflow_run.head_repository.full_name == github.repository)
         env:
             # The commit CI actually ran on, used for the checkout, the
             # COMMIT_SHA var, and the smoke-test assertion — so all three name
