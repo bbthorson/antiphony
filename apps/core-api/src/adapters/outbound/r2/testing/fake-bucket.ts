@@ -82,6 +82,10 @@ export function createFakeBucket(): FakeBucket {
             const total = stored.bytes.byteLength;
             const offset = options?.range?.offset ?? 0;
             const length = options?.range?.length;
+            if (options?.range && offset >= total) {
+                // R2 throws here rather than returning an empty object.
+                throw new Error('get: The requested range is not satisfiable (10039)');
+            }
             const end = length === undefined ? total : Math.min(offset + length, total);
             const slice = offset >= total ? new Uint8Array(0) : stored.bytes.slice(offset, end);
 

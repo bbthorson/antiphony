@@ -4,7 +4,7 @@ import type {
     BlobStat,
     BlobStore,
 } from '@antiphony/core/ports/storage-dependencies';
-import type { R2BucketLike } from './bucket.js';
+import type { R2BucketLike, R2GetOptions, R2ObjectBodyLike, R2ObjectMeta } from './bucket.js';
 
 /**
  * R2-backed `BlobStore`.
@@ -76,6 +76,36 @@ function legacyObjectPath(objectPath: string): string | null {
     return null;
 }
 
+/** R2's "The requested range is not satisfiable", which it reports only in the message. */
+function isRangeNotSatisfiable(err: unknown): boolean {
+    return err instanceof Error && err.message.includes('(10039)');
+}
+
+/**
+ * `bucket.get`, with a range past the end answered as an object with no body. R2
+ * THROWS for that range, and the error carries no size, so it's read with a `head`:
+ * a 416 has to state the object's length.
+ */
+async function getOrEmpty(
+    bucket: R2BucketLike,
+    key: string,
+    options: R2GetOptions | undefined,
+): Promise<(R2ObjectMeta & Pick<R2ObjectBodyLike, 'body'>) | null> {
+    try {
+        return await bucket.get(key, options);
+    } catch (err) {
+        if (!options?.range || !isRangeNotSatisfiable(err)) throw err;
+        const meta = await bucket.head(key);
+        if (!meta) return null;
+        return {
+            size: meta.size,
+            httpMetadata: meta.httpMetadata,
+            customMetadata: meta.customMetadata,
+            body: null,
+        };
+    }
+}
+
 export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
     const { bucket, bucketName } = config;
 
@@ -91,17 +121,17 @@ export function r2BlobStore(config: R2BlobStoreConfig): BlobStore {
 
         async openStream(objectPath: string, range?: BlobRange): Promise<BlobRead | null> {
             const getOpts = range ? { range: { offset: range.offset, length: range.length } } : undefined;
-            let object = await bucket.get(objectPath, getOpts);
+            let object = await getOrEmpty(bucket, objectPath, getOpts);
             if (!object) {
                 const legacy = legacyObjectPath(objectPath);
-                if (legacy) object = await bucket.get(legacy, getOpts);
+                if (legacy) object = await getOrEmpty(bucket, legacy, getOpts);
             }
             if (!object) return null;
             if (!object.body) {
-                // R2 returns a bodyless object for a HEAD-like get, and for a
-                // range that starts at or past the end of the object. Treating
-                // it as absent would be wrong (the object exists), so surface
-                // an empty stream and let the caller's range handling decide.
+                // The range starts at or past the end of the object (see
+                // `getOrEmpty`). Treating it as absent would be wrong (the
+                // object exists), so surface an empty stream and let the
+                // caller's range handling decide.
                 return {
                     body: emptyStream(),
                     size: 0,
