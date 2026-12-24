@@ -4,7 +4,8 @@ import type {
     PublicRepoPort,
     RepoResult,
 } from '@antiphony/core/ports/public-repo';
-import { didDocumentResolver, errorText, pdsEndpointOf, readCapped } from './did-document.js';
+import { didDocumentResolver, errorText, pdsEndpointOf } from './did-document.js';
+import { readCapped } from '../../../lib/read-capped.js';
 
 /**
  * `PublicRepoPort` over plain HTTPS (specs/audio-service-mode.md §4.1): resolve

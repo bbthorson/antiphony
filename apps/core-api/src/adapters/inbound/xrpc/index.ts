@@ -264,8 +264,8 @@ export function xrpcRoute(): Hono {
     // viewer-less read gets the signed-out viewer state.
     app.get(
         `/${XRPC_NSID.GetPosts}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             // An array parameter is the name repeated: `?ids=…&ids=…`.
@@ -362,8 +362,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetPlaybackUrl}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, GetPlaybackUrlQuerySchema, { cid: c.req.query('cid') });
@@ -406,8 +406,8 @@ export function xrpcRoute(): Hono {
     // same, and only the access decision differs.
     app.get(
         `/${XRPC_NSID.GetAudio}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, GetAudioQuerySchema, {
@@ -449,8 +449,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.ListRemotePosts}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, ListRemotePostsQuerySchema, {
@@ -474,8 +474,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetRemotePosts}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             // An array parameter is the name repeated: `?uris=…&uris=…`.
@@ -498,8 +498,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetRemotePost}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, GetRemotePostQuerySchema, { uri: c.req.query('uri') });
@@ -517,8 +517,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetRemoteThread}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, GetRemoteThreadQuerySchema, {
@@ -546,8 +546,8 @@ export function xrpcRoute(): Hono {
         // Tenant-level and viewer-less: the service token names the tenant, and
         // an acting actor, if one is sent, is ignored. The read limit is keyed
         // by client IP, as the spec has it, since there is no actor to key on.
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.read),
+        requireServiceToken(),
         async (c) => c.json(await servicesFor(c.env as Record<string, unknown> | undefined).tenantStatsService.getStats(getOriginAppId(c))),
     );
 
@@ -558,8 +558,8 @@ export function xrpcRoute(): Hono {
         `/${XRPC_NSID.GetProcessingHealth}`,
         // Tenant-level and viewer-less, exactly as getStats: the token names the
         // tenant, so no tenant's posts but its own can be asked about.
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.read),
+        requireServiceToken(),
         async (c) =>
             c.json(
                 await servicesFor(c.env as Record<string, unknown> | undefined).processingHealthService.getHealth(
@@ -577,8 +577,8 @@ export function xrpcRoute(): Hono {
         // must reach a post whose author the tenant cannot act as (a phone
         // caller's voicemail). It requests no stage the post did not already
         // request, which is what makes that safe to grant at tenant level.
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(4 * 1024),
         async (c) => {
@@ -601,8 +601,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.CreatePost}`,
-        requireAuth(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireAuth(),
         rateLimit(RATE_LIMITS.write, { keyBy: actingActorKey }),
         xrpcBodyLimit(256 * 1024),
         async (c) => {
@@ -674,8 +674,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.ReprocessPost}`,
-        requireAuth(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireAuth(),
         rateLimit(RATE_LIMITS.write, { keyBy: actingActorKey }),
         xrpcBodyLimit(256 * 1024),
         async (c) => {
@@ -722,8 +722,8 @@ export function xrpcRoute(): Hono {
     // an acting actor, if sent, only keys the burst limit.
     app.post(
         `/${XRPC_NSID.RegisterPost}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         // Room for a pushed space record, as on `PUT /api/v1/remote-posts`.
         xrpcBodyLimit(64 * 1024),
@@ -747,8 +747,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.ReprocessRemotePost}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(8 * 1024),
         async (c) => {
@@ -766,8 +766,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.UnregisterPost}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         // REST's DELETE has no body to limit; this one carries only a URI, so
         // it gets the smallest limit any remote-post route has.
@@ -786,8 +786,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.RecheckRemoteSpace}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(32 * 1024),
         async (c) => {
@@ -804,8 +804,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.ListPosts}`,
-        requireAuth(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireAuth(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, ListPostsQuerySchema, {
@@ -867,8 +867,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.UploadAudio}`,
-        requireAuth(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireAuth(),
         rateLimit(RATE_LIMITS.hourly, { keyBy: actingActorKey }),
         xrpcBodyLimit(MAX_AUDIO_UPLOAD_SIZE),
         async (c) => {
@@ -921,8 +921,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.DeletePost}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(4 * 1024),
         async (c) => {
@@ -945,8 +945,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.EraseAuthor}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: (c) => c.get('originAppId') ?? null }),
         xrpcBodyLimit(4 * 1024),
         async (c) => {
@@ -966,8 +966,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetSpace}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, ScopedSpaceKeySchema, {
@@ -989,8 +989,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.PutSpace}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(16 * 1024),
         async (c) => {
@@ -1028,8 +1028,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.DeleteSpace}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(4 * 1024),
         async (c) => {
@@ -1048,8 +1048,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.RegisterTenant}`,
-        requireAllowedDid(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireAllowedDid(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(4 * 1024),
         async (c) => {
@@ -1083,8 +1083,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetTenantRegistration}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const view = await servicesFor(
@@ -1099,8 +1099,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.RegisterDid}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(4 * 1024),
         async (c) => {
@@ -1125,8 +1125,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.GetDid}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, GetDidQuerySchema, { did: c.req.query('did') });
@@ -1144,8 +1144,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.get(
         `/${XRPC_NSID.ListDids}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.readAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.read, { keyBy: actingActorKey }),
         async (c) => {
             const parsed = parseInput(c, ListDidsQuerySchema, {
@@ -1173,8 +1173,8 @@ export function xrpcRoute(): Hono {
     // -----------------------------------------------------------------------
     app.post(
         `/${XRPC_NSID.UnregisterDid}`,
-        requireServiceToken(),
         rateLimit(RATE_LIMITS.writeAggregate),
+        requireServiceToken(),
         rateLimit(RATE_LIMITS.burst, { keyBy: actingActorKey }),
         xrpcBodyLimit(4 * 1024),
         async (c) => {

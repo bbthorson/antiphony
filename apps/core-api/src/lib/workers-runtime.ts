@@ -49,6 +49,8 @@ export interface MessageRetryOptions {
 export interface Message<T> {
     id: string;
     body: T;
+    /** How many times this message has been delivered, counting this one. */
+    attempts: number;
     /** Settle this message as done. Not redelivered. */
     ack(): void;
     /** Hand this message back for redelivery, subject to `max_retries`. */

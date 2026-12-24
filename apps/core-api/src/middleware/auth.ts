@@ -79,10 +79,10 @@ function setAnonymous(c: Parameters<MiddlewareHandler>[0]): void {
 async function verifyCallerJwt(
     c: Parameters<MiddlewareHandler>[0],
     token: string,
-    overrideLxm?: string,
+    opts: { lxm?: string; allowlistedOnly?: boolean } = {},
 ): Promise<{ ok: true; iss: string } | { ok: false; reason: string }> {
     const env = c.env as Record<string, unknown> | undefined;
-    const expectedLxm = overrideLxm ?? requestLxm(c.req.path);
+    const expectedLxm = opts.lxm ?? requestLxm(c.req.path);
     if (!expectedLxm) {
         return { ok: false, reason: 'lxm-mismatch' };
     }
@@ -90,6 +90,7 @@ async function verifyCallerJwt(
     const result = await verifyAtprotoServiceAuth(token, {
         expectedAudience: serviceDid(),
         expectedLxm,
+        ...(opts.allowlistedOnly ? { isAllowedIssuer: isAllowedAppDid } : {}),
         kv: env?.PIN_CACHE as PinCacheKV | undefined,
     });
     if (!result.ok) {
@@ -135,19 +136,19 @@ async function authenticateTenant(
         throw new ServiceError('Authentication required', 401);
     }
 
-    const verified = await verifyCallerJwt(c, token);
+    // The allowlist is applied inside, BEFORE the issuer's key is fetched: the DID in
+    // an unverified token is an address of the sender's choosing.
+    const verified = await verifyCallerJwt(c, token, { allowlistedOnly: true });
     if (!verified.ok) {
         setAnonymous(c);
         logger.warn(
             { requestId: c.get('requestId'), reason: verified.reason },
             '[auth] rejected ATProto service-auth JWT',
         );
+        if (verified.reason === 'issuer-not-allowed') {
+            throw new ServiceError('Application DID is not allowed on this deployment', 403);
+        }
         throw new ServiceError('Invalid authentication token', 401);
-    }
-
-    if (!isAllowedAppDid(verified.iss)) {
-        setAnonymous(c);
-        throw new ServiceError('Application DID is not allowed on this deployment', 403);
     }
 
     if (opts.requireRegistered && !(await isTenantRegistered(c, verified.iss))) {
@@ -229,7 +230,7 @@ export const optionalTenantOrServiceAuth = (expectedLxm: string): MiddlewareHand
             throw new ServiceError('Authentication required', 401);
         }
 
-        const verified = await verifyCallerJwt(c, token, expectedLxm);
+        const verified = await verifyCallerJwt(c, token, { lxm: expectedLxm });
         if (!verified.ok) {
             setAnonymous(c);
             logger.warn(

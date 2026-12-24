@@ -103,6 +103,26 @@ describe('r2BlobStore', () => {
             expect(read!.totalSize).toBe(5);
             expect(Array.from(await drain(read!.body))).toEqual([]);
         });
+
+        it('finds the size of a legacy-key object for a range past its end', async () => {
+            await store.upload(new Uint8Array([1, 2, 3]), 'blobs/voxpop/old', 'audio/webm');
+            const read = await store.openStream('blobs/did:web:did.voxpop.audio/old', { offset: 3 });
+            expect(read!.size).toBe(0);
+            expect(read!.totalSize).toBe(3);
+        });
+
+        it('does not swallow any other storage failure', async () => {
+            const failing = r2BlobStore({
+                bucketName: BUCKET,
+                bucket: {
+                    ...bucket,
+                    get: async () => {
+                        throw new Error('get: We encountered an internal error. Please try again. (10001)');
+                    },
+                },
+            });
+            await expect(failing.openStream(PATH, { offset: 99 })).rejects.toThrow('10001');
+        });
     });
 
     describe('download', () => {

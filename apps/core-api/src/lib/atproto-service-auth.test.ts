@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto';
 import { verifyAtprotoServiceAuth } from './atproto-service-auth.js';
 
@@ -385,6 +385,87 @@ describe('verifyAtprotoServiceAuth', () => {
                 ).toEqual({ ok: false, reason: 'bad-signature' });
             }
             expect(fetchCount).toBe(2);
+        });
+
+        const forged = (iss: string, now = NOW) =>
+            P256Keypair.create().then((k) => signJwt(k, 'ES256', { iss, aud: AUD, lxm: LXM, iat: now, exp: now + 60 }));
+        const verify = (token: string, fetchImpl: typeof fetch, extra = {}) =>
+            verifyAtprotoServiceAuth(token, {
+                expectedAudience: AUD,
+                expectedLxm: LXM,
+                nowSec: NOW,
+                fetchImpl,
+                ...extra,
+            });
+
+        it('refuses an issuer that is not allowed before any lookup', async () => {
+            let fetches = 0;
+            const fetchImpl = workersFetch(() => {
+                fetches++;
+                return new Response(null, { status: 404 });
+            });
+            const token = await forged('did:web:unlisted.example.com');
+            expect(await verify(token, fetchImpl, { isAllowedIssuer: () => false })).toEqual({
+                ok: false,
+                reason: 'issuer-not-allowed',
+            });
+            expect(fetches).toBe(0);
+        });
+
+        it('remembers a failed lookup briefly, then tries again', async () => {
+            let fetches = 0;
+            const fetchImpl = workersFetch(() => {
+                fetches++;
+                return new Response(null, { status: 404 });
+            });
+            const token = await forged('did:web:no-document.example.com');
+            for (let i = 0; i < 5; i++) {
+                expect(await verify(token, fetchImpl)).toEqual({ ok: false, reason: 'did-resolution-failed' });
+            }
+            expect(fetches).toBe(1);
+
+            await verify(token, fetchImpl, { nowSec: NOW + 11 });
+            expect(fetches).toBe(2);
+        });
+
+        it('stops reading a DID document that never ends', async () => {
+            let sent = 0;
+            const fetchImpl = workersFetch(
+                () =>
+                    new Response(
+                        new ReadableStream({
+                            pull(controller) {
+                                // Ends eventually, so an uncapped read fails here rather than hanging.
+                                if (sent >= 8 * 1024 * 1024) return controller.close();
+                                sent += 64 * 1024;
+                                controller.enqueue(new Uint8Array(64 * 1024));
+                            },
+                        }),
+                    ),
+            );
+            const token = await forged('did:web:endless.example.com');
+            expect(await verify(token, fetchImpl)).toEqual({ ok: false, reason: 'did-resolution-failed' });
+            expect(sent).toBeLessThan(1024 * 1024);
+        });
+
+        it('times out a DID document whose body stalls after the headers', async () => {
+            vi.useFakeTimers();
+            try {
+                const fetchImpl = (async (_url: unknown, init?: RequestInit) =>
+                    new Response(
+                        new ReadableStream({
+                            start(controller) {
+                                init!.signal!.addEventListener('abort', () => controller.error(new Error('aborted')));
+                            },
+                        }),
+                    )) as typeof fetch;
+                const token = await forged('did:web:stalls.example.com');
+                const pending = verify(token, fetchImpl);
+                await vi.advanceTimersByTimeAsync(5_000);
+                expect(await pending).toEqual({ ok: false, reason: 'did-resolution-failed' });
+            } finally {
+                vi.useRealTimers();
+            }
         });
     });
 });

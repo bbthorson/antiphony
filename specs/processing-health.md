@@ -54,7 +54,7 @@ post view; only the health read exposes it.
 | `stages` | For each stage, how many posts created in the last 7 days are `pending`, `ready`, `failed`, `skipped`. Posts that never requested the stage are not counted. |
 | `stuck` | Posts of any age with a stage `pending`, whose state has not changed for `stuckAfterMinutes`, and that no live runner holds. Count plus the 50 most recently changed. |
 | `failed` | Posts created in the last 7 days with a stage `failed`. Count plus the 50 most recently changed, each with its reasons. |
-| `stuckAfterMinutes` | 30: the lease (20 minutes) plus the queue's redelivery delay. Shorter would report as stuck a post the queue is still entitled to retry on its own. |
+| `stuckAfterMinutes` | 30: the lease (20 minutes) plus a margin. Shorter would report as stuck a post no redelivery could have claimed yet. The queue's last retry can still arrive a little later; a redrive before then is a harmless duplicate. |
 
 Each listed post carries its id, `kind`, `createdAt`, the state's `updatedAt`, its per-stage
 status, its failure reasons, and `leaseUntil` when set. **Never its author**: an operator acts
@@ -79,7 +79,7 @@ not cache: a cached health read is stale exactly when someone needs it.
 - Answers `{ dispatched, stages }`. `RecordNotFound` for an unknown or another tenant's post;
   `NoProcessingRequested` for a post that never asked for processing.
 - A post whose lease is still held is dispatched anyway: the consumer declines it and hands it
-  back after 60 seconds, which is the same path a duplicate delivery takes.
+  back after 60 seconds, then 5 minutes, then just over the lease, which is the same path a duplicate delivery takes.
 
 ## 5. Not done
 

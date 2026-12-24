@@ -85,9 +85,11 @@
 	//
 	// ### Retries
 	//
-	// Only a pass that THREW is handed back — see lib/process-audio-job.ts for
-	// why that is the sole retryable outcome. Three attempts, then the dead
-	// letter queue, which must exist before this deploys:
+	// A pass that THREW is handed back at once, and one declined because another
+	// runner holds the post is handed back with a delay that grows past the
+	// lease — see lib/process-audio-job.ts, whose DECLINED_RETRY_DELAYS_SECONDS
+	// has one entry per retry, so change `max_retries` and it together. Then the
+	// dead letter queue, which must exist before this deploys:
 	//
 	//     npx wrangler queues create antiphony-processing
 	//     npx wrangler queues create antiphony-processing-dlq

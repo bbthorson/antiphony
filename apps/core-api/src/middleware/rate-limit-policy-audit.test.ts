@@ -2,13 +2,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { app } from '../app.js';
 
 const keys: string[] = [];
+let verdict: 'under' | 'over' = 'under';
 
 vi.mock('../composition.js', () => ({
     servicesFor: () => ({
         rateLimitStore: {
             hit: async (key: string) => {
                 keys.push(key);
-                return 'under' as const;
+                return verdict;
             },
         },
         audioPostService: {
@@ -151,5 +152,36 @@ describe('rate limit policy audit — authenticated routes must not key on bare 
         expect(keys).toContain(`ratelimit_hourly_${TENANT_DID}:user-alice`);
         expect(keys).toContain(`ratelimit_writeAggregate_${CLIENT_IP}`);
         expect(keys).not.toContain(`ratelimit_hourly_${CLIENT_IP}`);
+    });
+});
+
+describe('rate limit policy audit — the IP limit runs before authentication', () => {
+    afterEach(() => {
+        verdict = 'under';
+        delete process.env.CLIENT_IP_SOURCE;
+    });
+
+    it('answers 429, not 401, on every credentialed XRPC route once the IP is over', async () => {
+        const { resetRateLimitCircuitForTest } = await import('./rate-limit.js');
+        resetRateLimitCircuitForTest();
+        process.env.CLIENT_IP_SOURCE = 'cf';
+        const a = app();
+        const routes = new Map(
+            a.routes
+                .filter((r) => r.path.startsWith('/xrpc/dev.antiphony.') && ['GET', 'POST'].includes(r.method))
+                .map((r) => [r.path, r.method]),
+        );
+        const request = (path: string, method: string) =>
+            a.request(path, { method, headers: { 'cf-connecting-ip': CLIENT_IP } });
+
+        let credentialed = 0;
+        for (const [path, method] of routes) {
+            verdict = 'under';
+            if ((await request(path, method)).status !== 401) continue;
+            credentialed++;
+            verdict = 'over';
+            expect((await request(path, method)).status, path).toBe(429);
+        }
+        expect(credentialed).toBeGreaterThan(20);
     });
 });

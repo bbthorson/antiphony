@@ -2,6 +2,7 @@ import { verifySignature } from '@atproto/crypto';
 import { isValidDid } from '@atproto/syntax';
 import { didPlcToUrl, didWebToUrl, type PinCacheKV } from './app-did.js';
 import { logger } from './logger.js';
+import { readCapped } from './read-capped.js';
 
 /**
  * Verify AT Protocol inter-service authentication JWTs
@@ -13,13 +14,19 @@ import { logger } from './logger.js';
  *
  * ## Order of operations
  *
- * Structure → claims shape (`iss` DID) → key resolution (cached isolate + KV) →
- * **signature** → temporal & scope claims (`aud`, `lxm`, `exp`, `iat`).
+ * Structure → claims shape (`iss` DID) → issuer allowlist, where the route has one
+ * (`isAllowedIssuer`) → key resolution (cached isolate + KV) → **signature** →
+ * temporal & scope claims (`aud`, `lxm`, `exp`, `iat`).
+ *
  * Nothing is trusted before the signature verifies against the issuer's
- * `#atproto` key.
+ * `#atproto` key. The allowlist check comes first because it only ever REFUSES on
+ * the unverified `iss`: resolving a key means fetching a URL the token's author
+ * chose, so without it anyone could make this service send requests anywhere.
  */
 
 const DOC_TIMEOUT_MS = 5_000;
+/** Far above any real DID document. */
+const DOC_MAX_BYTES = 256 * 1024;
 const CLOCK_SKEW_SEC = 30;
 const MAX_LIFETIME_SEC = 600; // 10 minutes
 const ALLOWED_ALGS = new Set(['ES256', 'ES256K']);
@@ -28,6 +35,14 @@ const DISALLOWED_TYPS = new Set(['at+jwt', 'refresh+jwt', 'dpop+jwt']);
 const KEY_FRESH_MS = 60 * 60 * 1000; // 1 hour
 const KEY_STALE_TOLERANCE_MS = 24 * 60 * 60 * 1000; // 24 hours
 const KEY_RETRY_BACKOFF_MS = 60 * 1000; // 1 minute
+/**
+ * How long a lookup that found no usable key is remembered. Short, because it also
+ * delays a tenant whose DID host had a blip; it only has to stop one bad DID from
+ * costing a fetch per request.
+ */
+const KEY_FAILURE_TTL_MS = 10 * 1000;
+/** Issuers are caller-chosen on public routes, so the isolate caches are bounded. */
+const KEY_CACHE_MAX_ENTRIES = 1_000;
 
 /**
  * Derive the expected XRPC lexicon method (`lxm`) from an HTTP path (without
@@ -45,6 +60,7 @@ export type AtprotoServiceAuthFailure =
     | 'unsupported-alg'
     | 'invalid-typ'
     | 'malformed-claims'
+    | 'issuer-not-allowed'
     | 'audience-unconfigured'
     | 'did-resolution-failed'
     | 'no-atproto-key'
@@ -73,6 +89,11 @@ export interface VerifyAtprotoServiceAuthOptions {
     expectedAudience: string | undefined;
     /** The XRPC NSID being called (`dev.antiphony.audio.getPost`, etc.). */
     expectedLxm?: string;
+    /**
+     * Refuse an issuer before resolving its key. Pass it wherever only allowlisted
+     * applications are accepted; omit it only where any DID may call.
+     */
+    isAllowedIssuer?: (iss: string) => boolean;
     /** Shared KV namespace (`PIN_CACHE`) for caching resolved `#atproto` keys across isolates. */
     kv?: PinCacheKV;
     /** Override current epoch seconds (tests). */
@@ -91,15 +112,28 @@ interface CachedDidKey {
 }
 
 const didKeyCache = new Map<string, CachedDidKey>();
+/** DID → when a lookup that found no usable key may be tried again. */
+const failedLookups = new Map<string, number>();
+
+/** Insert as the newest entry, dropping the oldest once the cache is full. */
+function setBounded<V>(cache: Map<string, V>, key: string, value: V): void {
+    cache.delete(key);
+    if (cache.size >= KEY_CACHE_MAX_ENTRIES) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(key, value);
+}
 
 /** Test hook: pre-populate the DID → `#atproto` `did:key:...` cache without network I/O. */
 export function seedDidKeyCache(did: string, didKey: string, nowMs: number = Date.now()): void {
-    didKeyCache.set(did, { didKey, resolvedAt: nowMs });
+    setBounded(didKeyCache, did, { didKey, resolvedAt: nowMs });
 }
 
 /** Test hook: clear the isolate-local DID key cache. */
 export function resetDidKeyCache(): void {
     didKeyCache.clear();
+    failedLookups.clear();
 }
 
 function decodeBase64Url(segment: string): Uint8Array | null {
@@ -159,7 +193,9 @@ function isDisallowedDidHost(hostname: string): boolean {
 }
 
 /**
- * HTTPS-only, no-redirect, timeout-bounded fetch for DID document lookups.
+ * HTTPS-only, no-redirect fetch of a DID document. The timeout covers the body as
+ * well as the headers, and the body is capped: the host is whatever the caller's
+ * DID names, so it may stall or stream without end.
  *
  * Redirects are refused by hand, with `redirect: 'manual'` and a status check,
  * NOT with `redirect: 'error'`. The Workers runtime does not implement `'error'`:
@@ -169,33 +205,38 @@ function isDisallowedDidHost(hostname: string): boolean {
  * resolver passes `'error'` itself; this wrapper overwrites `redirect`, so the
  * library's value never reaches the runtime.
  */
-function guardedDidFetch(fetchImpl: typeof fetch): typeof fetch {
-    return (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-        if (url.protocol !== 'https:') {
-            throw new Error(`refused non-HTTPS DID document fetch: ${url.protocol}`);
+async function fetchDidDocument(iss: string, href: string, fetchImpl: typeof fetch): Promise<unknown> {
+    const url = new URL(href);
+    if (url.protocol !== 'https:') {
+        throw new Error(`refused non-HTTPS DID document fetch: ${url.protocol}`);
+    }
+    if (isDisallowedDidHost(url.hostname)) {
+        throw new Error(`refused DID document fetch to disallowed host: ${url.hostname}`);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DOC_TIMEOUT_MS);
+    try {
+        const res = await fetchImpl(href, {
+            headers: { accept: 'application/did+ld+json,application/json' },
+            redirect: 'manual',
+            signal: controller.signal,
+        });
+        // A 3xx where the runtime hands the redirect back, an
+        // `opaqueredirect` where it hides it (browsers). Either way, refused.
+        if ((res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect') {
+            throw new Error(`refused DID document redirect (${res.status}) from ${url.hostname}`);
         }
-        if (isDisallowedDidHost(url.hostname)) {
-            throw new Error(`refused DID document fetch to disallowed host: ${url.hostname}`);
+        if (!res.ok) {
+            throw new Error(`DID document fetch returned HTTP ${res.status} for ${iss}`);
         }
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), DOC_TIMEOUT_MS);
-        try {
-            const res = await fetchImpl(input, {
-                ...init,
-                redirect: 'manual',
-                signal: controller.signal,
-            });
-            // A 3xx where the runtime hands the redirect back, an
-            // `opaqueredirect` where it hides it (browsers). Either way, refused.
-            if ((res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect') {
-                throw new Error(`refused DID document redirect (${res.status}) from ${url.hostname}`);
-            }
-            return res;
-        } finally {
-            clearTimeout(timer);
+        const bytes = await readCapped(res, DOC_MAX_BYTES);
+        if (typeof bytes === 'string') {
+            throw new Error(`DID document body ${bytes} for ${iss}`);
         }
-    }) as typeof fetch;
+        return JSON.parse(new TextDecoder().decode(bytes));
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /**
@@ -206,7 +247,7 @@ function guardedDidFetch(fetchImpl: typeof fetch): typeof fetch {
  * `@atproto-labs/fetch`'s `toRequestTransformer`, which constructs
  * `new Request(url, { redirect: 'error' })` BEFORE calling our custom `fetch`.
  * `workerd` throws a `TypeError` inside `new Request(...)` for `redirect: 'error'`,
- * breaking every production DID lookup before `guardedDidFetch` can override it.
+ * breaking every production DID lookup before `fetchDidDocument` can override it.
  */
 async function defaultResolveDidKey(iss: string, fetchImpl: typeof fetch): Promise<string | null> {
     const url = iss.startsWith('did:web:')
@@ -218,14 +259,7 @@ async function defaultResolveDidKey(iss: string, fetchImpl: typeof fetch): Promi
         throw new Error(`unsupported DID method: ${iss}`);
     }
 
-    const res = await guardedDidFetch(fetchImpl)(url, {
-        headers: { accept: 'application/did+ld+json,application/json' },
-    });
-    if (!res.ok) {
-        throw new Error(`DID document fetch returned HTTP ${res.status} for ${iss}`);
-    }
-
-    const doc = (await res.json()) as {
+    const doc = (await fetchDidDocument(iss, url, fetchImpl)) as {
         id?: unknown;
         verificationMethod?: Array<{ id?: unknown; publicKeyMultibase?: unknown }>;
     };
@@ -268,7 +302,8 @@ async function writeKvDidKey(kv: PinCacheKV, did: string, entry: CachedDidKey): 
 
 /**
  * Resolve an issuer's `#atproto` `did:key:...` with isolate-local + KV caching.
- * Serves stale keys within 24h on transient resolution outages.
+ * Serves stale keys within 24h on transient resolution outages, and remembers a
+ * lookup that found no key for `KEY_FAILURE_TTL_MS`.
  */
 async function resolveDidKeyCached(
     iss: string,
@@ -287,16 +322,17 @@ async function resolveDidKeyCached(
                     resolvedAt: opts.nowMs,
                     refreshNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS,
                 };
-                didKeyCache.set(iss, entry);
+                setBounded(didKeyCache, iss, entry);
                 if (opts.kv) await writeKvDidKey(opts.kv, iss, { didKey, resolvedAt: opts.nowMs });
             } else {
                 didKeyCache.delete(iss);
+                setBounded(failedLookups, iss, opts.nowMs + KEY_FAILURE_TTL_MS);
             }
             return { ok: true, didKey, fromCache: false };
         } catch (err) {
             logger.warn({ err, did: iss }, '[atproto-service-auth] DID document refresh failed');
             if (local) {
-                didKeyCache.set(iss, { ...local, refreshNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
+                setBounded(didKeyCache, iss, { ...local, refreshNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
             }
             return { ok: false };
         }
@@ -312,17 +348,25 @@ async function resolveDidKeyCached(
     if (!local && opts.kv) {
         const kvEntry = await readKvDidKey(opts.kv, iss);
         if (kvEntry && opts.nowMs - kvEntry.resolvedAt < KEY_FRESH_MS) {
-            didKeyCache.set(iss, kvEntry);
+            setBounded(didKeyCache, iss, kvEntry);
             return { ok: true, didKey: kvEntry.didKey, fromCache: true };
         }
+    }
+
+    const retryAt = failedLookups.get(iss);
+    if (retryAt !== undefined) {
+        if (opts.nowMs < retryAt) return { ok: false };
+        failedLookups.delete(iss);
     }
 
     try {
         const didKey = await defaultResolveDidKey(iss, opts.fetchImpl);
         if (didKey) {
             const entry: CachedDidKey = { didKey, resolvedAt: opts.nowMs };
-            didKeyCache.set(iss, entry);
+            setBounded(didKeyCache, iss, entry);
             if (opts.kv) await writeKvDidKey(opts.kv, iss, entry);
+        } else {
+            setBounded(failedLookups, iss, opts.nowMs + KEY_FAILURE_TTL_MS);
         }
         return { ok: true, didKey, fromCache: false };
     } catch (err) {
@@ -332,9 +376,10 @@ async function resolveDidKeyCached(
         logger.warn({ err, did: iss }, '[atproto-service-auth] DID document resolution failed');
         const lastGood = local ?? (opts.kv ? await readKvDidKey(opts.kv, iss) : null);
         if (lastGood && opts.nowMs - lastGood.resolvedAt < KEY_STALE_TOLERANCE_MS) {
-            didKeyCache.set(iss, { ...lastGood, retryNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
+            setBounded(didKeyCache, iss, { ...lastGood, retryNotBefore: opts.nowMs + KEY_RETRY_BACKOFF_MS });
             return { ok: true, didKey: lastGood.didKey, fromCache: true };
         }
+        setBounded(failedLookups, iss, opts.nowMs + KEY_FAILURE_TTL_MS);
         return { ok: false };
     }
 }
@@ -395,6 +440,11 @@ export async function verifyAtprotoServiceAuth(
         ...(typeof payload.lxm === 'string' ? { lxm: payload.lxm } : {}),
         ...(typeof payload.jti === 'string' ? { jti: payload.jti } : {}),
     };
+
+    // Refuses only, and before any network call. See § Order of operations.
+    if (opts.isAllowedIssuer && !opts.isAllowedIssuer(claims.iss)) {
+        return { ok: false, reason: 'issuer-not-allowed' };
+    }
 
     const nowSec = opts.nowSec ?? Math.floor(Date.now() / 1000);
 
