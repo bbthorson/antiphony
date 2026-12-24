@@ -307,9 +307,11 @@ export const rateLimit = (
                     const verified = await verifyAtprotoServiceAuth(token, {
                         expectedAudience: serviceDid(),
                         ...(expectedLxm ? { expectedLxm } : {}),
+                        // Before the key lookup: this runs ahead of any limit.
+                        isAllowedIssuer: isAllowedAppDid,
                         kv: env?.PIN_CACHE as PinCacheKV | undefined,
                     });
-                    if (verified.ok && isAllowedAppDid(verified.iss)) {
+                    if (verified.ok) {
                         return next();
                     }
                 }

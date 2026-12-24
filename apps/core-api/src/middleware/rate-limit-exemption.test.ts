@@ -63,6 +63,21 @@ describe('rateLimit — exemptServiceCallers', () => {
         expect(hit).toHaveBeenCalledTimes(1);
     });
 
+    it('limits an unlisted issuer without fetching its DID document', async () => {
+        const { testAuthHeader } = await import('../lib/testing/test-auth.js');
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
+        try {
+            const a = await appWith(true);
+            await a.request('/audio', {
+                headers: { authorization: await testAuthHeader('did:web:attacker.example', 'GET', '/audio') },
+            });
+            expect(fetchSpy).not.toHaveBeenCalled();
+            expect(hit).toHaveBeenCalledTimes(1);
+        } finally {
+            fetchSpy.mockRestore();
+        }
+    });
+
     it('still limits when the header is malformed rather than absent', async () => {
         const { signTestJwt } = await import('../lib/testing/test-auth.js');
         const a = await appWith(true);

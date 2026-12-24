@@ -100,6 +100,23 @@ describe('requireServiceToken', () => {
         expect(res.status).toBe(403);
     });
 
+    it('refuses an unlisted issuer without fetching its DID document', async () => {
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
+        try {
+            // Signed by a key nothing has cached: resolving it would mean a fetch.
+            const headers = {
+                authorization: await testAuthHeader('did:web:attacker.example', 'GET', '/xrpc/dev.antiphony.test.probe'),
+            };
+            for (const kind of ['allowed', 'service', 'required'] as const) {
+                const res = await makeApp(kind).request('/xrpc/dev.antiphony.test.probe', { headers });
+                expect(res.status).toBe(403);
+            }
+            expect(fetchSpy).not.toHaveBeenCalled();
+        } finally {
+            fetchSpy.mockRestore();
+        }
+    });
+
     it('returns 403 when the DID is allowlisted but not yet registered', async () => {
         registeredDids.clear();
         const res = await makeApp('service').request('/xrpc/dev.antiphony.test.probe', {
