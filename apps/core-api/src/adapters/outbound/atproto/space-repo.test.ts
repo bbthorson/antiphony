@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { P256Keypair, bytesToMultibase, parseDidKey } from '@atproto/crypto';
 import {
     RECORD_MAC_PROFILE,
@@ -161,9 +161,27 @@ function hostFetch(host: Host): typeof fetch {
     }) as typeof fetch;
 }
 
+/**
+ * The Workers runtime's `Request`, which refuses `redirect: 'error'` where Node
+ * accepts it. Every test here runs under it: a DID resolver that built such a
+ * request passed on Node while no space could be opened in production.
+ */
+class WorkersRequest extends Request {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+        if (init?.redirect === 'error') {
+            throw new TypeError(
+                'Invalid redirect value. Use "follow" or "manual". To use "error", enable the fetch_redirect_error compatibility flag.',
+            );
+        }
+        super(input, init);
+    }
+}
+
 describe('spaceRepo', () => {
     let host: Host;
+    afterEach(() => vi.unstubAllGlobals());
     beforeEach(async () => {
+        vi.stubGlobal('Request', WorkersRequest);
         host = {
             authority: await P256Keypair.create(),
             writerKem: await P256Keypair.create({ exportable: true }),

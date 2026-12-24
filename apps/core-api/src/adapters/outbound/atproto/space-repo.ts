@@ -1,4 +1,13 @@
-import { createDidResolver } from '@atproto-labs/did-resolver';
+import {
+    type AtprotoIdentityDidMethods,
+    createDidResolver,
+    type Did,
+    DidError,
+    didDocumentValidator,
+    type DidResolver,
+    type ResolveDidOptions,
+    type ResolvedDocument,
+} from '@atproto-labs/did-resolver';
 import { lexToJson } from '@atproto/lex-json';
 import { l } from '@atproto/lex-schema';
 import { SpaceReader } from '@atproto/lex-space';
@@ -6,6 +15,7 @@ import type { DidString, NsidString, SpaceRefString } from '@atproto/syntax';
 import type { FetchedBlob, FetchedRecord, RepoResult } from '@antiphony/core/ports/public-repo';
 import type { SpaceOpenResult, SpaceReader as SpaceReaderPort, SpaceRepoPort } from '@antiphony/core/ports/space-repo';
 import { spaceUriOf } from '@antiphony/core/services/remote-posts';
+import { didPlcToUrl, didWebToUrl } from '../../../lib/app-did.js';
 import { type DidDocumentResolverOptions, errorText } from './did-document.js';
 
 /**
@@ -26,6 +36,9 @@ import { type DidDocumentResolverOptions, errorText } from './did-document.js';
  *
  * ## What stays here
  *
+ * - **Fetching DID documents** (`didResolver`). The library's own methods build a
+ *   `Request` with `redirect: 'error'`, which the Workers runtime refuses, before
+ *   any `fetch` they're given is called. Its cache and its document parsing are kept.
  * - **The network policy**, in `guardedFetch`, which every request the library
  *   makes goes through (DID documents included): HTTPS only, no redirects, a
  *   timeout per request, and a byte cap on blobs. The library buffers a blob
@@ -100,11 +113,7 @@ export function spaceRepo(opts: SpaceRepoOptions = {}): SpaceRepoPort {
             let spent = false;
             const reader = SpaceReader.openSpace(anySpace(space.type as NsidString), spaceUriOf(space) as SpaceRefString, {
                 fetch: policyFetch,
-                didResolver: createDidResolver({
-                    fetch: policyFetch,
-                    allowHttp: false,
-                    ...(opts.plcDirectoryUrl ? { plcDirectoryUrl: opts.plcDirectoryUrl } : {}),
-                }),
+                didResolver: createDidResolver({ didResolver: didResolver(policyFetch, opts.plcDirectoryUrl) }),
                 delegationTokenProvider: async () => {
                     if (spent) throw new PolicyError('unreachable', "the writer's host rejected the credential, and the delegation is spent");
                     spent = true;
@@ -152,6 +161,33 @@ function wrap(reader: SpaceReader<AnySpace>, credential: string, blobCaps: Map<s
             } finally {
                 blobCaps.delete(cid);
             }
+        },
+    };
+}
+
+/** Reads a DID document through `policyFetch`, failing with the `DidError`s `classify` reads. */
+function didResolver(policyFetch: typeof fetch, plcDirectoryUrl?: string): DidResolver<AtprotoIdentityDidMethods> {
+    return {
+        async resolve<D extends Did>(did: D, options?: ResolveDidOptions) {
+            const url = did.startsWith('did:plc:') ? didPlcToUrl(did, plcDirectoryUrl) : didWebToUrl(did);
+            if (!url) throw new DidError(did, 'unsupported or malformed DID', 'did-method-invalid');
+
+            const res = await policyFetch(url, {
+                headers: { accept: 'application/did+ld+json,application/json' },
+                ...(options?.signal ? { signal: options.signal } : {}),
+            });
+            if (!res.ok) {
+                await res.body?.cancel().catch(() => undefined);
+                throw new DidError(did, `the DID document answered ${res.status}`, 'did-fetch-error', res.status);
+            }
+
+            const parsed = didDocumentValidator.safeParse(await res.json().catch(() => null));
+            if (!parsed.success) {
+                throw new DidError(did, 'the DID document is malformed', 'did-document-format-error', 503, parsed.error);
+            }
+            if (parsed.data.id !== did) throw new DidError(did, 'the DID document is for another DID', 'did-document-id-mismatch');
+            // The id was just checked against `did`, which carries the narrower type.
+            return parsed.data as ResolvedDocument<D, AtprotoIdentityDidMethods>;
         },
     };
 }
