@@ -5,9 +5,9 @@ import { didPlcToUrl, didWebToUrl } from '../../../lib/app-did.js';
 /**
  * Reading the DID documents a remote record's hosts are found through, with
  * the guards `public-repo.ts` explains: HTTPS only, no redirects, timeouts.
- * `gone` only for the directory's own 404/410. The space adapter resolves
- * through `@atproto-labs/did-resolver` instead, under the same guards
- * (`space-repo.ts`), and classifies its answers the same way.
+ * `gone` only for the directory's own 404/410. The space adapter fetches its own
+ * (`space-repo.ts`), because `@atproto/lex-space` wants a resolver that hands back
+ * a parsed document, under the same guards, and classifies the answers the same way.
  */
 
 const DOC_TIMEOUT_MS = 5_000;
