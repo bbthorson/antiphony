@@ -1113,6 +1113,18 @@ describe('AudioProcessingService.process', () => {
             expect(deps.getPostById).not.toHaveBeenCalled();
         });
 
+        it('hasPendingWork is true only while a stage is still pending', async () => {
+            const ask = (post: AudioPostRecord | null) =>
+                new AudioProcessingService(makeDeps(post).deps, p).hasPendingWork('vox-pop', 'p1');
+
+            expect(await ask(pendingPost())).toBe(true);
+            expect(await ask(null)).toBe(false);
+            expect(await ask({ ...pendingPost(), processing: undefined })).toBe(false);
+            expect(
+                await ask({ ...pendingPost(), processing: { denoise: 'ready', updatedAt: new Date() } as ProcessingState }),
+            ).toBe(false);
+        });
+
         it('reports that it ran when the claim is granted', async () => {
             const { deps } = makeDeps(pendingPost());
 

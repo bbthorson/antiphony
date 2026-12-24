@@ -6,11 +6,13 @@ const resolveProvidersMock = vi.fn();
 const servicesForMock = vi.fn();
 
 vi.mock('@antiphony/core/services/audio-processing', () => ({
+    PROCESSING_LEASE_MS: 20 * 60 * 1000,
     AudioProcessingService: class MockAudioProcessingService {
         constructor(...args: unknown[]) {
             audioProcessingServiceCtor(...args);
         }
         process = processMock;
+        hasPendingWork = async () => true;
     },
 }));
 
@@ -45,7 +47,7 @@ describe('shouldRetry', () => {
     it('returns true only for threw outcomes and false for ran and invalid', () => {
         expect(shouldRetry({ outcome: 'threw', err: new Error('db down') })).toBe(true);
         expect(shouldRetry({ outcome: 'ran', ran: true })).toBe(false);
-        expect(shouldRetry({ outcome: 'ran', ran: false })).toBe(false);
+        expect(shouldRetry({ outcome: 'ran', ran: false, pending: true })).toBe(false);
         expect(shouldRetry({ outcome: 'invalid' })).toBe(false);
     });
 });
@@ -85,7 +87,7 @@ describe('runProcessingJob', () => {
 
         const result = await runProcessingJob({ originAppId: 'did:web:did.voxpop.audio', postId: 'post-2' }, undefined);
 
-        expect(result).toEqual({ outcome: 'ran', ran: false });
+        expect(result).toEqual({ outcome: 'ran', ran: false, pending: true });
         expect(shouldRetry(result)).toBe(false);
     });
 

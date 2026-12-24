@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 /**
  * The Workers entry point — the runtime seam, not the routes.
@@ -30,6 +31,7 @@ const sqlQuery = vi.fn(async (_text?: string): Promise<Record<string, unknown>[]
     { swept_table: 'rate_limits', deleted: 3 },
 ]);
 const process_ = vi.fn(async () => true);
+const hasPendingWork = vi.fn(async () => true);
 const remoteSweep = vi.fn(async () => ({
     checked: 0,
     removed: 0,
@@ -47,6 +49,7 @@ vi.mock('@antiphony/core/services/audio-processing', async (importOriginal) => (
     ...((await importOriginal()) as object),
     AudioProcessingService: class {
         process = process_;
+        hasPendingWork = hasPendingWork;
     },
 }));
 
@@ -82,6 +85,7 @@ beforeEach(() => {
     revalidateAllPins.mockClear();
     sqlQuery.mockClear();
     process_.mockClear();
+    hasPendingWork.mockImplementation(async () => true);
     ensureTenantPin.mockClear();
     revalidateAllPins.mockImplementation(async () => ({ failures: [], changes: [] }));
     ensureTenantPin.mockImplementation(async () => undefined);
@@ -97,15 +101,21 @@ beforeEach(() => {
 });
 
 /** One queue message, with its settlement recorded. */
-function message(body: unknown, id = 'msg-1') {
+function message(body: unknown, id = 'msg-1', attempts = 1) {
     const settled: string[] = [];
+    const delays: (number | undefined)[] = [];
     return {
         settled,
+        delays,
         msg: {
             id,
             body,
+            attempts,
             ack: () => settled.push('ack'),
-            retry: () => settled.push('retry'),
+            retry: (options?: { delaySeconds?: number }) => {
+                settled.push('retry');
+                delays.push(options?.delaySeconds);
+            },
         },
     };
 }
@@ -235,6 +245,38 @@ describe('worker queue — the audio-processing consumer', () => {
         await worker.queue(batch([m.msg]).value, {}, ctx);
 
         expect(m.settled).toEqual(['retry']);
+        expect(m.delays).toEqual([60]);
+    });
+
+    it('waits out a whole lease before the last retry, so a dead runner cannot dead-letter the job', async () => {
+        const { PROCESSING_LEASE_MS } = await import('@antiphony/core/services/audio-processing');
+        const wrangler = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
+        const maxRetries = Number(/"max_retries":\s*(\d+)/.exec(wrangler)?.[1]);
+        expect(maxRetries).toBeGreaterThan(0);
+
+        const worker = await freshWorker();
+        const delays: number[] = [];
+        for (let attempt = 1; attempt <= maxRetries; attempt++) {
+            process_.mockResolvedValueOnce(false);
+            const m = message(JOB, 'msg-1', attempt);
+            await worker.queue(batch([m.msg]).value, {}, ctx);
+            delays.push(m.delays[0]!);
+        }
+
+        expect(delays.at(-1)! * 1000).toBeGreaterThan(PROCESSING_LEASE_MS);
+        // One delay per configured retry, so neither can change without the other.
+        const { DECLINED_RETRY_DELAYS_SECONDS } = await import('./lib/process-audio-job.js');
+        expect(delays).toEqual([...DECLINED_RETRY_DELAYS_SECONDS]);
+    });
+
+    it('acks a declined job with nothing left to do, such as a deleted post', async () => {
+        process_.mockResolvedValueOnce(false);
+        hasPendingWork.mockResolvedValueOnce(false);
+        const worker = await freshWorker();
+        const m = message(JOB);
+        await worker.queue(batch([m.msg]).value, {}, ctx);
+
+        expect(m.settled).toEqual(['ack']);
     });
 
     it('acks a malformed payload rather than replaying it until the queue gives up', async () => {

@@ -329,15 +329,17 @@ export class AudioProcessingService {
      * at once — that would only spin against a held lease — but a transport
      * may hand the job back with a delay, so a holder that dies without
      * releasing does not take the job with it. The queue consumer does exactly
-     * that (`worker.ts`, 60s).
+     * that, with delays that outlast the lease (`declinedRetryDelaySeconds` in
+     * core-api's `lib/process-audio-job.ts`).
      *
      * Returns whether this call ACQUIRED the lease and ran the stages (`true`)
      * or found it already held / nothing to claim and did nothing (`false`).
      * Neither is an error, but the two are not the same event, and an
      * at-least-once queue makes the declined case a routine redelivery rather
      * than an edge. The boolean is what lets the worker tell them apart: it
-     * acks a pass that ran, and hands a declined one back with a delay. Note
-     * that each delayed hand-back counts toward the consumer's `max_retries`.
+     * acks a pass that ran, and hands a declined one back with a delay while
+     * `hasPendingWork` says there is something to come back for. Note that each
+     * delayed hand-back counts toward the consumer's `max_retries`.
      */
     async process(originAppId: string, postId: string): Promise<boolean> {
         const leaseUntil = new Date(this.deps.now().getTime() + PROCESSING_LEASE_MS);
@@ -363,6 +365,16 @@ export class AudioProcessingService {
             // rather than clearing theirs.
             await this.deps.releaseProcessingLease(originAppId, postId, leaseUntil);
         }
+    }
+
+    /**
+     * Whether the post still exists with a stage `pending`. Asked after `process()`
+     * declines, to tell a lease held by another runner (worth coming back to) from a
+     * post that was deleted or already settled (not).
+     */
+    async hasPendingWork(originAppId: string, postId: string): Promise<boolean> {
+        const processing = (await this.deps.getPostById(originAppId, postId))?.processing;
+        return !!processing && PROCESSING_STAGES.some((stage) => processing[stage] === 'pending');
     }
 
     private async runStages(originAppId: string, postId: string): Promise<void> {

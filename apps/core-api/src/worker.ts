@@ -11,7 +11,7 @@ import { dispatchRemoteProcessing, installDurableDispatcher } from './lib/audio-
 import { queueResolver } from './adapters/outbound/dispatch/queue.js';
 import { bindWorkersAi } from './adapters/outbound/workers-ai/binding.js';
 import { bindRenditionContainer } from './adapters/outbound/rendition/container.js';
-import { runProcessingJob, shouldRetry } from './lib/process-audio-job.js';
+import { declinedRetryDelaySeconds, runProcessingJob, shouldRetry } from './lib/process-audio-job.js';
 import type {
     ExecutionContext,
     ExportedHandler,
@@ -295,11 +295,11 @@ export default {
             // with the HTTP re-drive route so the two consumers cannot drift.
             if (shouldRetry(result)) {
                 message.retry();
-            } else if (result.outcome === 'ran' && !result.ran) {
-                // Lease was declined because another runner currently holds it.
-                // Hand back with a backoff delay so that if the other runner crashes,
-                // this message is redelivered rather than permanently lost.
-                message.retry({ delaySeconds: 60 });
+            } else if (result.outcome === 'ran' && !result.ran && result.pending) {
+                // Another runner holds the lease. Hand back with a delay, so that if
+                // that runner died, a later delivery outlives its lease and finishes
+                // the job rather than dead-lettering it.
+                message.retry({ delaySeconds: declinedRetryDelaySeconds(message.attempts) });
             } else {
                 message.ack();
             }

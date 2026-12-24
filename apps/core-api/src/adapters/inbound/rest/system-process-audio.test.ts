@@ -12,8 +12,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const process_ = vi.fn(async () => true);
 vi.mock('@antiphony/core/services/audio-processing', () => ({
+    PROCESSING_LEASE_MS: 20 * 60 * 1000,
     AudioProcessingService: class {
         process = process_;
+        hasPendingWork = async () => true;
     },
 }));
 

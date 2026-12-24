@@ -28,8 +28,10 @@ const PROCESSING_HEALTH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
  *
  * Above the lease (20 minutes) on purpose. A post whose runner died holding the
  * lease is unclaimable until the lease lapses, so anything shorter would report
- * as stuck a post the queue is still entitled to retry by itself. Past the
- * lease plus the queue's own redelivery delay, nothing is coming for it.
+ * as stuck a post no redelivery could have claimed yet. The queue's last retry
+ * can still be on its way a little past this (core-api's
+ * `declinedRetryDelaySeconds`); a redrive then only duplicates it, and the lease
+ * makes duplicates harmless.
  */
 export const STUCK_AFTER_MS = PROCESSING_LEASE_MS + 10 * 60 * 1000;
 
