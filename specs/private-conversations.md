@@ -1,0 +1,166 @@
+# Private conversations: two people carrying on from an answer
+
+**Status:** proposal, 2026-12-25. Nothing is built. Builds on [`spaces.md`](spaces.md),
+[`cross-repo-design.md`](cross-repo-design.md) § 3.2 and § 3.3, and
+[`audio-service-mode.md`](audio-service-mode.md).
+
+## 1. Why
+
+Antiphony is a question and the answers to it. What it doesn't have is what comes next: the person
+who asked and one person who answered, talking to each other, with nobody else listening.
+
+- **Vox Pop.** A caller answers a public question, and the host wants to follow up with them alone.
+- **Bardcast.** A player tells the DM a secret. The DM can hear it and can't answer it there.
+  (Bardcast's side is planned in its `docs/play.md`.)
+
+Half of it exists. In a hosted thread, a reply to a reply is accepted only from the branch's two
+`threadParticipants`, so only those two can **talk**. Nothing limits who can **listen**: the
+follow-up lands in its parent's space, where anyone who may read the answers may read it too.
+
+## 2. The shape
+
+**One private space per conversation, for exactly two people, owned by whoever asked.**
+
+```
+question:      at://{asker}/dev.antiphony.audio.post/{rkey}            (or in a space)
+answer:        …/{repliesSpace}/…                                      (where it always went)
+conversation:  at:space/{asker}/{the app's conversation type}/{key}    (just the two)
+```
+
+- **The app decides how much one conversation covers,** through the key it picks. Antiphony only
+  needs to know the two people.
+  - **Vox Pop: one per prompt per pair** (decided 2026-12-25). A host and a caller who talk after three
+    prompts have three conversations, each about its own prompt. A second answer to the same prompt
+    carries on in the same one.
+  - **Bardcast: one per pair in a campaign.** A player and their DM have one standing line, whatever
+    was asked.
+- **The asker's side owns it.** The space's authority is the question's: Vox Pop's or the org's DID
+  for a Vox Pop question, the DM's own account for Bardcast. In audio-service mode, each person's
+  messages stay in their own repo.
+- **The first answer doesn't move.** It was given to the question's audience and stays there.
+  `spaces.md` already fixes a post's space at creation. Only what follows is private.
+- **Nothing comes out.** A reply to a post in a space is created in that space, as now. An app that
+  wants to share a message asks whoever said it, and posts it again somewhere else.
+- **The app names the type and the key.** The key is sealed into every URI and kept in the
+  deletion ledger, so it must never hold a phone number, an email or a name. A random key is the safe
+  default, with the app remembering which conversation it stands for.
+
+**Why per prompt suits Vox Pop.** The conversation starts and ends with its prompt, so deleting the prompt
+takes the whole of it. If a prompt moves to another host or org, only its own conversations are in question.
+And a caller who answers two different shows on one account isn't dropped into one running thread.
+The cost is that a host sees several conversations with the same caller; Vox Pop can group them by person
+in its inbox without joining them up.
+
+## 3. What has to change
+
+### 3.1 Audio-service mode: very little
+
+When the space is in the asker's own account, that account's host decides who gets in, and Antiphony
+only processes what it's given. All of this works today:
+
+- registering a record in the space, with a delegation (`registerPost`);
+- reading the conversation, by listing the space (`listRemotePosts` with `space`), newest first.
+
+**The trap: thread reads cross spaces.** `getRemoteThread` returns every registered post whose
+`reply.root` is the root asked for, whichever space it's in. A private message that points back at
+the question comes back among everyone's answers. The route is tenant-only, so nothing reaches the
+public, but an app that shows a thread as it receives it would show a private message to the wrong people.
+
+**Change A.** `getRemoteThread` and `GET /api/v1/remote-posts/thread` take an optional `space`, which
+returns only that space's replies. Without it they answer as they do now, and the docs say plainly
+that the page can span spaces. Leaving other spaces out by default would break a public question whose
+answers live in a reply space, which is exactly Vox Pop's shape.
+
+### 3.2 Hosted posts: a conversation space
+
+Vox Pop's callers mostly have no DID, so their side has to be hosted. Three changes:
+
+**Change B. `putSpace` takes `participants`:** exactly two actor ids, set when the space is created
+and never changed. They're the same opaque ids as `authorId`. A space that has them is a conversation:
+only those two may be the author of a post in it. The same two people can have any number of them. `participants` stays out of every URI and
+record, like the other facets.
+
+**Change C. A reply may step into its conversation.** Today a reply to a post in a space must be in
+that space, because Antiphony can't tell whether another space is more private or less. With
+`participants` it can. A reply may name a conversation space when:
+
+1. its parent is an answer, not the question;
+2. the space's two participants are exactly the branch's `threadParticipants` (when they have several
+   conversations, the app names the right one);
+3. the space has the parent's authority, as every reply does now.
+
+Anyone who could already continue that branch can continue it privately, and nobody else can. The
+StrongRefs are unchanged: `root` is the question and `parent` is the answer, so the record says what it
+follows. Every other cross-space reply is still refused.
+
+Someone who answers their own question has only themselves for a branch, so there's no conversation
+to open.
+
+**Change D. Hosted reads keep it apart.**
+
+| Read | With a conversation |
+| :--- | :--- |
+| `getThread`, replies to a post | Leaves out posts in a conversation space, unless the post asked about is in it |
+| `listPosts` with `rootAuthor` | Leaves them out: this feeds an app's "replies to me", which a team may share |
+| `listPosts` with `space` (new) | The conversation, or any other hosted space |
+
+Leaving them out by default is safe here, unlike in § 3.1, because the space says that it's a
+conversation. Public `getThread` already returns only posts outside any space.
+
+### 3.3 What stays the same
+
+- **Processing and webhooks.** A message is transcribed and played like any other post, and a webhook's
+  `uri` already names its space.
+- **Who may hear.** The app decides, through the space's policy. `participants` limits who may post.
+  It isn't a read list, because Antiphony never learns who is behind an opaque id.
+- **Playback.** Signed links that expire, as for all audio in a space.
+- **Not encryption.** Antiphony can process what's said, so it can read it.
+
+## 4. Group chat is not this
+
+Bardcast also wants everyone at a table to talk under one answer, which hosted branches refuse. That
+isn't proposed here. Bardcast keeps the shape of that chat itself and uses Antiphony for the audio.
+If a second app needs group threads, that's the time to put them in Antiphony.
+
+## 5. Deleting
+
+- **Deleting a question or an answer** follows the rules in [`deletion.md`](deletion.md) § 3.2: with
+  the default `replies: delete`, hosted messages below it go too, private ones included. That errs
+  towards deleting. With a conversation per prompt that's all of it; with one per pair, messages that
+  follow another question stay. The app should say so before it
+  asks, because someone deleting a public question may not expect to lose a private talk.
+- **Deleting the conversation** is deleting its posts and then the space, which must be empty.
+- **Erasing a person** removes what they said, as now. The other person's messages follow `replies`.
+- **In audio-service mode** nothing cascades. Each person deletes from their own account.
+
+## 6. Order
+
+| Step | What | For | Contract |
+| :--- | :--- | :--- | :--- |
+| 1 | Change A, and a docs note that a remote thread can span spaces | Bardcast | additive |
+| 2 | Changes B, C and D | Vox Pop | additive |
+| 3 | A docs page: "Carry on privately" | everyone | none |
+
+Bardcast can start before step 1 by listing the space. Step 2 should wait until Vox Pop has decided the
+questions below, so it isn't built on a guess.
+
+**Tests that matter most:** a third person can't post into the pair's space; two
+conversations between the same people stay apart; a reply can't step into
+someone else's conversation, or back out of one; and no thread, inbox or public read returns a private
+message.
+
+## 7. To decide
+
+1. **D-1. What does one conversation cover?** *Decided 2026-12-25:* the app says. Vox Pop has one per prompt per
+   pair (§ 2).
+2. **D-2. Should a private message point back at the answer it follows?** *Recommended:* yes, optionally.
+   Without it an app has to remember the link itself, and all that's needed is Change B and the
+   `space` filter in Change D. With it, the
+   link travels with the record. Posting with no `reply` stays possible either way.
+3. **D-3. Vox Pop: does "just the two" include the host's team?** Its reply spaces are open to an org's
+   members when the org says so. *Recommended:* no. The caller was told it's private, so only the
+   host who opened it.
+4. **D-4. Vox Pop: how does a caller with no account hear the host's reply?** Probably a text with a link
+   that proves the phone again. It's Vox Pop's to design, and the feature isn't useful there without it.
+5. **D-5. Who may open one?** *Recommended:* the app decides. In Vox Pop, only the host, so that callers can't
+   start private conversations with strangers.
