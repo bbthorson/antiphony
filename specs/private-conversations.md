@@ -19,7 +19,7 @@ follow-up lands in its parent's space, where anyone who may read the answers may
 
 ## 2. The shape
 
-**One private space per pair of people, owned by whoever asked.**
+**One private space per conversation, for exactly two people, owned by whoever asked.**
 
 ```
 question:      at://{asker}/dev.antiphony.audio.post/{rkey}            (or in a space)
@@ -27,8 +27,13 @@ answer:        …/{repliesSpace}/…                                      (wher
 conversation:  at:space/{asker}/{the app's conversation type}/{key}    (just the two)
 ```
 
-- **Per pair, not per reply.** Two people who talk after three questions have one conversation, not
-  three. Each message can still say which answer it follows (§ 3).
+- **The app decides how much one conversation covers,** through the key it picks. Antiphony only
+  needs to know the two people.
+  - **Vox Pop: one per prompt per pair** (decided 2026-12-25). A host and a caller who talk after three
+    prompts have three conversations, each about its own prompt. A second answer to the same prompt
+    carries on in the same one.
+  - **Bardcast: one per pair in a campaign.** A player and their DM have one standing line, whatever
+    was asked.
 - **The asker's side owns it.** The space's authority is the question's: Vox Pop's or the org's DID
   for a Vox Pop question, the DM's own account for Bardcast. In audio-service mode, each person's
   messages stay in their own repo.
@@ -37,11 +42,14 @@ conversation:  at:space/{asker}/{the app's conversation type}/{key}    (just the
 - **Nothing comes out.** A reply to a post in a space is created in that space, as now. An app that
   wants to share a message asks whoever said it, and posts it again somewhere else.
 - **The app names the type and the key.** The key is sealed into every URI and kept in the
-  deletion ledger, so it must never hold a phone number, an email or a name. A random key that the
-  app maps to the pair is the safe default.
+  deletion ledger, so it must never hold a phone number, an email or a name. A random key is the safe
+  default, with the app remembering which conversation it stands for.
 
-*Alternative: a space per reply.* It needs no mapping, but it splits one relationship across many
-spaces, each with its own policy to manage and, in audio-service mode, its own delegation to hand over.
+**Why per prompt suits Vox Pop.** The conversation starts and ends with its prompt, so deleting the prompt
+takes the whole of it. If a prompt moves to another host or org, only its own conversations are in question.
+And a caller who answers two different shows on one account isn't dropped into one running thread.
+The cost is that a host sees several conversations with the same caller; Vox Pop can group them by person
+in its inbox without joining them up.
 
 ## 3. What has to change
 
@@ -69,7 +77,7 @@ Vox Pop's callers mostly have no DID, so their side has to be hosted. Three chan
 
 **Change B. `putSpace` takes `participants`:** exactly two actor ids, set when the space is created
 and never changed. They're the same opaque ids as `authorId`. A space that has them is a conversation:
-only those two may be the author of a post in it. `participants` stays out of every URI and
+only those two may be the author of a post in it. The same two people can have any number of them. `participants` stays out of every URI and
 record, like the other facets.
 
 **Change C. A reply may step into its conversation.** Today a reply to a post in a space must be in
@@ -77,7 +85,8 @@ that space, because Antiphony can't tell whether another space is more private o
 `participants` it can. A reply may name a conversation space when:
 
 1. its parent is an answer, not the question;
-2. the space's two participants are exactly the branch's `threadParticipants`;
+2. the space's two participants are exactly the branch's `threadParticipants` (when they have several
+   conversations, the app names the right one);
 3. the space has the parent's authority, as every reply does now.
 
 Anyone who could already continue that branch can continue it privately, and nobody else can. The
@@ -117,7 +126,8 @@ If a second app needs group threads, that's the time to put them in Antiphony.
 
 - **Deleting a question or an answer** follows the rules in [`deletion.md`](deletion.md) § 3.2: with
   the default `replies: delete`, hosted messages below it go too, private ones included. That errs
-  towards deleting, and messages that follow another question stay. The app should say so before it
+  towards deleting. With a conversation per prompt that's all of it; with one per pair, messages that
+  follow another question stay. The app should say so before it
   asks, because someone deleting a public question may not expect to lose a private talk.
 - **Deleting the conversation** is deleting its posts and then the space, which must be empty.
 - **Erasing a person** removes what they said, as now. The other person's messages follow `replies`.
@@ -134,13 +144,15 @@ If a second app needs group threads, that's the time to put them in Antiphony.
 Bardcast can start before step 1 by listing the space. Step 2 should wait until Vox Pop has decided the
 questions below, so it isn't built on a guess.
 
-**Tests that matter most:** a third person can't post into the pair's space; a reply can't step into
+**Tests that matter most:** a third person can't post into the pair's space; two
+conversations between the same people stay apart; a reply can't step into
 someone else's conversation, or back out of one; and no thread, inbox or public read returns a private
 message.
 
 ## 7. To decide
 
-1. **D-1. Per pair or per reply?** *Recommended:* per pair (§ 2).
+1. **D-1. What does one conversation cover?** *Decided 2026-12-25:* the app says. Vox Pop has one per prompt per
+   pair (§ 2).
 2. **D-2. Should a private message point back at the answer it follows?** *Recommended:* yes, optionally.
    Without it an app has to remember the link itself, and all that's needed is Change B and the
    `space` filter in Change D. With it, the
