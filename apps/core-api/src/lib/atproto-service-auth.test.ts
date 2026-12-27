@@ -468,4 +468,143 @@ describe('verifyAtprotoServiceAuth', () => {
             }
         });
     });
+
+    describe('replayGuard and legacy PIN_CACHE compatibility', () => {
+        it('claims jti once, rejects replay, allows missing jti by default, and enforces requireJti when set', async () => {
+            const signer = await P256Keypair.create();
+            const seen = new Set<string>();
+            const claim = vi.fn(async (key: string) => {
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            });
+            const replayGuard = { claim };
+
+            const withJti = await signJwt(signer, 'ES256', {
+                iss: ISS,
+                aud: AUD,
+                lxm: LXM,
+                iat: NOW,
+                exp: NOW + 60,
+                jti: 'unique-jti-1',
+            });
+            const opts = {
+                expectedAudience: AUD,
+                expectedLxm: LXM,
+                nowSec: NOW,
+                resolveDidKey: async () => signer.did(),
+                replayGuard,
+            };
+
+            expect((await verifyAtprotoServiceAuth(withJti, opts)).ok).toBe(true);
+            expect(claim).toHaveBeenCalledWith(`${ISS} unique-jti-1`, NOW + 90);
+            expect(await verifyAtprotoServiceAuth(withJti, opts)).toEqual({
+                ok: false,
+                reason: 'replayed',
+            });
+
+            const withoutJti = await signJwt(signer, 'ES256', {
+                iss: ISS,
+                aud: AUD,
+                lxm: LXM,
+                iat: NOW,
+                exp: NOW + 60,
+            });
+            expect((await verifyAtprotoServiceAuth(withoutJti, opts)).ok).toBe(true);
+            expect(await verifyAtprotoServiceAuth(withoutJti, { ...opts, requireJti: true })).toEqual({
+                ok: false,
+                reason: 'missing-jti',
+            });
+        });
+
+        it('does not claim jti for expired or invalid tokens', async () => {
+            const signer = await P256Keypair.create();
+            const claim = vi.fn(async () => true);
+            const expired = await signJwt(signer, 'ES256', {
+                iss: ISS,
+                aud: AUD,
+                lxm: LXM,
+                iat: NOW - 120,
+                exp: NOW - 60,
+                jti: 'expired-jti',
+            });
+
+            expect(
+                await verifyAtprotoServiceAuth(expired, {
+                    expectedAudience: AUD,
+                    expectedLxm: LXM,
+                    nowSec: NOW,
+                    resolveDidKey: async () => signer.did(),
+                    replayGuard: { claim },
+                }),
+            ).toEqual({ ok: false, reason: 'expired' });
+            expect(claim).not.toHaveBeenCalled();
+        });
+
+        it('returns replay-check-failed when createPostgresReplayGuard query throws', async () => {
+            const { createPostgresReplayGuard } = await import('./atproto-service-auth.js');
+            const signer = await P256Keypair.create();
+            const token = await signJwt(signer, 'ES256', {
+                iss: ISS,
+                aud: AUD,
+                lxm: LXM,
+                iat: NOW,
+                exp: NOW + 60,
+                jti: 'db-err-jti',
+            });
+            const guard = createPostgresReplayGuard({
+                query: async () => {
+                    throw new Error('connection refused');
+                },
+            });
+
+            expect(
+                await verifyAtprotoServiceAuth(token, {
+                    expectedAudience: AUD,
+                    expectedLxm: LXM,
+                    nowSec: NOW,
+                    resolveDidKey: async () => signer.did(),
+                    replayGuard: guard,
+                }),
+            ).toEqual({ ok: false, reason: 'replay-check-failed' });
+        });
+
+        it('reads legacy { didKey, resolvedAt } PIN_CACHE KV entries without refetching', async () => {
+            const iss = 'did:web:legacy-kv.example.com';
+            const signer = await P256Keypair.create();
+            const fetchImpl = vi.fn(async () => new Response(null, { status: 500 })) as unknown as typeof fetch;
+            const kvData = new Map<string, unknown>([
+                [`didkey:${iss}`, { didKey: signer.did(), resolvedAt: NOW * 1000 }],
+            ]);
+            const kv = {
+                async get(key: string, _type: 'json') {
+                    return kvData.get(key) ?? null;
+                },
+                async put(key: string, value: string) {
+                    kvData.set(key, JSON.parse(value));
+                },
+                async delete(key: string) {
+                    kvData.delete(key);
+                },
+            };
+
+            const token = await signJwt(signer, 'ES256', {
+                iss,
+                aud: AUD,
+                lxm: LXM,
+                iat: NOW,
+                exp: NOW + 60,
+            });
+            expect(
+                await verifyAtprotoServiceAuth(token, {
+                    expectedAudience: AUD,
+                    expectedLxm: LXM,
+                    nowSec: NOW,
+                    kv,
+                    fetchImpl,
+                }),
+            ).toMatchObject({ ok: true, iss });
+            expect(fetchImpl).not.toHaveBeenCalled();
+        });
+    });
 });

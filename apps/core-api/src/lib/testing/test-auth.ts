@@ -62,12 +62,16 @@ export async function signTestJwt(
     did: string,
     _method: string,
     path: string,
-    opts: { aud?: string; expOffsetSec?: number } = {},
+    opts: { aud?: string; expOffsetSec?: number; jti?: string | false } = {},
 ): Promise<string> {
     const kp = await getKeypair(did);
     const now = Math.floor(Date.now() / 1000);
     const cleanPath = path.split('?')[0];
     const lxm = requestLxm(cleanPath);
+    const jti =
+        opts.jti === false
+            ? undefined
+            : (opts.jti ?? b64url(crypto.getRandomValues(new Uint8Array(16))));
     const header = { typ: 'JWT', alg: 'ES256', kid: 'atproto' };
     const payload = {
         iss: did,
@@ -75,6 +79,7 @@ export async function signTestJwt(
         iat: now,
         exp: now + (opts.expOffsetSec ?? 60),
         ...(lxm ? { lxm } : {}),
+        ...(jti !== undefined ? { jti } : {}),
     };
     const signingInput = `${jsonB64url(header)}.${jsonB64url(payload)}`;
     const sig = await kp.sign(new TextEncoder().encode(signingInput));
@@ -85,7 +90,7 @@ export async function testAuthHeader(
     did: string,
     method: string,
     path: string,
-    opts?: { aud?: string; expOffsetSec?: number },
+    opts?: { aud?: string; expOffsetSec?: number; jti?: string | false },
 ): Promise<string> {
     return `Bearer ${await signTestJwt(did, method, path, opts)}`;
 }

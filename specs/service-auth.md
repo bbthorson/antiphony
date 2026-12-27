@@ -18,16 +18,19 @@ Standard [AT Protocol inter-service authentication](https://atproto.com/specs/xr
 | `aud` | This Antiphony deployment's own service DID (`serviceDid()`, defaulting to `did:web:<host of ANTIPHONY_PUBLIC_BASE_URL>`). |
 | `lxm` | The exact XRPC method NSID being called (e.g. `dev.antiphony.audio.createPost`). |
 | `iat` / `exp` | Short-lived; max lifetime **600 seconds** (10 minutes), **30 seconds** clock skew tolerated. `@antiphony/client` defaults to 60s. |
+| `jti` | Unique replay identifier. `@antiphony/client` `0.6.3`+ emits 16 random bytes (base64url) by default (`jti: false`/`null` omits it). Tokens carrying `jti` are single-use via `PostgresReplayGuard` (`seen_tokens`); tokens without `jti` remain accepted while callers upgrade (`requireJti` is `false`). |
 
-Verification order in `verifyAtprotoServiceAuth`:
+`apps/core-api/src/lib/atproto-service-auth.ts` delegates verification to `@bbthorson/atproto-cf-auth/service-auth`:
 
 1. Structure, `alg` (`ES256` / `ES256K`), and `typ` check (rejecting `at+jwt`, `refresh+jwt`, and `dpop+jwt`).
-2. Claims shape (`iss` is a valid DID, `aud`, `exp`, optional `iat`/`lxm`/`jti`).
-3. Resolve `iss`'s DID document (`did:web` or `did:plc`, HTTPS-only, no redirects, 5s timeout) and extract the `#atproto` `verificationMethod` `publicKeyMultibase`. Cached in isolate memory + `PIN_CACHE` KV (1h fresh, 24h stale tolerance on transient resolution outages, 1m retry backoff).
-4. **Verify cryptographic signature** (strict low-S) before trusting any claims. If verification fails against a cached key, perform at most one fresh DID resolution per 60 seconds (`refreshNotBefore` cooldown) and retry verification once for zero-downtime key rotation.
-5. Check `aud`, `lxm`, `exp`, `iat`, and max lifetime.
+2. Claims shape (`iss` is a valid `did:plc:` or `did:web:`, `aud`, `exp`, optional `iat`/`lxm`/`jti`).
+3. Issuer allowlist check (`isAllowedIssuer`) before any cache read or outbound fetch.
+4. Resolve `iss`'s DID document (`did:web` or `did:plc`, HTTPS-only, no redirects, 5s timeout, 256 KiB cap) and extract the verification method matching the JWT's `kid` (default `#atproto`). Cached in a bounded isolate LRU + `PIN_CACHE` KV (`didkey:<did>`, 1h fresh, 24h stale tolerance on transient resolution outages, 10s negative cache).
+5. **Verify cryptographic signature** (strict low-S, curve matching `alg`) before trusting any claims. If the `kid` is missing from cache or verification fails against a cached key, perform at most one fresh DID resolution per 60 seconds and retry once for zero-downtime key rotation.
+6. Check `aud`, `lxm`, `exp`, `iat`, and max lifetime.
+7. Claim `${iss} ${jti}` atomically in `PostgresReplayGuard` (`seen_tokens`, `migrations/0016_seen_tokens.sql`, swept hourly by `antiphony_sweep_expired()`) after signature and temporal validation, so invalid or expired tokens cannot poison the replay table.
 
-Use [`@antiphony/client/service-auth`](../packages/client/service-auth.ts) (`createServiceAuthSigner` + `importPrivateKeyPkcs8` / `importPrivateKeyJwk`) to mint canonical low-S tokens using standard WebCrypto (`crypto.subtle`) with zero dependencies.
+Use [`@antiphony/client/service-auth`](../packages/client/service-auth.ts) (`createServiceAuthSigner` + `importPrivateKeyPkcs8` / `importPrivateKeyJwk`) to mint canonical low-S tokens with default random `jti` using standard WebCrypto (`crypto.subtle`) with zero dependencies.
 
 ## Request headers
 

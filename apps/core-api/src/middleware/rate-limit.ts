@@ -310,6 +310,9 @@ export const rateLimit = (
                         // Before the key lookup: this runs ahead of any limit.
                         isAllowedIssuer: isAllowedAppDid,
                         kv: env?.PIN_CACHE as PinCacheKV | undefined,
+                        // Deliberately no replayGuard here: GET /api/v1/audio stacks
+                        // two exemptServiceCallers limiters on one request, so claiming
+                        // jti here would fail the second check or downstream auth.
                     });
                     if (verified.ok) {
                         return next();
