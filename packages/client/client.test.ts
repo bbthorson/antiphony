@@ -57,12 +57,16 @@ describe('createAntiphonyClient', () => {
         expect(calledUrl.pathname).toBe('/xrpc/dev.antiphony.audio.getRemotePosts');
         expect(calledUrl.searchParams.getAll('uris')).toEqual(['at://did:plc:a/c/1', 'at://did:plc:b/c/2']);
 
-        await client.listPosts({ limit: 10, kind: 'prompt', cursor: 'c1' }, { actor: 'u1' });
+        await client.listPosts(
+            { limit: 10, kind: 'prompt', cursor: 'c1', excludeSpaceType: 'audio.voxpop.space.private' },
+            { actor: 'u1' },
+        );
         const listUrl = new URL(fetchMock.mock.calls[1][0] as string);
         expect(listUrl.pathname).toBe('/xrpc/dev.antiphony.audio.listPosts');
         expect(listUrl.searchParams.get('limit')).toBe('10');
         expect(listUrl.searchParams.get('kind')).toBe('prompt');
         expect(listUrl.searchParams.get('cursor')).toBe('c1');
+        expect(listUrl.searchParams.get('excludeSpaceType')).toBe('audio.voxpop.space.private');
     });
 
     it('serializes a repeated ids array and the acting actor on getPosts', async () => {

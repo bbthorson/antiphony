@@ -105,6 +105,7 @@ export interface ListPostsParams {
     cursor?: string;
     kind?: 'prompt' | 'reply';
     rootAuthor?: string;
+    excludeSpaceType?: string;
 }
 
 export interface CreatePostResult {
@@ -307,6 +308,7 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
                     cursor: params?.cursor,
                     kind: params?.kind,
                     rootAuthor: params?.rootAuthor,
+                    excludeSpaceType: params?.excludeSpaceType,
                 },
                 opts,
             ),

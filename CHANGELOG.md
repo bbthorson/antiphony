@@ -8,6 +8,17 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.9] — 2026-12-27
+
+### Added
+
+- **`excludeSpaceType`** on `dev.antiphony.audio.listPosts`: optional space-type NSID (e.g.
+  `audio.voxpop.space.private`) that omits posts stored in spaces of that type while keeping flat
+  posts and posts in other space types. Applies to both the acting actor's posts and `rootAuthor`
+  replies, so tenants can paginate past hidden space types without client-side starvation.
+
+Additive, so patch. Carried by `@antiphony/client` `0.6.2`.
+
 ## [0.12.8] — 2026-12-22
 
 Processing classes per request ([`specs/processing-classes.md`](./specs/processing-classes.md)).

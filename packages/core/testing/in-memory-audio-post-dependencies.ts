@@ -133,14 +133,24 @@ export function inMemoryAudioPostDependencies(
         },
 
         async queryByAuthor(originAppId, authorId, options: AudioPostQueryOptions = {}) {
-            const { kind, limit = 20, cursorId } = options;
-            const rows = inTenant(originAppId).filter((p) => p.authorId === authorId && (!kind || p.kind === kind));
+            const { kind, excludeSpaceType, limit = 20, cursorId } = options;
+            const rows = inTenant(originAppId).filter(
+                (p) =>
+                    p.authorId === authorId &&
+                    (!kind || p.kind === kind) &&
+                    (!excludeSpaceType || p.space?.type !== excludeSpaceType),
+            );
             return page(rows, originAppId, 'desc', limit, cursorId, posts).map(clone);
         },
 
         async queryByRootAuthor(originAppId, rootAuthorId, options: AudioPostQueryOptions = {}) {
-            const { limit = 20, cursorId } = options;
-            const rows = inTenant(originAppId).filter((p) => p.kind === 'reply' && p.rootAuthorId === rootAuthorId);
+            const { excludeSpaceType, limit = 20, cursorId } = options;
+            const rows = inTenant(originAppId).filter(
+                (p) =>
+                    p.kind === 'reply' &&
+                    p.rootAuthorId === rootAuthorId &&
+                    (!excludeSpaceType || p.space?.type !== excludeSpaceType),
+            );
             return page(rows, originAppId, 'desc', limit, cursorId, posts).map(clone);
         },
 

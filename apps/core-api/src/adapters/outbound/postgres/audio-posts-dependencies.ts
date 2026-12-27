@@ -211,13 +211,18 @@ export function postgresAudioPostDependencies(
             options?: AudioPostQueryOptions,
         ): Promise<AudioPostRecord[]> {
             if (!originAppId?.trim() || !authorId?.trim()) return [];
-            const { kind, limit = 20, cursorId } = options ?? {};
+            const { kind, excludeSpaceType, limit = 20, cursorId } = options ?? {};
 
             const params: unknown[] = [originAppId, authorId];
             let where = 'origin_app_id = $1 and author_id = $2';
             if (kind) {
                 params.push(kind);
                 where += ` and kind = $${params.length}`;
+            }
+            if (excludeSpaceType) {
+                params.push(excludeSpaceType);
+                // `is distinct from` keeps flat posts where `space_type is null`.
+                where += ` and space_type is distinct from $${params.length}`;
             }
             params.push(cursorId ?? null, limit);
             const rows = await sql.query<PostRow>(
@@ -233,12 +238,19 @@ export function postgresAudioPostDependencies(
             options?: AudioPostQueryOptions,
         ): Promise<AudioPostRecord[]> {
             if (!originAppId?.trim() || !rootAuthorId?.trim()) return [];
-            const { limit = 20, cursorId } = options ?? {};
+            const { excludeSpaceType, limit = 20, cursorId } = options ?? {};
             // Explicitly filter `kind = 'reply'` so the Postgres query planner
             // matches the partial index `posts_root_author_created_idx` (where kind = 'reply').
+            const params: unknown[] = [originAppId, rootAuthorId];
+            let where = "origin_app_id = $1 and root_author_id = $2 and kind = 'reply'";
+            if (excludeSpaceType) {
+                params.push(excludeSpaceType);
+                where += ` and space_type is distinct from $${params.length}`;
+            }
+            params.push(cursorId ?? null, limit);
             const rows = await sql.query<PostRow>(
-                bind(paginated("origin_app_id = $1 and root_author_id = $2 and kind = 'reply'", 'desc'), 3),
-                [originAppId, rootAuthorId, cursorId ?? null, limit],
+                bind(paginated(where, 'desc'), params.length - 1),
+                params,
             );
             return hydrateRows(rows);
         },
