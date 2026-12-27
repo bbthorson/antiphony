@@ -90,9 +90,10 @@ The history of the move to Postgres is in [`specs/archive/cloudflare-migration.m
 
 ## The TTL sweep
 
-`antiphony_sweep_expired()` (in `0001_initial_schema.sql`) deletes expired rows from
-`idempotency_keys` and `rate_limits`. All of its policy (the tables, the predicate, the batch
-size) lives in the function, so the caller is exactly what an operator would type:
+`antiphony_sweep_expired()` (in `0001_initial_schema.sql`, extended in `0016_seen_tokens.sql`)
+deletes expired rows from `idempotency_keys`, `rate_limits`, and `seen_tokens`. All of its policy
+(the tables, the predicate, the batch size) lives in the function, so the caller is exactly what an
+operator would type:
 
 ```sql
 select * from antiphony_sweep_expired();
@@ -100,9 +101,11 @@ select * from antiphony_sweep_expired();
 
 The Worker's cron (`"triggers": { "crons": ["17 * * * *"] }` in `wrangler.jsonc`, off the hour
 because :00 is the busiest minute on Cloudflare's scheduler) calls it once an hour through
-`adapters/outbound/postgres/sweep.ts`. It's pure space reclamation: both upserts already treat
-an expired row as absent. So a failure is logged and swallowed rather than failing the cron.
-Not pg_cron: Neon only runs it while the compute is awake, and scale-to-zero is wanted.
+`adapters/outbound/postgres/sweep.ts`. It's pure space reclamation: the `idempotency_keys` and
+`rate_limits` upserts already treat an expired row as absent, and `seen_tokens` rows are only
+reclaimed after a 60-second grace window past expiry. So a failure is logged and swallowed rather than
+failing the cron. Not pg_cron: Neon only runs it while the compute is awake, and scale-to-zero is
+wanted.
 
 Under the reference deployment the `rate_limits` half sweeps nothing, because buckets live in a
 Durable Object. The table stays the store for a deployment without that binding, so a zero count

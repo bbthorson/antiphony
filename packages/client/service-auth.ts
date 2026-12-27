@@ -21,6 +21,11 @@ export interface SignServiceAuthOptions {
     operation: ServiceAuthOperation;
     /** Lifetime in seconds (default 60; core-api refuses > 600). */
     lifetimeSec?: number;
+    /**
+     * Replay identifier claim. Defaults to 16 random bytes encoded as base64url.
+     * Pass a non-empty string to supply your own, or `false`/`null` to omit it.
+     */
+    jti?: string | false | null;
     /** Override current epoch seconds (tests). */
     nowSec?: number;
 }
@@ -33,6 +38,8 @@ export interface ServiceAuthSignerConfig {
     kid?: string;
     privateKey: CryptoKey;
     lifetimeSec?: number;
+    /** Pass `false` or `null` to omit `jti` by default. */
+    jti?: false | null;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -101,15 +108,34 @@ function normalizeLowS(sig: Uint8Array): Uint8Array {
     return out;
 }
 
+function resolveJti(jti: string | false | null | undefined): string | undefined {
+    if (jti === false || jti === null) return undefined;
+    if (jti === undefined) {
+        return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));
+    }
+    if (jti.length === 0) {
+        throw new Error('signServiceAuth: jti must not be empty');
+    }
+    return jti;
+}
+
 /** Mint a single short-lived ES256 ATProto service-auth JWT. */
 export async function signServiceAuth(opts: SignServiceAuthOptions): Promise<string> {
     const iat = opts.nowSec ?? Math.floor(Date.now() / 1000);
     const exp = iat + (opts.lifetimeSec ?? 60);
     const rawKid = opts.kid ?? 'atproto';
     const kid = rawKid.startsWith('#') ? rawKid.slice(1) : rawKid;
+    const jti = resolveJti(opts.jti);
 
     const header = { typ: 'JWT', alg: 'ES256', kid };
-    const payload = { iss: opts.iss, aud: opts.aud, iat, exp, lxm: opts.operation.lxm };
+    const payload = {
+        iss: opts.iss,
+        aud: opts.aud,
+        iat,
+        exp,
+        lxm: opts.operation.lxm,
+        ...(jti !== undefined ? { jti } : {}),
+    };
 
     const signingInput = `${jsonToBase64Url(header)}.${jsonToBase64Url(payload)}`;
     const sigBuffer = await crypto.subtle.sign(
@@ -130,6 +156,7 @@ export function createServiceAuthSigner(config: ServiceAuthSignerConfig): Servic
             kid: config.kid,
             privateKey: config.privateKey,
             lifetimeSec: config.lifetimeSec,
+            ...(config.jti !== undefined ? { jti: config.jti } : {}),
             operation,
         });
 }

@@ -87,11 +87,13 @@ async function verifyCallerJwt(
         return { ok: false, reason: 'lxm-mismatch' };
     }
 
+    const replayGuard = servicesFor(env)?.replayGuard;
     const result = await verifyAtprotoServiceAuth(token, {
         expectedAudience: serviceDid(),
         expectedLxm,
         ...(opts.allowlistedOnly ? { isAllowedIssuer: isAllowedAppDid } : {}),
         kv: env?.PIN_CACHE as PinCacheKV | undefined,
+        ...(replayGuard ? { replayGuard } : {}),
     });
     if (!result.ok) {
         return { ok: false, reason: result.reason };

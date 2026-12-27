@@ -44,6 +44,7 @@ describe('signServiceAuth & createServiceAuthSigner', () => {
             iat: 1_760_000_000,
             exp: 1_760_000_060,
             lxm: 'dev.antiphony.audio.createPost',
+            jti: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
         });
 
         const verified = await crypto.subtle.verify(
@@ -53,6 +54,70 @@ describe('signServiceAuth & createServiceAuthSigner', () => {
             new TextEncoder().encode(`${headerB64}.${payloadB64}`),
         );
         expect(verified).toBe(true);
+    });
+
+    it('emits distinct random jti values by default, accepts custom jti, allows omitting jti, and rejects empty jti', async () => {
+        const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+            'sign',
+            'verify',
+        ]);
+        const base = {
+            iss: 'did:web:did.voxpop.audio',
+            aud: 'did:web:api.antiphony.dev',
+            privateKey: pair.privateKey,
+            operation: { kind: 'xrpc' as const, lxm: 'dev.antiphony.audio.getPost' },
+            nowSec: 1_760_000_000,
+        };
+
+        const tok1 = await signServiceAuth(base);
+        const tok2 = await signServiceAuth(base);
+        const jti1 = (decodeSegment(tok1.split('.')[1]) as { jti?: unknown }).jti;
+        const jti2 = (decodeSegment(tok2.split('.')[1]) as { jti?: unknown }).jti;
+        expect(jti1).toMatch(/^[A-Za-z0-9_-]{22}$/);
+        expect(jti2).toMatch(/^[A-Za-z0-9_-]{22}$/);
+        expect(jti1).not.toBe(jti2);
+
+        const signerDefault = createServiceAuthSigner({
+            iss: base.iss,
+            aud: base.aud,
+            privateKey: pair.privateKey,
+        });
+        const sTok1 = await signerDefault(base.operation);
+        const sTok2 = await signerDefault(base.operation);
+        const sJti1 = (decodeSegment(sTok1.split('.')[1]) as { jti?: unknown }).jti;
+        const sJti2 = (decodeSegment(sTok2.split('.')[1]) as { jti?: unknown }).jti;
+        expect(sJti1).toMatch(/^[A-Za-z0-9_-]{22}$/);
+        expect(sJti2).toMatch(/^[A-Za-z0-9_-]{22}$/);
+        expect(sJti1).not.toBe(sJti2);
+
+        const custom = await signServiceAuth({ ...base, jti: 'custom-jti-123' });
+        expect((decodeSegment(custom.split('.')[1]) as { jti?: unknown }).jti).toBe('custom-jti-123');
+
+        const omittedFalse = await signServiceAuth({ ...base, jti: false });
+        expect('jti' in (decodeSegment(omittedFalse.split('.')[1]) as Record<string, unknown>)).toBe(false);
+
+        const omittedNull = await signServiceAuth({ ...base, jti: null });
+        expect('jti' in (decodeSegment(omittedNull.split('.')[1]) as Record<string, unknown>)).toBe(false);
+
+        const signerFalse = createServiceAuthSigner({
+            iss: base.iss,
+            aud: base.aud,
+            privateKey: pair.privateKey,
+            jti: false,
+        });
+        const sfTok = await signerFalse(base.operation);
+        expect('jti' in (decodeSegment(sfTok.split('.')[1]) as Record<string, unknown>)).toBe(false);
+
+        const signerNull = createServiceAuthSigner({
+            iss: base.iss,
+            aud: base.aud,
+            privateKey: pair.privateKey,
+            jti: null,
+        });
+        const snTok = await signerNull(base.operation);
+        expect('jti' in (decodeSegment(snTok.split('.')[1]) as Record<string, unknown>)).toBe(false);
+
+        await expect(signServiceAuth({ ...base, jti: '' })).rejects.toThrow(/jti must not be empty/);
     });
 
     it('supports PKCS#8 and JWK key imports', async () => {

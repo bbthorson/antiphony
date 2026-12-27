@@ -45,6 +45,7 @@ import { postgresIdempotencyStore } from './adapters/outbound/postgres/idempoten
 import type { RateLimitStore } from './ports/rate-limit-store.js';
 import type { IdempotencyStore } from './ports/idempotency-store.js';
 import type { SqlClient } from './ports/sql-client.js';
+import { createPostgresReplayGuard, type ReplayGuard } from './lib/atproto-service-auth.js';
 import { APP_CONFIG, R2_BUCKET_NAME } from './lib/app-config.js';
 
 /**
@@ -107,6 +108,12 @@ export interface Services {
     remoteProcessingDeps: AudioProcessingDependencies;
     rateLimitStore: RateLimitStore;
     idempotencyStore: IdempotencyStore;
+    /**
+     * Atomic `jti` replay guard backed by `seen_tokens`
+     * (`migrations/0016_seen_tokens.sql`). Optional so unit-test stubs that omit
+     * it still compile and verify tokens without replay persistence.
+     */
+    replayGuard?: ReplayGuard;
     /**
      * The raw SQL handle. Present for maintenance work that is not a domain
      * operation and so has no port to reach through — today only the TTL sweep
@@ -296,6 +303,7 @@ export function createServices(env: RuntimeEnv): Services {
         audioProcessingDeps,
         remoteProcessingDeps: postgresRemoteProcessingDependencies(sql, storage),
         idempotencyStore: postgresIdempotencyStore(sql),
+        replayGuard: createPostgresReplayGuard(sql),
         sql,
         backend: 'postgres',
         rateLimitStore,

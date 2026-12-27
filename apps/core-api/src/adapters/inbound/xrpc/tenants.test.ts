@@ -112,4 +112,45 @@ describe('ATProto-native tenant registration (dev.antiphony.tenant.register / ge
         expect(getRes.status).toBe(200);
         expect(await getRes.json()).toEqual(created);
     });
+
+    it('rejects a replayed JWT carrying jti while still accepting a token without jti', async () => {
+        await seedTestTenant(VOXPOP_DID, { registered: false });
+
+        const regPath = '/xrpc/dev.antiphony.tenant.register';
+        const authHeader = await testAuthHeader(VOXPOP_DID, 'POST', regPath);
+
+        const first = await app().request(
+            regPath,
+            {
+                method: 'POST',
+                headers: { authorization: authHeader, 'content-type': 'application/json' },
+                body: JSON.stringify({ displayName: 'VoxPop' }),
+            },
+            bindings(),
+        );
+        expect(first.status).toBe(200);
+
+        const replay = await app().request(
+            regPath,
+            {
+                method: 'POST',
+                headers: { authorization: authHeader, 'content-type': 'application/json' },
+                body: JSON.stringify({ displayName: 'VoxPop' }),
+            },
+            bindings(),
+        );
+        expect(replay.status).toBe(401);
+
+        const withoutJti = await testAuthHeader(VOXPOP_DID, 'POST', regPath, { jti: false });
+        const legacyRes = await app().request(
+            regPath,
+            {
+                method: 'POST',
+                headers: { authorization: withoutJti, 'content-type': 'application/json' },
+                body: JSON.stringify({ displayName: 'VoxPop' }),
+            },
+            bindings(),
+        );
+        expect(legacyRes.status).toBe(200);
+    });
 });

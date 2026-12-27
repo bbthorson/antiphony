@@ -38,6 +38,7 @@ describe('composition root — bindings are required', () => {
         // sweep silently no-ops — which is the state that shipped with the
         // schema and is exactly what this migration step closes.
         expect(services.sql).toBeDefined();
+        expect(services.replayGuard).toBeDefined();
         expect(services.storage.extractObjectPath('r2://antiphony-r2-bucket/blobs/a/c')).toBe(
             'blobs/a/c',
         );
