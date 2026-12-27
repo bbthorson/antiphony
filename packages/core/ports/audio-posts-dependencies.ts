@@ -21,6 +21,8 @@ import type { ScopedSpaceKey, SpaceKey, SpaceRecord } from 'shared/types/spaces'
 export interface AudioPostQueryOptions {
     /** Restrict to one kind (denormalized index field). */
     kind?: 'prompt' | 'reply';
+    /** Omit posts placed in a space of this NSID type. Flat posts and other space types are kept. */
+    excludeSpaceType?: string;
     /** Page size. Default 20. */
     limit?: number;
     /** Cursor — post id to start after (exclusive). */

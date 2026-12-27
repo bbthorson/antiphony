@@ -25,7 +25,7 @@ And one plain HTTP media route:
 
 - **Audio playback proxy (`GET /api/v1/audio`)** — Streams stored audio bytes (with `Range` support and optional `?format=mp3` renditions): from a stable, non-expiring URL for public audio, and a signed URL expiring in an hour for audio in a space.
 
-`GET /xrpc/dev.antiphony.audio.listPosts` has two slices: by default the **viewer's own** posts (optionally filtered by `kind`), and with `?rootAuthor=<id>` the replies whose thread root that id authored — "replies addressed to X", the raw feed you'd compose an inbox from.
+`GET /xrpc/dev.antiphony.audio.listPosts` has two slices: by default the **viewer's own** posts (optionally filtered by `kind`), and with `?rootAuthor=<id>` the replies whose thread root that id authored — "replies addressed to X", the raw feed you'd compose an inbox from. Both slices accept an optional `?excludeSpaceType=<nsid>` to omit posts stored in spaces of that type while keeping flat posts and other space types.
 
 That's the whole public contract: Antiphony is a headless post store plus audio hygiene. There is no user/profile/handle surface — end-user identity and profile data belong to the calling application, and the acting actor's AT Protocol DID is asserted per request (`X-Antiphony-Acting-Actor-Did`), never registered.
 

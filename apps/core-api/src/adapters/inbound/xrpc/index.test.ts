@@ -1098,6 +1098,39 @@ describe('GET /xrpc/dev.antiphony.audio.listPosts', () => {
             cursorId: undefined,
         });
     });
+
+    it('forwards excludeSpaceType on both slices and rejects invalid NSIDs', async () => {
+        audioPostService.getPostsForAuthor.mockResolvedValueOnce([]);
+        const authorRes = await app().request(
+            '/xrpc/dev.antiphony.audio.listPosts?limit=5&kind=prompt&excludeSpaceType=audio.voxpop.space.private',
+            { headers: authHeaders() },
+        );
+        expect(authorRes.status).toBe(200);
+        expect(audioPostService.getPostsForAuthor).toHaveBeenCalledWith(TENANT_DID, 'u1', 'u1', {
+            limit: 5,
+            cursorId: undefined,
+            kind: 'prompt',
+            excludeSpaceType: 'audio.voxpop.space.private',
+        });
+
+        audioPostService.getRepliesByRootAuthor.mockResolvedValueOnce([]);
+        const rootRes = await app().request(
+            '/xrpc/dev.antiphony.audio.listPosts?rootAuthor=creator-1&limit=5&excludeSpaceType=audio.voxpop.space.private',
+            { headers: authHeaders() },
+        );
+        expect(rootRes.status).toBe(200);
+        expect(audioPostService.getRepliesByRootAuthor).toHaveBeenCalledWith(TENANT_DID, 'creator-1', 'u1', {
+            limit: 5,
+            cursorId: undefined,
+            excludeSpaceType: 'audio.voxpop.space.private',
+        });
+
+        const badRes = await app().request('/xrpc/dev.antiphony.audio.listPosts?excludeSpaceType=not-an-nsid', {
+            headers: authHeaders(),
+        });
+        expect(badRes.status).toBe(400);
+        expect((await badRes.json()).error).toBe('InvalidRequest');
+    });
 });
 
 // ---------------------------------------------------------------------------

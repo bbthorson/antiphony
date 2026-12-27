@@ -228,6 +228,59 @@ export function audioPostDependenciesContract(name: string, hooks: ContractHooks
                 expect(await listed(OTHER, 'author-1')).toEqual([]);
                 expect(await listed(TENANT, 'someone-else')).toEqual([]);
             });
+
+            it('excludes a single space type while keeping flat posts and other space types, paging cleanly', async () => {
+                const priv = { type: 'audio.voxpop.space.private', skey: 'priv-1' };
+                const priv2 = { type: 'audio.voxpop.space.private', skey: 'priv-2' };
+                const replies = { type: 'audio.voxpop.space.replies', skey: 'rep-1' };
+                await subject.seedSpace(TENANT, priv);
+                await subject.seedSpace(TENANT, priv2);
+                await subject.seedSpace(TENANT, replies);
+
+                await deps.savePost(
+                    post({ id: '3kprivprompt1', createdAt: day(10), space: { ...priv, authorSegment: AUTHORITY } }),
+                );
+                await deps.savePost(
+                    post({ id: '3kprivprompt2', createdAt: day(11), space: { ...priv2, authorSegment: AUTHORITY } }),
+                );
+                await deps.savePost(
+                    post({ id: '3krep0prompt1', createdAt: day(12), space: { ...replies, authorSegment: AUTHORITY } }),
+                );
+                await deps.savePost(
+                    reply('3kprivreply01', {
+                        authorId: 'author-1',
+                        createdAt: day(13),
+                        space: { ...priv, authorSegment: AUTHORITY },
+                    }),
+                );
+
+                const expectedPrompts = ['3krep0prompt1', ...[...ids].reverse()];
+                expect(
+                    await listed(TENANT, 'author-1', {
+                        kind: 'prompt',
+                        excludeSpaceType: 'audio.voxpop.space.private',
+                    }),
+                ).toEqual(expectedPrompts);
+
+                const first = await listed(TENANT, 'author-1', {
+                    kind: 'prompt',
+                    excludeSpaceType: 'audio.voxpop.space.private',
+                    limit: 2,
+                });
+                const second = await listed(TENANT, 'author-1', {
+                    kind: 'prompt',
+                    excludeSpaceType: 'audio.voxpop.space.private',
+                    limit: 2,
+                    cursorId: first[1],
+                });
+                const third = await listed(TENANT, 'author-1', {
+                    kind: 'prompt',
+                    excludeSpaceType: 'audio.voxpop.space.private',
+                    limit: 2,
+                    cursorId: second[1],
+                });
+                expect([...first, ...second, ...third]).toEqual(expectedPrompts);
+            });
         });
 
         describe('queryReplies', () => {
@@ -256,6 +309,40 @@ export function audioPostDependenciesContract(name: string, hooks: ContractHooks
 
                 const page = await deps.queryByRootAuthor(TENANT, 'author-1');
                 expect(page.map((p) => p.id)).toEqual(['3kreply2aaaa2', '3kreply2aaaa1']);
+            });
+
+            it('excludes a single space type while keeping flat and other-space replies, paging cleanly', async () => {
+                const priv = { type: 'audio.voxpop.space.private', skey: 'priv-r1' };
+                const replies = { type: 'audio.voxpop.space.replies', skey: 'rep-r1' };
+                await subject.seedSpace(TENANT, priv);
+                await subject.seedSpace(TENANT, replies);
+
+                await deps.savePost(reply('3krflat000001', { createdAt: day(1) }));
+                await deps.savePost(
+                    reply('3krpriv000001', { createdAt: day(2), space: { ...priv, authorSegment: AUTHORITY } }),
+                );
+                await deps.savePost(
+                    reply('3krpriv000002', { createdAt: day(3), space: { ...priv, authorSegment: AUTHORITY } }),
+                );
+                await deps.savePost(
+                    reply('3krspace00001', { createdAt: day(4), space: { ...replies, authorSegment: AUTHORITY } }),
+                );
+
+                const all = await deps.queryByRootAuthor(TENANT, 'author-1', {
+                    excludeSpaceType: 'audio.voxpop.space.private',
+                });
+                expect(all.map((p) => p.id)).toEqual(['3krspace00001', '3krflat000001']);
+
+                const first = await deps.queryByRootAuthor(TENANT, 'author-1', {
+                    excludeSpaceType: 'audio.voxpop.space.private',
+                    limit: 1,
+                });
+                const second = await deps.queryByRootAuthor(TENANT, 'author-1', {
+                    excludeSpaceType: 'audio.voxpop.space.private',
+                    limit: 1,
+                    cursorId: first[0].id,
+                });
+                expect([...first, ...second].map((p) => p.id)).toEqual(['3krspace00001', '3krflat000001']);
             });
         });
 

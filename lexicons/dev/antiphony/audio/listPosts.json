@@ -28,6 +28,11 @@
                     "rootAuthor": {
                         "type": "string",
                         "description": "Return replies addressed to this thread-root author instead of the acting actor's own posts."
+                    },
+                    "excludeSpaceType": {
+                        "type": "string",
+                        "format": "nsid",
+                        "description": "Omit posts stored in a space of this type (an NSID, e.g. `audio.voxpop.space.private`). Flat posts and posts in other space types are returned as usual. Applies to both the acting actor's posts and `rootAuthor`."
                     }
                 }
             },

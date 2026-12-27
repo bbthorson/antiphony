@@ -111,6 +111,7 @@ export const ListPostsQuerySchema = z.object({
     cursor: z.string().min(1).max(512).optional(),
     kind: PostKindSchema.optional(),
     rootAuthor: z.string().min(1).max(512).optional(),
+    excludeSpaceType: ScopedSpaceKeySchema.shape.type.optional(),
 });
 
 export const GetPlaybackUrlQuerySchema = z.object({
@@ -813,10 +814,11 @@ export function xrpcRoute(): Hono {
                 cursor: c.req.query('cursor'),
                 kind: c.req.query('kind'),
                 rootAuthor: c.req.query('rootAuthor'),
+                excludeSpaceType: c.req.query('excludeSpaceType'),
             });
             if (!parsed.ok) return parsed.response;
 
-            const { limit, cursor, kind, rootAuthor } = parsed.value;
+            const { limit, cursor, kind, rootAuthor, excludeSpaceType } = parsed.value;
             const originAppId = getOriginAppId(c);
             const uid = c.get('viewerUid')!;
             const { audioPostService } = servicesFor(c.env as Record<string, unknown> | undefined);
@@ -825,11 +827,13 @@ export function xrpcRoute(): Hono {
                 ? await audioPostService.getRepliesByRootAuthor(originAppId, rootAuthor, uid, {
                       limit,
                       cursorId: cursor,
+                      ...(excludeSpaceType ? { excludeSpaceType } : {}),
                   })
                 : await audioPostService.getPostsForAuthor(originAppId, uid, uid, {
                       limit,
                       cursorId: cursor,
                       kind,
+                      ...(excludeSpaceType ? { excludeSpaceType } : {}),
                   });
 
             const nextCursor =
