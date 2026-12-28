@@ -61,6 +61,7 @@ const SAMPLE_BY_FORMAT: Record<string, string> = {
  */
 const SAMPLE_BY_PARAM: Record<string, string> = {
     'dev.antiphony.audio.listRemotePosts space': 'at:space/did:plc:group0000000000000000000/audio.voxpop.space.replies/3kprompt',
+    'dev.antiphony.audio.getRemoteThread space': 'at:space/did:plc:group0000000000000000000/audio.voxpop.space.replies/3kprompt',
 };
 
 /** A query-string value the schema should accept for this parameter, and what it parses to. */

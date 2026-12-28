@@ -5,7 +5,7 @@
     "defs": {
         "main": {
             "type": "query",
-            "description": "Returns a cursor-paginated page of the calling tenant's registered remote posts whose `reply.root` is `root`, oldest first, with the root itself on the first page when it is a registered remote post. A root with no registered replies answers an empty list, not an error.",
+            "description": "Returns a cursor-paginated page of the calling tenant's registered remote posts whose `reply.root` is `root`, oldest first, with the root itself on the first page when it is a registered remote post. Without `space`, replies from every space (and flat replies) under `root` are returned, so a thread can span spaces; pass `space` to restrict replies to one space. A root with no registered replies answers an empty list, not an error.",
             "parameters": {
                 "type": "params",
                 "required": ["root"],
@@ -14,6 +14,10 @@
                         "type": "string",
                         "format": "at-uri",
                         "description": "The thread root's URI."
+                    },
+                    "space": {
+                        "type": "string",
+                        "description": "Only replies in this space, as a space URI: at:space/{authority}/{type}/{skey}. Without it, replies from every space (and flat replies) under `root` are returned."
                     },
                     "limit": {
                         "type": "integer",

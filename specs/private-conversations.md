@@ -1,6 +1,6 @@
 # Private conversations: two people carrying on from an answer
 
-**Status:** proposal, 2026-12-25. Nothing is built. Builds on [`spaces.md`](spaces.md),
+**Status:** proposal, 2026-12-25. Change A (§ 3.1, `space` filter on `dev.antiphony.audio.getRemoteThread`) is built in contract `0.12.10` (`@antiphony/client` `0.6.4`; legacy REST `/api/v1/remote-posts/thread` was already retired in favor of XRPC). Changes B–D are not built. Builds on [`spaces.md`](spaces.md),
 [`cross-repo-design.md`](cross-repo-design.md) § 3.2 and § 3.3, and
 [`audio-service-mode.md`](audio-service-mode.md).
 
@@ -137,7 +137,7 @@ If a second app needs group threads, that's the time to put them in Antiphony.
 
 | Step | What | For | Contract |
 | :--- | :--- | :--- | :--- |
-| 1 | Change A, and a docs note that a remote thread can span spaces | Bardcast | additive |
+| 1 | Change A, and a docs note that a remote thread can span spaces (**done 2026-12-27**, `0.12.10`, `@antiphony/client` `0.6.4`) | Bardcast | additive |
 | 2 | Changes B, C and D | Vox Pop | additive |
 | 3 | A docs page: "Carry on privately" | everyone | none |
 

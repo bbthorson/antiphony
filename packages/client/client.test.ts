@@ -67,6 +67,24 @@ describe('createAntiphonyClient', () => {
         expect(listUrl.searchParams.get('kind')).toBe('prompt');
         expect(listUrl.searchParams.get('cursor')).toBe('c1');
         expect(listUrl.searchParams.get('excludeSpaceType')).toBe('audio.voxpop.space.private');
+
+        await client.getRemoteThread({
+            root: 'at://did:plc:a/dev.antiphony.audio.post/1',
+            space: 'at:space/did:plc:a/game.bardcast.space.whisper/p1',
+            limit: 20,
+            cursor: 'c2',
+        });
+        const threadUrl = new URL(fetchMock.mock.calls[2][0] as string);
+        expect(threadUrl.pathname).toBe('/xrpc/dev.antiphony.audio.getRemoteThread');
+        expect(threadUrl.searchParams.get('root')).toBe('at://did:plc:a/dev.antiphony.audio.post/1');
+        expect(threadUrl.searchParams.get('space')).toBe('at:space/did:plc:a/game.bardcast.space.whisper/p1');
+        expect(threadUrl.searchParams.get('limit')).toBe('20');
+        expect(threadUrl.searchParams.get('cursor')).toBe('c2');
+
+        await client.getRemoteThread({ root: 'at://did:plc:a/dev.antiphony.audio.post/1' });
+        const bareThreadUrl = new URL(fetchMock.mock.calls[3][0] as string);
+        expect(bareThreadUrl.pathname).toBe('/xrpc/dev.antiphony.audio.getRemoteThread');
+        expect(bareThreadUrl.searchParams.has('space')).toBe(false);
     });
 
     it('serializes a repeated ids array and the acting actor on getPosts', async () => {

@@ -151,8 +151,13 @@ function fakeDeps(clock: { now: Date }) {
             ledger.set(key(o, u), { deletedAt: clock.now, reason });
             return true;
         },
-        async listThread(o, root, { limit }) {
-            const items = [...rows.values()].filter((r) => r.originAppId === o && r.record.reply?.root.uri === root);
+        async listThread(o, root, { limit, space }) {
+            const items = [...rows.values()].filter(
+                (r) =>
+                    r.originAppId === o &&
+                    r.record.reply?.root.uri === root &&
+                    (!space || (r.space !== null && sameSpace(r.space, space))),
+            );
             return { items: items.slice(0, limit), nextCursor: null };
         },
         async listRemotePosts(o, filter, { limit, after }) {
@@ -887,6 +892,36 @@ describe('RemotePostService', () => {
             expect(page.root?.uri).toBe(URI);
             expect(page.replies.map((x) => x.uri)).toEqual([replyUri]);
             expect((await service.thread(TENANT, URI, { limit: 50, cursor: 'x' })).root).toBeNull();
+        });
+
+        it('filters thread replies to a space while keeping the root and cross-space default', async () => {
+            const rootCid = r.publish(URI, audioRecord());
+            await service.register(TENANT, { uri: URI, cid: rootCid });
+
+            const flatReplyUri = `at://did:plc:zyxwvutsrqponmlkjihgfedc/dev.antiphony.audio.post/3kreply000001`;
+            const flatReply = audioRecord({ reply: { root: { uri: URI, cid: rootCid }, parent: { uri: URI, cid: rootCid } } });
+            await service.register(TENANT, { uri: flatReplyUri, cid: r.publish(flatReplyUri, flatReply) });
+
+            const spaceA = { authority: GROUP, type: 'game.bardcast.space.whisper', skey: 'player-a' };
+            const spaceB = { authority: GROUP, type: 'game.bardcast.space.whisper', skey: 'player-b' };
+            const replyA = `at:space/${GROUP}/${spaceA.type}/${spaceA.skey}/${DID}/dev.antiphony.audio.post/3kspacea00001`;
+            const replyB = `at:space/${GROUP}/${spaceB.type}/${spaceB.skey}/${DID}/dev.antiphony.audio.post/3kspaceb00001`;
+            const bytesA = new Uint8Array([...MP4, 1]);
+            const bytesB = new Uint8Array([...MP4, 2]);
+            const recA = audioRecord({ reply: { root: { uri: URI, cid: rootCid }, parent: { uri: URI, cid: rootCid } } }, bytesA);
+            const recB = audioRecord({ reply: { root: { uri: URI, cid: rootCid }, parent: { uri: URI, cid: rootCid } } }, bytesB);
+            f.stored.set(`${TENANT} ${bytesCid(bytesA)}`, { space: spaceA });
+            f.stored.set(`${TENANT} ${bytesCid(bytesB)}`, { space: spaceB });
+            await service.register(TENANT, { uri: replyA, cid: recordCid(recA), record: recA });
+            await service.register(TENANT, { uri: replyB, cid: recordCid(recB), record: recB });
+
+            const all = await service.thread(TENANT, URI, { limit: 50 });
+            expect(all.root?.uri).toBe(URI);
+            expect(all.replies.map((x) => x.uri)).toEqual([flatReplyUri, replyA, replyB]);
+
+            const filteredA = await service.thread(TENANT, URI, { limit: 50, space: spaceA });
+            expect(filteredA.root?.uri).toBe(URI);
+            expect(filteredA.replies.map((x) => x.uri)).toEqual([replyA]);
         });
     });
 

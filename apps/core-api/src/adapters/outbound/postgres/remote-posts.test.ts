@@ -138,6 +138,77 @@ describe('remote posts (migration 0006)', () => {
         expect(second.nextCursor).toBeNull();
     });
 
+    it('filters thread replies by space while keeping the root and cross-space default', async () => {
+        const rootCid = await publish(URI, MP4);
+        await service().register(TENANT, { uri: URI, cid: rootCid });
+
+        const group = 'did:plc:group0000000000000000000';
+        const spaceA = { authority: group, type: 'game.bardcast.space.whisper', skey: 'player-a' };
+        const spaceB = { authority: group, type: 'game.bardcast.space.whisper', skey: 'player-b' };
+        const emptySpace = { authority: group, type: 'game.bardcast.space.whisper', skey: 'empty' };
+
+        const registerSpacedReply = async (
+            space: typeof spaceA,
+            rkey: string,
+            bytes: Uint8Array,
+            createdAt: string,
+        ) => {
+            const uri = `at:space/${space.authority}/${space.type}/${space.skey}/${DID}/dev.antiphony.audio.post/${rkey}`;
+            const record = await audioRecord(bytes, {
+                createdAt,
+                reply: { root: { uri: URI, cid: rootCid }, parent: { uri: URI, cid: rootCid } },
+            });
+            const cid = await cidForRepoRecord(record);
+            const path = `blobs/${TENANT}/${await cidForBytes(bytes)}`;
+            await storage().uploadFile(bytes, path, 'audio/mp4', { metadata: blobSpaceMetadata(space) });
+            await service().register(TENANT, { uri, cid, record });
+            return uri;
+        };
+
+        const flatUri = `at://did:plc:zyxwvutsrqponmlkjihgfedc/dev.antiphony.audio.post/3kflat0000001`;
+        const flatCid = await publish(flatUri, MP4, {
+            createdAt: '2026-11-02T10:01:00.000Z',
+            reply: { root: { uri: URI, cid: rootCid }, parent: { uri: URI, cid: rootCid } },
+        });
+        await service().register(TENANT, { uri: flatUri, cid: flatCid });
+
+        const a1 = await registerSpacedReply(spaceA, '3kspacea00001', new Uint8Array([...MP4, 1]), '2026-11-02T10:02:00.000Z');
+        const b1 = await registerSpacedReply(spaceB, '3kspaceb00001', new Uint8Array([...MP4, 2]), '2026-11-02T10:03:00.000Z');
+        const a2 = await registerSpacedReply(spaceA, '3kspacea00002', new Uint8Array([...MP4, 3]), '2026-11-02T10:04:00.000Z');
+
+        // Without space: all replies across flat + Space A + Space B, oldest first.
+        const all = await service().thread(TENANT, URI, { limit: 10 });
+        expect(all.root?.uri).toBe(URI);
+        expect(all.replies.map((r) => r.uri)).toEqual([flatUri, a1, b1, a2]);
+
+        // Filtered to Space A: keeps root (unfiltered), returns only Space A replies.
+        const onlyA = await service().thread(TENANT, URI, { limit: 10, space: spaceA });
+        expect(onlyA.root?.uri).toBe(URI);
+        expect(onlyA.replies.map((r) => r.uri)).toEqual([a1, a2]);
+        expect(onlyA.nextCursor).toBeNull();
+
+        // Filtered to Space B: keeps root, returns only Space B reply.
+        const onlyB = await service().thread(TENANT, URI, { limit: 10, space: spaceB });
+        expect(onlyB.root?.uri).toBe(URI);
+        expect(onlyB.replies.map((r) => r.uri)).toEqual([b1]);
+
+        // Paginating within Space A.
+        const page1 = await service().thread(TENANT, URI, { limit: 1, space: spaceA });
+        expect(page1.root?.uri).toBe(URI);
+        expect(page1.replies.map((r) => r.uri)).toEqual([a1]);
+        expect(page1.nextCursor).toBe(a1);
+        const page2 = await service().thread(TENANT, URI, { limit: 1, space: spaceA, cursor: page1.nextCursor! });
+        expect(page2.root).toBeNull();
+        expect(page2.replies.map((r) => r.uri)).toEqual([a2]);
+        expect(page2.nextCursor).toBeNull();
+
+        // Empty space still returns the root with empty replies.
+        const empty = await service().thread(TENANT, URI, { limit: 10, space: emptySpace });
+        expect(empty.root?.uri).toBe(URI);
+        expect(empty.replies).toEqual([]);
+        expect(empty.nextCursor).toBeNull();
+    });
+
     it('deletes the row, its transcript and its audio, and keeps a content-free ledger row', async () => {
         const cid = await publish(URI, MP4);
         await service().register(TENANT, { uri: URI, cid });

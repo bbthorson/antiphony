@@ -50,6 +50,7 @@ export const GetRemotePostQuerySchema = z.object({
  */
 export const GetRemoteThreadQuerySchema = z.object({
     root: RemotePostUriSchema,
+    space: RemoteSpaceUriSchema.optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).max(512).optional(),
 });
@@ -121,11 +122,12 @@ export async function getRemotePost(env: Env, originAppId: string, uri: string):
 export async function getRemoteThread(
     env: Env,
     originAppId: string,
-    query: { root: string; limit?: number; cursor?: string },
+    query: { root: string; space?: string; limit?: number; cursor?: string },
 ): Promise<RemoteThreadView> {
     const service = servicesFor(env).remotePostService;
     const page = await service.thread(originAppId, query.root, {
         limit: query.limit ?? 50,
+        ...(query.space ? { space: parseRemoteSpaceUri(query.space) } : {}),
         ...(query.cursor ? { cursor: query.cursor } : {}),
     });
     const [root, replies] = await Promise.all([
