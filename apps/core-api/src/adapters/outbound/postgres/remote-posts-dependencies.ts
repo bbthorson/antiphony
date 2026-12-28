@@ -251,7 +251,7 @@ export function postgresRemotePostDependencies(
             return rows.length > 0;
         },
 
-        async listThread(originAppId, rootUri, { limit, cursor }) {
+        async listThread(originAppId, rootUri, { limit, cursor, space }) {
             // Oldest first, keyed on (created_at, uri). The cursor is the last
             // URI of the previous page; one that isn't this tenant's starts from
             // the top, as the other listings do.
@@ -262,13 +262,24 @@ export function postgresRemotePostDependencies(
                 )
                 select ${COLS} from remote_posts
                  where origin_app_id = $1 and reply_root_uri = $2
+                   and ($4::text is null
+                        or (space is not null
+                            and space ->> 'authority' = $4 and space ->> 'type' = $5 and space ->> 'skey' = $6))
                    and ($3::text is null
                         or not exists (select 1 from cursor)
                         or (created_at, uri) > (select created_at, uri from cursor))
                  order by created_at, uri
-                 limit $4
+                 limit $7
                 `,
-                [originAppId, rootUri, cursor ?? null, limit + 1],
+                [
+                    originAppId,
+                    rootUri,
+                    cursor ?? null,
+                    space?.authority ?? null,
+                    space?.type ?? null,
+                    space?.skey ?? null,
+                    limit + 1,
+                ],
             );
             const items = rows.slice(0, limit).map(toRow).filter((r): r is RemotePostRow => r !== null);
             return { items, nextCursor: rows.length > limit ? (rows[limit - 1]?.uri ?? null) : null };

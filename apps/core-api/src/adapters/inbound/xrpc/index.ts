@@ -524,6 +524,7 @@ export function xrpcRoute(): Hono {
         async (c) => {
             const parsed = parseInput(c, GetRemoteThreadQuerySchema, {
                 root: c.req.query('root'),
+                space: c.req.query('space'),
                 limit: c.req.query('limit'),
                 cursor: c.req.query('cursor'),
             });

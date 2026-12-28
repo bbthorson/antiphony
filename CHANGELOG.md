@@ -8,6 +8,18 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.10] — 2026-12-27
+
+### Added
+
+- **`space`** on `dev.antiphony.audio.getRemoteThread`: optional space URI
+  (`at:space/{authority}/{type}/{skey}`) that returns only replies in that space. Without it, a
+  remote thread can span spaces (including flat replies), preserving public-question + reply-space
+  threads. The `root` lookup itself is unfiltered so a root outside the reply space is still
+  returned on the first page.
+
+Additive, so patch. Carried by `@antiphony/client` `0.6.4`.
+
 ## [0.12.9] — 2026-12-27
 
 ### Added

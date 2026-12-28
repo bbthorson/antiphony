@@ -144,6 +144,7 @@ export interface ListRemotePostsParams {
 
 export interface GetRemoteThreadParams {
     root: string;
+    space?: string;
     limit?: number;
     cursor?: string;
 }
@@ -357,7 +358,11 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
         getRemotePost: (uri, opts) => query(XRPC_NSID.GetRemotePost, { uri }, opts),
         getRemotePosts: (uris, opts) => query(XRPC_NSID.GetRemotePosts, { uris }, opts),
         getRemoteThread: (params, opts) =>
-            query(XRPC_NSID.GetRemoteThread, { root: params.root, limit: params.limit, cursor: params.cursor }, opts),
+            query(
+                XRPC_NSID.GetRemoteThread,
+                { root: params.root, space: params.space, limit: params.limit, cursor: params.cursor },
+                opts,
+            ),
         listRemotePosts: (params, opts) =>
             query(
                 XRPC_NSID.ListRemotePosts,

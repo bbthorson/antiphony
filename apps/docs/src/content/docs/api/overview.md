@@ -99,7 +99,7 @@ Once registered, pass `authority: "<did>"` on `createPost`, `putSpace`/`getSpace
 A **remote post** is a `dev.antiphony.audio.post` record that lives in a repo Antiphony doesn't host (a person's PDS or a group's repo). Your app writes the record there, then registers it here; Antiphony copies and processes its audio, plays it, and drops its copy once the record is gone.
 
 - **Register:** `POST /xrpc/dev.antiphony.audio.registerPost` with `{ uri, cid, processing?, delegationToken?, record?, bytesFrom? }`.
-- **Read & list:** `getRemotePost`, `getRemotePosts` (up to 25 URIs), `listRemotePosts`, and `getRemoteThread`.
+- **Read & list:** `getRemotePost`, `getRemotePosts` (up to 25 URIs), `listRemotePosts`, and `getRemoteThread`. By default, `getRemoteThread` returns registered replies across every space (and flat replies) under `root`, so a thread can span spaces; pass `?space=at:space/{authority}/{type}/{skey}` to restrict replies to one space (important when private conversations point back to a shared question).
 - **Reprocess:** `POST /xrpc/dev.antiphony.audio.reprocessRemotePost`.
 - **Remove:** `POST /xrpc/dev.antiphony.audio.unregisterPost` (subsequent reads answer `410 RemotePostDeleted`).
 - **Space rechecks:** `POST /xrpc/dev.antiphony.audio.recheckRemoteSpace` with `{ space, delegationToken }` in response to `remote.recheck_requested` webhooks.

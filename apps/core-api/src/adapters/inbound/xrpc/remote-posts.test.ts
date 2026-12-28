@@ -268,6 +268,15 @@ describe('dev.antiphony.audio.getRemoteThread', () => {
         expect(remotePostService.thread).toHaveBeenCalledWith(TENANT_DID, URI, { limit: 10, cursor: 'abc' });
     });
 
+    it('passes a parsed space filter through when provided', async () => {
+        remotePostService.thread.mockResolvedValue({ root: row(URI), replies: [row(URI_2)], nextCursor: null });
+        const res = await get(root(`&space=${encodeURIComponent(SPACE_URI)}`));
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ root: { uri: URI }, replies: [{ uri: URI_2 }] });
+        expect(remotePostService.thread).toHaveBeenCalledWith(TENANT_DID, URI, { limit: 50, space: SPACE });
+    });
+
     it('answers an empty page, not an error, for a root with no registered replies', async () => {
         remotePostService.thread.mockResolvedValue({ root: null, replies: [], nextCursor: null });
         const res = await get(root());
@@ -278,6 +287,7 @@ describe('dev.antiphony.audio.getRemoteThread', () => {
     it.each([
         ['no root', THREAD],
         ['a root that is not at://', `${THREAD}?root=https%3A%2F%2Fexample.com`],
+        ['a space that is not a space URI', root(`&space=${encodeURIComponent(URI)}`)],
         ['a limit over 100', root('&limit=101')],
         ['a limit of zero', root('&limit=0')],
         ['an empty cursor', root('&cursor=')],
