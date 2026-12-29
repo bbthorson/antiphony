@@ -8,6 +8,25 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.11] — 2026-12-29
+
+### Added
+
+- **Hosted replies to registered remote prompts** on `dev.antiphony.audio.createPost`: when
+  `reply.parent.uri` is not a hosted post, Antiphony checks `remote_posts` for the calling tenant
+  and accepts a flat public remote prompt (`space === null`, `kind === 'prompt'`) with matching
+  `cid` and `reply.root === reply.parent`. Accepts optional tenant-asserted **`rootAuthorId`**
+  (defaulting to the remote post's `repoDid`) to populate `posts.root_author_id` so
+  `listPosts?rootAuthor=` and branch reply gating work as for hosted prompts. Refuses remote space
+  records and remote replies, `rootAuthorId` on prompts or blank, and `rootAuthorId` values that
+  disagree with a hosted parent's root author.
+- **`parentUri`** on `dev.antiphony.audio.getThread`: optional AT URI alternative to `id`
+  (tenant-authenticated only; pass exactly one of `id` or `parentUri`). Resolves a hosted parent
+  (`parent`) or a registered remote parent (`remoteParent`) and returns its direct hosted replies
+  queried by `reply_parent_uri`.
+
+Additive, so patch. Carried by `@antiphony/shared` `0.20.3` and `@antiphony/client` `0.6.5`.
+
 ## [0.12.10] — 2026-12-27
 
 ### Added

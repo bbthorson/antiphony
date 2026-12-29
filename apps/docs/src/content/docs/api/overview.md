@@ -100,6 +100,7 @@ A **remote post** is a `dev.antiphony.audio.post` record that lives in a repo An
 
 - **Register:** `POST /xrpc/dev.antiphony.audio.registerPost` with `{ uri, cid, processing?, delegationToken?, record?, bytesFrom? }`.
 - **Read & list:** `getRemotePost`, `getRemotePosts` (up to 25 URIs), `listRemotePosts`, and `getRemoteThread`. By default, `getRemoteThread` returns registered replies across every space (and flat replies) under `root`, so a thread can span spaces; pass `?space=at:space/{authority}/{type}/{skey}` to restrict replies to one space (important when private conversations point back to a shared question).
+- **Hosted replies to remote prompts:** `dev.antiphony.audio.createPost` accepts a registered flat public remote prompt (`space === null`, `kind === 'prompt'`) as `reply.parent` (with `reply.root` matching `reply.parent`) and an optional tenant-asserted `rootAuthorId` (defaulting to the remote post's `repoDid`) so `listPosts?rootAuthor=` and branch reply gating work as for hosted prompts. Read those hosted replies with `dev.antiphony.audio.getThread?parentUri=<at-uri>` (tenant-authenticated only; returns `remoteParent` for a remote post or `parent` for a hosted post).
 - **Reprocess:** `POST /xrpc/dev.antiphony.audio.reprocessRemotePost`.
 - **Remove:** `POST /xrpc/dev.antiphony.audio.unregisterPost` (subsequent reads answer `410 RemotePostDeleted`).
 - **Space rechecks:** `POST /xrpc/dev.antiphony.audio.recheckRemoteSpace` with `{ space, delegationToken }` in response to `remote.recheck_requested` webhooks.

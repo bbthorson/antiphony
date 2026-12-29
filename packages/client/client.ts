@@ -88,16 +88,33 @@ export interface CallOptions {
     signal?: AbortSignal;
 }
 
-export interface GetThreadParams {
+export interface GetThreadByIdParams {
     id: string;
+    parentUri?: never;
     limit?: number;
     cursor?: string;
 }
+
+export interface GetThreadByParentUriParams {
+    parentUri: string;
+    id?: never;
+    limit?: number;
+    cursor?: string;
+}
+
+export type GetThreadParams = GetThreadByIdParams | GetThreadByParentUriParams;
 
 export interface ThreadPage {
     parent: AudioPostView;
     replies: AudioPostView[];
     cursor: string | null;
+}
+
+export interface ParentUriThreadPage {
+    parent?: AudioPostView;
+    remoteParent?: RemotePostView;
+    replies: AudioPostView[];
+    cursor?: string | null;
 }
 
 export interface ListPostsParams {
@@ -162,7 +179,9 @@ export interface AntiphonyClient {
      * in request order. Missing, deleted and other tenants' posts are left out.
      */
     getPosts(ids: string[], opts?: CallOptions): Promise<PostsView>;
-    getThread(params: GetThreadParams, opts?: CallOptions): Promise<ThreadPage>;
+    getThread(params: GetThreadByIdParams, opts?: CallOptions): Promise<ThreadPage>;
+    getThread(params: GetThreadByParentUriParams, opts?: CallOptions): Promise<ParentUriThreadPage>;
+    getThread(params: GetThreadParams, opts?: CallOptions): Promise<ThreadPage | ParentUriThreadPage>;
     listPosts(params?: ListPostsParams, opts?: CallOptions): Promise<PostListView>;
     getPlaybackUrl(cid: string, opts?: CallOptions): Promise<{ url: string }>;
     /**
@@ -296,11 +315,26 @@ export function createAntiphonyClient(config: AntiphonyClientConfig): AntiphonyC
         return parseResponse<T>(res);
     }
 
+    function getThread(params: GetThreadByIdParams, opts?: CallOptions): Promise<ThreadPage>;
+    function getThread(params: GetThreadByParentUriParams, opts?: CallOptions): Promise<ParentUriThreadPage>;
+    function getThread(params: GetThreadParams, opts?: CallOptions): Promise<ThreadPage | ParentUriThreadPage>;
+    function getThread(params: GetThreadParams, opts?: CallOptions): Promise<ThreadPage | ParentUriThreadPage> {
+        return query(
+            XRPC_NSID.GetThread,
+            {
+                id: params.id,
+                parentUri: params.parentUri,
+                limit: params.limit,
+                cursor: params.cursor,
+            },
+            opts,
+        );
+    }
+
     return {
         getPost: (id, opts) => query(XRPC_NSID.GetPost, { id }, opts),
         getPosts: (ids, opts) => query(XRPC_NSID.GetPosts, { ids }, opts),
-        getThread: (params, opts) =>
-            query(XRPC_NSID.GetThread, { id: params.id, limit: params.limit, cursor: params.cursor }, opts),
+        getThread,
         listPosts: (params, opts) =>
             query(
                 XRPC_NSID.ListPosts,

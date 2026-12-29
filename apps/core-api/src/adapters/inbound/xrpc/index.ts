@@ -19,12 +19,15 @@ import { ServiceError } from 'shared/errors';
 import {
     RecheckRemoteSpaceRequestSchema,
     RegisterRemotePostRequestSchema,
+    RemotePostUriSchema,
     ReprocessRemotePostRequestSchema,
     UnregisterRemotePostRequestSchema,
 } from 'shared/types/remote-posts';
 import { RegisterTenantRequestSchema } from 'shared/types/tenants';
 import { RedriveProcessingRequestSchema } from 'shared/types/processing-health';
-import { postUriOf } from '@antiphony/core/services/audio-posts';
+import { parsePostUri, postUriOf } from '@antiphony/core/services/audio-posts';
+import { normalizeAtUri } from '@antiphony/core/services/space-uri';
+import { REMOTE_POST_DELETED, REMOTE_POST_NOT_FOUND } from '@antiphony/core/services/remote-posts';
 import { rateLimit, RATE_LIMITS, actingActorKey, readCallerKey } from '../../../middleware/rate-limit.js';
 import {
     markTenantRegistered,
@@ -101,7 +104,8 @@ export const GetPostQuerySchema = z.object({
 });
 
 export const GetThreadQuerySchema = z.object({
-    id: z.string().min(1).max(512),
+    id: z.string().min(1).max(512).optional(),
+    parentUri: RemotePostUriSchema.optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
     cursor: z.string().min(1).max(512).optional(),
 });
@@ -292,28 +296,95 @@ export function xrpcRoute(): Hono {
         async (c) => {
             const parsed = parseInput(c, GetThreadQuerySchema, {
                 id: c.req.query('id'),
+                parentUri: c.req.query('parentUri'),
                 limit: c.req.query('limit'),
                 cursor: c.req.query('cursor'),
             });
             if (!parsed.ok) return parsed.response;
 
-            const { id, limit, cursor } = parsed.value;
+            const { id, parentUri, limit, cursor } = parsed.value;
+            if ((id === undefined) === (parentUri === undefined)) {
+                return c.json(xrpcError('InvalidRequest', 'Provide exactly one of `id` or `parentUri`'), 400);
+            }
+
             const env = c.env as Record<string, unknown> | undefined;
             const services = servicesFor(env);
             const originAppId = c.get('originAppId');
 
+            if (parentUri !== undefined) {
+                if (!originAppId) {
+                    return c.json(xrpcError('AuthenticationRequired', '`parentUri` requires tenant authentication'), 401);
+                }
+                const viewerUid = c.get('viewerUid');
+                const hostedParent = await services.audioPostService.getPostViewByUri(originAppId, parentUri, viewerUid);
+                if (hostedParent) {
+                    const replies = await services.audioPostService.getReplies(originAppId, hostedParent.uri, viewerUid, {
+                        limit,
+                        cursorId: cursor,
+                    });
+                    const nextCursor =
+                        replies.length > 0 && replies.length === limit
+                            ? rkeyFromUri(replies[replies.length - 1].uri)
+                            : undefined;
+                    return c.json({
+                        parent: hostedParent,
+                        replies,
+                        ...(nextCursor ? { cursor: nextCursor } : {}),
+                    });
+                }
+
+                const parsedUri = parsePostUri(parentUri);
+                if (parsedUri) {
+                    const deletedHosted = await services.postDeletionService?.getDeletedPost(originAppId, parsedUri.id);
+                    if (deletedHosted && normalizeAtUri(deletedHosted.uri) === parentUri) {
+                        return c.json(xrpcError('PostDeleted', `Post deleted: ${parentUri}`), 410);
+                    }
+                }
+
+                let remoteRow;
+                try {
+                    remoteRow = await services.remotePostService.get(originAppId, parentUri);
+                } catch (err) {
+                    if (err instanceof ServiceError && err.code === REMOTE_POST_DELETED) {
+                        return c.json(xrpcError('PostDeleted', `Post deleted: ${parentUri}`), 410);
+                    }
+                    if (err instanceof ServiceError && err.code === REMOTE_POST_NOT_FOUND) {
+                        return c.json(xrpcError('RecordNotFound', `Post not found: ${parentUri}`), 404);
+                    }
+                    throw err;
+                }
+
+                const [[remoteParent], replies] = await Promise.all([
+                    services.remotePostService.hydrate(originAppId, [remoteRow]),
+                    services.audioPostService.getReplies(originAppId, parentUri, viewerUid, {
+                        limit,
+                        cursorId: cursor,
+                    }),
+                ]);
+                const nextCursor =
+                    replies.length > 0 && replies.length === limit
+                        ? rkeyFromUri(replies[replies.length - 1].uri)
+                        : undefined;
+                return c.json({
+                    ...(remoteParent ? { remoteParent } : {}),
+                    replies,
+                    ...(nextCursor ? { cursor: nextCursor } : {}),
+                });
+            }
+
+            const postId = id!;
             if (originAppId) {
                 const viewerUid = c.get('viewerUid');
                 // Resolve the parent first, for the same two reasons as the REST
                 // thread route: the reply query keys on the parent's `at://` uri,
                 // and a missing parent must read as 404 rather than an empty list.
-                const parent = await services.audioPostService.getPostView(originAppId, id, viewerUid);
+                const parent = await services.audioPostService.getPostView(originAppId, postId, viewerUid);
                 if (!parent) {
-                    const deleted = await services.postDeletionService?.getDeletedPost(originAppId, id);
+                    const deleted = await services.postDeletionService?.getDeletedPost(originAppId, postId);
                     if (deleted) {
-                        return c.json(xrpcError('PostDeleted', `Post deleted: ${id}`), 410);
+                        return c.json(xrpcError('PostDeleted', `Post deleted: ${postId}`), 410);
                     }
-                    return c.json(xrpcError('RecordNotFound', `Post not found: ${id}`), 404);
+                    return c.json(xrpcError('RecordNotFound', `Post not found: ${postId}`), 404);
                 }
 
                 const replies = await services.audioPostService.getReplies(originAppId, parent.uri, viewerUid, {
@@ -334,13 +405,13 @@ export function xrpcRoute(): Hono {
             }
 
             // Public or ATProto inter-service caller: flat parent + flat replies only.
-            const parentRecord = await services.audioPostService.getPublicPostRecord(id);
+            const parentRecord = await services.audioPostService.getPublicPostRecord(postId);
             if (!parentRecord) {
-                return c.json(xrpcError('RecordNotFound', `Post not found: ${id}`), 404);
+                return c.json(xrpcError('RecordNotFound', `Post not found: ${postId}`), 404);
             }
             const parent = await services.audioPostService.hydratePublicPost(parentRecord);
             if (!parent) {
-                return c.json(xrpcError('RecordNotFound', `Post not found: ${id}`), 404);
+                return c.json(xrpcError('RecordNotFound', `Post not found: ${postId}`), 404);
             }
             const replies = await services.audioPostService.getPublicReplies(parentRecord.originAppId, parent.uri, {
                 limit,
@@ -635,7 +706,7 @@ export function xrpcRoute(): Hono {
                         return { created: false, response: parsed.response };
                     }
 
-                    const { text, title, embed, reply, langs, selfLabels, processing, space, spaceAuthor, authority } = parsed.value;
+                    const { text, title, embed, reply, rootAuthorId, langs, selfLabels, processing, space, spaceAuthor, authority } = parsed.value;
                     const originAppId = getOriginAppId(c);
                     const initialProcessing = resolveInitialProcessing(originAppId, processing);
 
@@ -647,6 +718,7 @@ export function xrpcRoute(): Hono {
                         title,
                         embed,
                         reply,
+                        rootAuthorId,
                         langs,
                         selfLabels,
                         processing: initialProcessing,

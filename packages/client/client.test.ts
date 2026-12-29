@@ -87,6 +87,42 @@ describe('createAntiphonyClient', () => {
         expect(bareThreadUrl.searchParams.has('space')).toBe(false);
     });
 
+    it('serializes parentUri or id on getThread and sends rootAuthorId on createPost', async () => {
+        const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ replies: [] })));
+        const client = createAntiphonyClient({
+            baseUrl: 'https://api.antiphony.dev',
+            signServiceAuth: async () => 'jwt',
+            fetch: fetchMock,
+        });
+
+        await client.getThread({
+            parentUri: 'at://did:plc:creator/dev.antiphony.audio.post/3kprompt1',
+            limit: 15,
+            cursor: 'r1',
+        });
+        const byUri = new URL(fetchMock.mock.calls[0][0] as string);
+        expect(byUri.pathname).toBe('/xrpc/dev.antiphony.audio.getThread');
+        expect(byUri.searchParams.get('parentUri')).toBe('at://did:plc:creator/dev.antiphony.audio.post/3kprompt1');
+        expect(byUri.searchParams.has('id')).toBe(false);
+        expect(byUri.searchParams.get('limit')).toBe('15');
+        expect(byUri.searchParams.get('cursor')).toBe('r1');
+
+        await client.getThread({ id: '3kprompt1' });
+        const byId = new URL(fetchMock.mock.calls[1][0] as string);
+        expect(byId.pathname).toBe('/xrpc/dev.antiphony.audio.getThread');
+        expect(byId.searchParams.get('id')).toBe('3kprompt1');
+        expect(byId.searchParams.has('parentUri')).toBe(false);
+
+        const ref = { uri: 'at://did:plc:creator/dev.antiphony.audio.post/3kprompt1', cid: 'bafyremote1' };
+        await client.createPost({ text: 'reply', reply: { root: ref, parent: ref }, rootAuthorId: 'creator-uid' });
+        const [, init] = fetchMock.mock.calls[2] as [string, RequestInit];
+        expect(JSON.parse(init.body as string)).toMatchObject({
+            text: 'reply',
+            reply: { root: ref, parent: ref },
+            rootAuthorId: 'creator-uid',
+        });
+    });
+
     it('serializes a repeated ids array and the acting actor on getPosts', async () => {
         const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonRes({ posts: [] })));
         const client = createAntiphonyClient({

@@ -6,6 +6,7 @@ import type {
     AudioPostDependencies,
     AudioPostQueryOptions,
     AudioPostThreadOptions,
+    RemoteParentPost,
 } from '../ports/audio-posts-dependencies';
 
 /**
@@ -22,6 +23,8 @@ import type {
 export interface InMemoryAudioPostDependencies extends AudioPostDependencies {
     /** Stored posts, keyed by id: as in Postgres, an id belongs to one tenant. */
     readonly posts: Map<string, AudioPostRecord>;
+    /** Registered remote posts available as reply parents, keyed by `${originAppId} ${uri}`. */
+    readonly remoteParents: Map<string, RemoteParentPost>;
     /** Spaces that exist, as `spaceKeyOf` writes them. */
     readonly spaces: Set<string>;
     /** Stored blobs and their space, as `{originAppId}/{cid}`; null is public. */
@@ -66,6 +69,7 @@ export function inMemoryAudioPostDependencies(
     overrides: Partial<AudioPostDependencies> = {},
 ): InMemoryAudioPostDependencies {
     const posts = new Map<string, AudioPostRecord>();
+    const remoteParents = new Map<string, RemoteParentPost>();
     const spaces = new Set<string>();
     const blobs = new Map<string, ScopedSpaceKey | null>();
     const authorities = new Set<string>();
@@ -76,6 +80,7 @@ export function inMemoryAudioPostDependencies(
 
     const deps: InMemoryAudioPostDependencies = {
         posts,
+        remoteParents,
         spaces,
         blobs,
         authorities,
@@ -117,6 +122,12 @@ export function inMemoryAudioPostDependencies(
             if (!id?.trim()) return null;
             const found = posts.get(id);
             return found && found.originAppId === originAppId ? clone(found) : null;
+        },
+
+        async getRemoteParentByUri(originAppId, uri) {
+            if (!originAppId?.trim() || !uri?.trim()) return null;
+            const found = remoteParents.get(`${originAppId} ${uri}`);
+            return found ? structuredClone(found) : null;
         },
 
         async getPostsByIds(originAppId, ids) {

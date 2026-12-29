@@ -36,6 +36,17 @@ export interface AudioPostThreadOptions {
     cursorId?: string;
 }
 
+/** Minimal view of a registered remote post, for `resolveReplyBranch` when a hosted reply targets a remote prompt. */
+export interface RemoteParentPost {
+    uri: string;
+    cid: string;
+    /** The DID whose repo holds the record. */
+    repoDid: string;
+    kind: 'prompt' | 'reply';
+    /** True when the remote post lives in a space (`space !== null`). */
+    inSpace: boolean;
+}
+
 export interface AudioPostDependencies {
     /**
      * Generate a new unique post id without creating the document. The id is the
@@ -77,6 +88,13 @@ export interface AudioPostDependencies {
      * post is missing OR belongs to a different origin app (tenancy isolation).
      */
     getPostById(originAppId: string, id: string): Promise<AudioPostRecord | null>;
+
+    /**
+     * Look up a registered remote post by URI, scoped to `originAppId`, for
+     * hosted replies whose parent lives in `remote_posts`. Returns null when
+     * absent or registered only by another tenant.
+     */
+    getRemoteParentByUri?(originAppId: string, uri: string): Promise<RemoteParentPost | null>;
 
     /**
      * Fetch several posts by id, scoped to `originAppId`, in one read. Answers

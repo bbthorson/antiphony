@@ -279,6 +279,32 @@ describe('CreateAudioPostRequest codec', () => {
     it('rejects a completely empty post (no text, no embed)', () => {
         expect(() => CreateAudioPostRequestSchema.parse({ text: '   ' })).toThrow();
     });
+
+    it('accepts rootAuthorId on a reply', () => {
+        const parsed = CreateAudioPostRequestSchema.parse({
+            embed: AUDIO_EMBED,
+            reply: { root: STRONGREF, parent: STRONGREF },
+            rootAuthorId: 'user-root-1',
+        });
+        expect(parsed.rootAuthorId).toBe('user-root-1');
+    });
+
+    it('rejects rootAuthorId on a prompt', () => {
+        expect(() => CreateAudioPostRequestSchema.parse({
+            text: 'a prompt',
+            rootAuthorId: 'user-root-1',
+        })).toThrow(/rootAuthorId/);
+    });
+
+    it('rejects empty or whitespace-only rootAuthorId on a reply', () => {
+        for (const rootAuthorId of ['', '   ']) {
+            expect(() => CreateAudioPostRequestSchema.parse({
+                embed: AUDIO_EMBED,
+                reply: { root: STRONGREF, parent: STRONGREF },
+                rootAuthorId,
+            })).toThrow();
+        }
+    });
 });
 
 describe('cross-field invariants (Gemini #680)', () => {

@@ -346,5 +346,137 @@ describe('postgresAudioPostDependencies', () => {
             expect(read?.processing?.updatedAt).toBeDefined();
         });
     });
+
+    describe('getRemoteParentByUri & remote-prompt replies (0.12.11)', () => {
+        const CREATOR_DID = 'did:plc:creator0000000000000000';
+        const PROMPT_URI = `at://${CREATOR_DID}/dev.antiphony.audio.post/3kremoteprompt1`;
+        const REPLY_URI = `at://${CREATOR_DID}/dev.antiphony.audio.post/3kremotereply1`;
+        const SPACE_URI = `at:space/${CREATOR_DID}/game.bardcast.space.campaign/c1/${CREATOR_DID}/dev.antiphony.audio.post/3kspace1`;
+
+        async function insertRemote(opts: {
+            originAppId?: string;
+            uri: string;
+            cid: string;
+            rkey: string;
+            repoDid?: string;
+            space?: { authority: string; type: string; skey: string } | null;
+            replyRootUri?: string;
+            text?: string;
+        }) {
+            const record: Record<string, unknown> = {
+                $type: 'dev.antiphony.audio.post',
+                text: opts.text ?? 'remote prompt',
+                createdAt: '2026-08-01T00:00:00.000Z',
+                ...(opts.replyRootUri
+                    ? {
+                          reply: {
+                              root: { uri: opts.replyRootUri, cid: 'bafyroot' },
+                              parent: { uri: opts.replyRootUri, cid: 'bafyroot' },
+                          },
+                      }
+                    : {}),
+            };
+            await db.query(
+                `insert into remote_posts (origin_app_id, uri, cid, repo_did, collection, rkey, record, blob_cid, mime_type, size, blob_private, created_at, space, verified)
+                 values ($1, $2, $3, $4, 'dev.antiphony.audio.post', $5, $6::jsonb, 'bafkreiaudio', 'audio/mpeg', 100, $7, $8, $9::jsonb, $10)`,
+                [
+                    opts.originAppId ?? 'vox-pop',
+                    opts.uri,
+                    opts.cid,
+                    opts.repoDid ?? CREATOR_DID,
+                    opts.rkey,
+                    JSON.stringify(record),
+                    Boolean(opts.space),
+                    '2026-08-01T00:00:00.000Z',
+                    opts.space ? JSON.stringify(opts.space) : null,
+                    opts.space ? 'pushed' : 'fetched',
+                ],
+            );
+        }
+
+        it('reads flat prompt, remote reply, and space record metadata, and scopes by tenant', async () => {
+            await insertRemote({ uri: PROMPT_URI, cid: 'bafyprompt', rkey: '3kremoteprompt1' });
+            await insertRemote({
+                uri: REPLY_URI,
+                cid: 'bafyreply',
+                rkey: '3kremotereply1',
+                replyRootUri: PROMPT_URI,
+            });
+            await insertRemote({
+                uri: SPACE_URI,
+                cid: 'bafyspace',
+                rkey: '3kspace1',
+                space: { authority: CREATOR_DID, type: 'game.bardcast.space.campaign', skey: 'c1' },
+            });
+
+            await expect(deps.getRemoteParentByUri!('vox-pop', PROMPT_URI)).resolves.toEqual({
+                uri: PROMPT_URI,
+                cid: 'bafyprompt',
+                repoDid: CREATOR_DID,
+                kind: 'prompt',
+                inSpace: false,
+            });
+            await expect(deps.getRemoteParentByUri!('vox-pop', REPLY_URI)).resolves.toEqual({
+                uri: REPLY_URI,
+                cid: 'bafyreply',
+                repoDid: CREATOR_DID,
+                kind: 'reply',
+                inSpace: false,
+            });
+            await expect(deps.getRemoteParentByUri!('vox-pop', SPACE_URI)).resolves.toEqual({
+                uri: SPACE_URI,
+                cid: 'bafyspace',
+                repoDid: CREATOR_DID,
+                kind: 'prompt',
+                inSpace: true,
+            });
+            await expect(deps.getRemoteParentByUri!('other-app', PROMPT_URI)).resolves.toBeNull();
+            await expect(deps.getRemoteParentByUri!('vox-pop', `at://${CREATOR_DID}/dev.antiphony.audio.post/missing`)).resolves.toBeNull();
+        });
+
+        it('stores hosted reply-space replies to a remote prompt and serves queryByRootAuthor, queryReplies, and Turn 2', async () => {
+            await insertRemote({ uri: PROMPT_URI, cid: 'bafyprompt', rkey: '3kremoteprompt1' });
+            const { postgresSpaceDependencies } = await import('./space-dependencies.js');
+            const { AudioPostService, buildPostUri } = await import('@antiphony/core/services/audio-posts');
+
+            const space = { type: 'audio.voxpop.space.replies', skey: '3kremoteprompt1' };
+            await postgresSpaceDependencies(db).putSpace({
+                originAppId: 'vox-pop',
+                key: space,
+                readPolicy: 'managing-app',
+                writePolicy: 'managing-app',
+            });
+
+            const service = new AudioPostService(deps);
+            const ref = { uri: PROMPT_URI, cid: 'bafyprompt' };
+            const turn1 = await service.createPost({
+                originAppId: 'vox-pop',
+                authorId: 'responder-1',
+                text: 'first reply',
+                reply: { root: ref, parent: ref },
+                rootAuthorId: 'creator-uid',
+                space,
+            });
+
+            const byRootAuthor = await deps.queryByRootAuthor('vox-pop', 'creator-uid');
+            expect(byRootAuthor.map((r) => r.id)).toEqual([turn1.id]);
+
+            const threadReplies = await deps.queryReplies('vox-pop', PROMPT_URI);
+            expect(threadReplies.map((r) => r.id)).toEqual([turn1.id]);
+
+            const turn1Ref = {
+                uri: buildPostUri('did:web:example.com', turn1.id, turn1.space),
+                cid: turn1.cid,
+            };
+            const turn2 = await service.createPost({
+                originAppId: 'vox-pop',
+                authorId: 'creator-uid',
+                text: 'follow-up',
+                reply: { root: ref, parent: turn1Ref },
+            });
+            expect(turn2.rootAuthorId).toBe('creator-uid');
+            expect(turn2.space).toEqual({ ...space, authorSegment: 'did:web:example.com' });
+        });
+    });
 });
 

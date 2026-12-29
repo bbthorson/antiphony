@@ -19,6 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const audioPostService = {
     createPost: vi.fn(),
     getPostView: vi.fn(),
+    getPostViewByUri: vi.fn(),
     getPostViews: vi.fn(),
     getReplies: vi.fn(),
     getPostsForAuthor: vi.fn(),
@@ -27,6 +28,10 @@ const audioPostService = {
     hydratePublicPost: vi.fn(),
     getPublicReplies: vi.fn(),
     setProcessing: vi.fn(),
+};
+const remotePostService = {
+    get: vi.fn(),
+    hydrate: vi.fn(),
 };
 const postDeletionService = {
     deletePost: vi.fn(),
@@ -77,6 +82,8 @@ const getBlobSpace = vi.fn();
 let rateLimitVerdict: 'under' | 'over' = 'under';
 const rateLimitKeys: string[] = [];
 
+import { ServiceError } from 'shared/errors';
+import { REMOTE_POST_DELETED, REMOTE_POST_NOT_FOUND } from '@antiphony/core/services/remote-posts';
 import type { AtprotoServiceAuthResult } from '../../../lib/atproto-service-auth.js';
 import { configureServiceIdentity } from '../../../lib/testing/service-identity.js';
 
@@ -101,6 +108,7 @@ vi.mock('../../../lib/atproto-service-auth.js', async (importOriginal) => ({
 vi.mock('../../../composition.js', () => ({
     servicesFor: () => ({
         audioPostService,
+        remotePostService,
         postDeletionService,
         spaceService,
         didRegistryService,
@@ -447,6 +455,134 @@ describe('dev.antiphony.audio.getThread', () => {
         expect(res.status).toBe(400);
         expect((await res.json()).error).toBe('InvalidRequest');
     });
+
+    it('400s when neither or both of id and parentUri are provided', async () => {
+        const neither = await app().request('/xrpc/dev.antiphony.audio.getThread', { headers: anonHeaders() });
+        expect(neither.status).toBe(400);
+        expect((await neither.json()).error).toBe('InvalidRequest');
+
+        const both = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?id=p1&parentUri=${encodeURIComponent(VIEW.uri)}`,
+            { headers: anonHeaders() },
+        );
+        expect(both.status).toBe(400);
+        expect((await both.json()).error).toBe('InvalidRequest');
+    });
+
+    it('401s when parentUri is requested without tenant authentication', async () => {
+        const remoteUri = 'at://did:plc:creator0000000000000000/dev.antiphony.audio.post/3kremote1';
+        const res = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?parentUri=${encodeURIComponent(remoteUri)}`,
+        );
+        expect(res.status).toBe(401);
+        expect((await res.json()).error).toBe('AuthenticationRequired');
+    });
+
+    it('returns remoteParent and hosted replies for a registered remote parentUri', async () => {
+        const remoteUri = 'at://did:plc:creator0000000000000000/dev.antiphony.audio.post/3kremote1';
+        const remoteRow = { uri: remoteUri, cid: 'bafyremote' };
+        const remoteView = { uri: remoteUri, cid: 'bafyremote', kind: 'prompt' };
+        audioPostService.getPostViewByUri.mockResolvedValueOnce(null);
+        postDeletionService.getDeletedPost.mockResolvedValueOnce(null);
+        remotePostService.get.mockResolvedValueOnce(remoteRow);
+        remotePostService.hydrate.mockResolvedValueOnce([remoteView]);
+        audioPostService.getReplies.mockResolvedValueOnce([asView(REPLY)!]);
+
+        const res = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?parentUri=${encodeURIComponent(remoteUri)}&limit=1`,
+            { headers: anonHeaders() },
+        );
+
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.remoteParent).toEqual(remoteView);
+        expect(body.parent).toBeUndefined();
+        expect(body.replies).toHaveLength(1);
+        expect(body.cursor).toBe('r1');
+        expect(audioPostService.getReplies).toHaveBeenCalledWith(TENANT_DID, remoteUri, null, {
+            limit: 1,
+            cursorId: undefined,
+        });
+    });
+
+    it('returns parent and replies when parentUri resolves to a hosted post', async () => {
+        audioPostService.getPostViewByUri.mockResolvedValueOnce(asView(VIEW));
+        audioPostService.getReplies.mockResolvedValueOnce([asView(REPLY)!]);
+
+        const res = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?parentUri=${encodeURIComponent(VIEW.uri)}`,
+            { headers: anonHeaders() },
+        );
+
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.parent.uri).toBe(VIEW.uri);
+        expect(body.remoteParent).toBeUndefined();
+        expect(body.replies).toHaveLength(1);
+        expect(remotePostService.get).not.toHaveBeenCalled();
+    });
+
+    it('does not let a deleted hosted post with a colliding rkey shadow a remote parentUri', async () => {
+        const remoteUri = 'at://did:plc:creator0000000000000000/dev.antiphony.audio.post/same-rkey';
+        const remoteView = { uri: remoteUri, cid: 'bafyremote', kind: 'prompt' };
+        audioPostService.getPostViewByUri.mockResolvedValueOnce(null);
+        postDeletionService.getDeletedPost.mockResolvedValueOnce({
+            postId: 'same-rkey',
+            uri: `at://${TENANT_DID}/dev.antiphony.audio.post/same-rkey`,
+            deletedAt: new Date(),
+        });
+        remotePostService.get.mockResolvedValueOnce({ uri: remoteUri });
+        remotePostService.hydrate.mockResolvedValueOnce([remoteView]);
+        audioPostService.getReplies.mockResolvedValueOnce([]);
+
+        const res = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?parentUri=${encodeURIComponent(remoteUri)}`,
+            { headers: anonHeaders() },
+        );
+
+        expect(res.status).toBe(200);
+        expect((await res.json()).remoteParent).toEqual(remoteView);
+    });
+
+    it('410s with PostDeleted when hosted parentUri matches deleted_posts or remote post is deleted, and 404s when missing', async () => {
+        // Exact hosted deleted URI match
+        audioPostService.getPostViewByUri.mockResolvedValueOnce(null);
+        postDeletionService.getDeletedPost.mockResolvedValueOnce({
+            postId: 'gone-uri',
+            uri: `at://${TENANT_DID}/dev.antiphony.audio.post/gone-uri`,
+            deletedAt: new Date(),
+        });
+        const hostedDeleted = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?parentUri=${encodeURIComponent(`at://${TENANT_DID}/dev.antiphony.audio.post/gone-uri`)}`,
+            { headers: anonHeaders() },
+        );
+        expect(hostedDeleted.status).toBe(410);
+        expect((await hostedDeleted.json()).error).toBe('PostDeleted');
+
+        // Deleted remote post
+        const remoteUri = 'at://did:plc:creator0000000000000000/dev.antiphony.audio.post/gone-remote';
+        audioPostService.getPostViewByUri.mockResolvedValueOnce(null);
+        postDeletionService.getDeletedPost.mockResolvedValueOnce(null);
+        remotePostService.get.mockRejectedValueOnce(new ServiceError('removed', 410, undefined, REMOTE_POST_DELETED));
+        const remoteDeleted = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?parentUri=${encodeURIComponent(remoteUri)}`,
+            { headers: anonHeaders() },
+        );
+        expect(remoteDeleted.status).toBe(410);
+        expect((await remoteDeleted.json()).error).toBe('PostDeleted');
+
+        // Missing remote post
+        const missingUri = 'at://did:plc:creator0000000000000000/dev.antiphony.audio.post/missing';
+        audioPostService.getPostViewByUri.mockResolvedValueOnce(null);
+        postDeletionService.getDeletedPost.mockResolvedValueOnce(null);
+        remotePostService.get.mockRejectedValueOnce(new ServiceError('missing', 404, undefined, REMOTE_POST_NOT_FOUND));
+        const missing = await app().request(
+            `/xrpc/dev.antiphony.audio.getThread?parentUri=${encodeURIComponent(missingUri)}`,
+            { headers: anonHeaders() },
+        );
+        expect(missing.status).toBe(404);
+        expect((await missing.json()).error).toBe('RecordNotFound');
+    });
 });
 
 // ---------------------------------------------------------------------------
@@ -715,6 +851,36 @@ describe('dev.antiphony.audio.createPost', () => {
         expect((await res.json()).uri).toBe(
             'at:space/did:web:test-app.example/audio.voxpop.space.replies/root/did:web:test-app.example/dev.antiphony.audio.post/r1',
         );
+    });
+
+    it('passes rootAuthorId through on a reply and 400s when supplied on a prompt', async () => {
+        vi.mocked(audioPostService.createPost).mockResolvedValueOnce({
+            id: 'r-remote',
+            cid: 'bafyreplyremote',
+        } as Awaited<ReturnType<typeof audioPostService.createPost>>);
+        const remoteRef = { uri: 'at://did:plc:creator0000000000000000/dev.antiphony.audio.post/3kremote1', cid: 'bafyremote1' };
+
+        const ok = await app().request('/xrpc/dev.antiphony.audio.createPost', {
+            method: 'POST',
+            headers: authHeaders({ 'content-type': 'application/json' }),
+            body: JSON.stringify({
+                text: 'replying to remote prompt',
+                reply: { root: remoteRef, parent: remoteRef },
+                rootAuthorId: 'creator-uid',
+            }),
+        });
+        expect(ok.status).toBe(200);
+        expect(audioPostService.createPost).toHaveBeenCalledWith(
+            expect.objectContaining({ rootAuthorId: 'creator-uid', reply: { root: remoteRef, parent: remoteRef } }),
+        );
+
+        const bad = await app().request('/xrpc/dev.antiphony.audio.createPost', {
+            method: 'POST',
+            headers: authHeaders({ 'content-type': 'application/json' }),
+            body: JSON.stringify({ text: 'a prompt', rootAuthorId: 'creator-uid' }),
+        });
+        expect(bad.status).toBe(400);
+        expect((await bad.json()).error).toBe('InvalidRequest');
     });
 
     it("passes spaceAuthor and the acting actor's DID through, and answers with the member's segment", async () => {

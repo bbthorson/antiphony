@@ -5,14 +5,18 @@
     "defs": {
         "main": {
             "type": "query",
-            "description": "Returns the parent post and a cursor-paginated page of its direct replies, oldest first. A missing parent is an error rather than an empty page, so a caller can tell 'no replies yet' from 'no such post'.",
+            "description": "Returns the parent post and a cursor-paginated page of its direct replies, oldest first. Pass either `id` (hosted record key) or `parentUri` (AT URI of a hosted post or a registered remote post; tenant-authenticated only), not both. A missing parent is an error rather than an empty page, so a caller can tell 'no replies yet' from 'no such post'.",
             "parameters": {
                 "type": "params",
-                "required": ["id"],
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "Record key of the parent post."
+                        "description": "Record key of a hosted parent post. Pass either `id` or `parentUri`, not both."
+                    },
+                    "parentUri": {
+                        "type": "string",
+                        "format": "at-uri",
+                        "description": "AT URI of the parent post (a hosted post or a registered remote post in the calling tenant). Tenant-authenticated only. Pass either `id` or `parentUri`, not both."
                     },
                     "limit": {
                         "type": "integer",
@@ -31,12 +35,17 @@
                 "encoding": "application/json",
                 "schema": {
                     "type": "object",
-                    "required": ["parent", "replies"],
+                    "required": ["replies"],
                     "properties": {
                         "parent": {
                             "type": "ref",
                             "ref": "dev.antiphony.audio.defs#postView",
-                            "description": "The post the replies answer."
+                            "description": "The hosted post the replies answer, when queried by `id` or when `parentUri` resolves to a hosted post."
+                        },
+                        "remoteParent": {
+                            "type": "ref",
+                            "ref": "dev.antiphony.audio.defs#remotePostView",
+                            "description": "The registered remote post the replies answer, when `parentUri` resolves to a remote post."
                         },
                         "replies": {
                             "type": "array",
@@ -55,8 +64,16 @@
             },
             "errors": [
                 {
+                    "name": "InvalidRequest",
+                    "description": "Neither or both of `id` and `parentUri` were provided, or a query parameter failed validation."
+                },
+                {
+                    "name": "AuthenticationRequired",
+                    "description": "`parentUri` requires tenant authentication."
+                },
+                {
                     "name": "RecordNotFound",
-                    "description": "No parent post with this key in the caller's tenancy."
+                    "description": "No parent post with this key or URI in the caller's tenancy."
                 },
                 {
                     "name": "PostDeleted",

@@ -60,6 +60,14 @@ export interface CreateAudioPostInput {
     /** Present ⇒ this post is a reply (StrongRef root + parent). */
     reply?: ReplyRef;
     /**
+     * Optional tenant-asserted opaque author id for the thread root when
+     * replying to a registered remote prompt (whose record has no hosted
+     * `authorId`). Defaults to the remote post's `repoDid` when omitted.
+     * Refused on prompts or when it disagrees with a hosted parent's root
+     * author. Storage-layer only — never enters `canonicalPostRecord` / CID.
+     */
+    rootAuthorId?: string;
+    /**
      * The space to create the post in (specs/spaces.md). A reply to a post in a
      * space is created in that space, and naming any other is refused; a reply
      * to a flat post may name a space. Absent ⇒ a flat, public post, or the
@@ -328,11 +336,15 @@ export class AudioPostService {
     async createPost(input: CreateAudioPostInput): Promise<AudioPostRecord> {
         const kind: AudioPostRecord['kind'] = input.reply ? 'reply' : 'prompt';
 
+        if (!input.reply && input.rootAuthorId !== undefined) {
+            throw new ValidationError('rootAuthorId is only valid on replies');
+        }
+
         // Reply gating: resolve the parent to authorize the reply and derive
         // the branch metadata (participant pair + rootAuthorId recipient facet).
         // Prompts have no parent, so they skip this.
         const branch = input.reply
-            ? await this.resolveReplyBranch(input.originAppId, input.authorId, input.reply)
+            ? await this.resolveReplyBranch(input.originAppId, input.authorId, input.reply, input.rootAuthorId)
             : undefined;
         const authority = this.authorityFor(input, branch);
         // Writing under another DID needs it registered to this tenant, with
@@ -508,12 +520,12 @@ export class AudioPostService {
      */
     private authorityFor(
         input: CreateAudioPostInput,
-        branch: { authority?: string } | undefined,
+        branch: { authority?: string; remoteParent?: boolean } | undefined,
     ): string | undefined {
         const appDid = this.deps.getAppDid(input.originAppId);
         const named = input.authority === appDid ? undefined : input.authority;
         if (named !== undefined && !isValidDid(named)) throw new ValidationError(`Invalid authority (must be a DID): ${named}`);
-        if (branch) {
+        if (branch && !branch.remoteParent) {
             if (input.authority !== undefined && named !== branch.authority) {
                 throw new ValidationError("A reply has its parent's authority; it can't name another");
             }
@@ -598,7 +610,8 @@ export class AudioPostService {
         originAppId: string,
         authorId: string,
         reply: ReplyRef,
-    ): Promise<{ participants: string[]; rootAuthorId: string; space?: SpacePlacement; authority?: string }> {
+        rootAuthorId?: string,
+    ): Promise<{ participants: string[]; rootAuthorId: string; space?: SpacePlacement; authority?: string; remoteParent?: boolean }> {
         const getAppDid = (id: string) => this.deps.getAppDid(id);
         const parsed = parsePostUri(reply.parent.uri);
         const parent = parsed ? await this.deps.getPostById(originAppId, parsed.id) : null;
@@ -606,16 +619,51 @@ export class AudioPostService {
         // under a different authority, or a different (or missing) space, is a
         // forged reference, and is treated exactly like a missing parent. The
         // lookup above is tenant-scoped, so another tenant's post never matches.
-        if (!parent || parsed?.authority !== authorityOf(parent, getAppDid) || !samePlacement(parsed?.space, parent.space)) {
-            throw new NotFoundError('Parent post not found');
+        const hostedParent =
+            parsed && parent && parsed.authority === authorityOf(parent, getAppDid) && samePlacement(parsed.space, parent.space)
+                ? parent
+                : null;
+
+        if (!hostedParent) {
+            const remote = this.deps.getRemoteParentByUri
+                ? await this.deps.getRemoteParentByUri(originAppId, reply.parent.uri)
+                : null;
+            if (!remote) {
+                throw new NotFoundError('Parent post not found');
+            }
+            if (remote.inSpace) {
+                throw new ValidationError('Hosted replies can only target a flat public remote prompt, not a remote space record');
+            }
+            if (remote.kind !== 'prompt') {
+                throw new ValidationError('Hosted replies can only target a remote prompt, not a remote reply');
+            }
+            if (reply.parent.cid !== remote.cid) {
+                throw new ReplyCidMismatchError("reply.parent.cid doesn't match the parent post's CID");
+            }
+            if (reply.root.uri !== remote.uri) {
+                throw new ValidationError("reply.root must name the thread's root post");
+            }
+            if (reply.root.cid !== remote.cid) {
+                throw new ReplyCidMismatchError("reply.root.cid doesn't match the root post's CID");
+            }
+            if (rootAuthorId !== undefined && !rootAuthorId.trim()) {
+                throw new ValidationError('rootAuthorId must not be blank');
+            }
+            const resolvedRootAuthorId = rootAuthorId ?? remote.repoDid;
+            return {
+                participants: Array.from(new Set([resolvedRootAuthorId, authorId])),
+                rootAuthorId: resolvedRootAuthorId,
+                remoteParent: true,
+            };
         }
-        if (reply.parent.cid !== parent.cid) {
+
+        if (reply.parent.cid !== hostedParent.cid) {
             throw new ReplyCidMismatchError("reply.parent.cid doesn't match the parent post's CID");
         }
         const threadRoot =
-            parent.kind === 'prompt'
-                ? { uri: postUriOf(parent, getAppDid), cid: parent.cid }
-                : parent.reply?.root;
+            hostedParent.kind === 'prompt'
+                ? { uri: postUriOf(hostedParent, getAppDid), cid: hostedParent.cid }
+                : hostedParent.reply?.root;
         if (!threadRoot) throw new Error('Invariant: reply parent is missing its reply.root StrongRef');
         // A reply recorded before 2026-11-24 holds its root in the alpha-era
         // space form; the caller's must be in the current one.
@@ -625,16 +673,19 @@ export class AudioPostService {
         if (reply.root.cid !== threadRoot.cid) {
             throw new ReplyCidMismatchError("reply.root.cid doesn't match the root post's CID");
         }
-        const space = parent.space;
-        const authority = parent.authority;
+        const space = hostedParent.space;
+        const authority = hostedParent.authority;
 
-        if (parent.kind === 'prompt') {
+        if (hostedParent.kind === 'prompt') {
+            if (rootAuthorId !== undefined && rootAuthorId !== hostedParent.authorId) {
+                throw new ValidationError("rootAuthorId doesn't match the hosted parent's author");
+            }
             // Top-level reply: the audience answers the call. Deduped so a
             // creator replying to their own prompt collapses to a single id.
             // The prompt is the thread root, so its author is the recipient.
             return {
-                participants: Array.from(new Set([parent.authorId, authorId])),
-                rootAuthorId: parent.authorId,
+                participants: Array.from(new Set([hostedParent.authorId, authorId])),
+                rootAuthorId: hostedParent.authorId,
                 ...(space ? { space } : {}),
                 ...(authority !== undefined ? { authority } : {}),
             };
@@ -642,19 +693,22 @@ export class AudioPostService {
 
         // Reply to a reply: participant-only. Inherit the established pair AND
         // the root-author facet from the parent branch.
-        const participants = parent.threadParticipants ?? [parent.authorId];
+        const participants = hostedParent.threadParticipants ?? [hostedParent.authorId];
         if (!participants.includes(authorId)) {
             throw new ForbiddenError('Only the thread participants can reply here');
         }
         // The record schema requires `rootAuthorId` on every reply, so a reply
         // parent read back through `getPostById` always carries it. Assert the
         // invariant at this type boundary rather than substitute a wrong id.
-        if (parent.rootAuthorId === undefined) {
+        if (hostedParent.rootAuthorId === undefined) {
             throw new Error('Invariant: reply parent is missing its rootAuthorId facet');
+        }
+        if (rootAuthorId !== undefined && rootAuthorId !== hostedParent.rootAuthorId) {
+            throw new ValidationError("rootAuthorId doesn't match the thread's root author");
         }
         return {
             participants,
-            rootAuthorId: parent.rootAuthorId,
+            rootAuthorId: hostedParent.rootAuthorId,
             ...(space ? { space } : {}),
             ...(authority !== undefined ? { authority } : {}),
         };
@@ -671,6 +725,30 @@ export class AudioPostService {
     ): Promise<AudioPostView | null> {
         const record = await this.deps.getPostById(originAppId, id);
         if (!record) return null;
+        const [view] = await this.hydrateAudioPosts([record], viewerUid);
+        return view ?? null;
+    }
+
+    /**
+     * Fetch a single hydrated post view by its canonical AT URI, scoped to
+     * `originAppId`. Verifies the parsed authority and space placement match the
+     * stored record so a colliding rkey under another DID returns null.
+     */
+    async getPostViewByUri(
+        originAppId: string,
+        uri: string,
+        viewerUid: string | null,
+    ): Promise<AudioPostView | null> {
+        const parsed = parsePostUri(uri);
+        if (!parsed) return null;
+        const record = await this.deps.getPostById(originAppId, parsed.id);
+        if (
+            !record ||
+            parsed.authority !== authorityOf(record, (id) => this.deps.getAppDid(id)) ||
+            !samePlacement(parsed.space, record.space)
+        ) {
+            return null;
+        }
         const [view] = await this.hydrateAudioPosts([record], viewerUid);
         return view ?? null;
     }

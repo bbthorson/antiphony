@@ -665,7 +665,7 @@ const NOT_COMPARED: Record<string, string> = {
     'dev.antiphony.tenant.listDids#main:parameters': PARAMS_ELSEWHERE,
     'dev.antiphony.tenant.unregisterDid#main:output': '`{ deleted }` boolean built by the handler; no Zod schema',
     'dev.antiphony.audio.getThread#main:output':
-        '`{ parent, replies, cursor }` assembled by the handler; parent and replies are defs#postView, compared above',
+        '`{ parent, remoteParent, replies, cursor }` assembled by the handler; parent and replies are defs#postView and remoteParent is defs#remotePostView, compared above',
     'dev.antiphony.audio.getPlaybackUrl#main:output': '`{ url }` built by the handler; no Zod schema',
     'dev.antiphony.embed.recordWithAudio#main': 'no API path accepts or emits it yet, so no Zod schema exists to compare',
     'dev.antiphony.embed.recordWithAudio#view': 'no API path accepts or emits it yet, so no Zod schema exists to compare',

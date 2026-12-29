@@ -588,3 +588,269 @@ describe('posts under a registered authority (did-plc-and-multi-did-tenancy.md Â
         expect(refTo(reply).uri).toBe(`at:space/${TABLE}/${REPLIES.type}/${REPLIES.skey}/${TABLE}/dev.antiphony.audio.post/${reply.id}`);
     });
 });
+
+describe('hosted replies to registered remote prompts (0.12.11)', () => {
+    const CREATOR_DID = 'did:plc:creator0000000000000000';
+    const TABLE = 'did:plc:abcdefghijklmnopqrstuvwx';
+    const UNREGISTERED = 'did:plc:zyxwvutsrqponmlkjihgfedc';
+    const REPLIES = { type: 'audio.voxpop.space.replies', skey: '3kremoteprompt1' };
+    const REMOTE_URI = `at://${CREATOR_DID}/dev.antiphony.audio.post/3kremoteprompt1`;
+    const REMOTE_CID = 'bafyreiremoteprompt1';
+    const REMOTE_REF = { uri: REMOTE_URI, cid: REMOTE_CID };
+
+    let deps: ReturnType<typeof makeDeps>;
+    let svc: AudioPostService;
+    beforeEach(() => {
+        deps = makeDeps();
+        deps.authorities.add(`bardcast/${TABLE}`);
+        deps.spaces.add(`bardcast/${REPLIES.type}/${REPLIES.skey}`);
+        deps.spaces.add(`bardcast@${TABLE}/${REPLIES.type}/${REPLIES.skey}`);
+        deps.remoteParents.set(`bardcast ${REMOTE_URI}`, {
+            uri: REMOTE_URI,
+            cid: REMOTE_CID,
+            repoDid: CREATOR_DID,
+            kind: 'prompt',
+            inSpace: false,
+        });
+        svc = new AudioPostService(deps);
+    });
+
+    it('accepts flat and reply-space replies with tenant-asserted rootAuthorId, keeps it out of the CID, and gates Turn 2', async () => {
+        const flatReply = await svc.createPost(
+            input({
+                authorId: 'responder-1',
+                text: 'first answer',
+                reply: { root: REMOTE_REF, parent: REMOTE_REF },
+                rootAuthorId: 'creator-uid',
+            }),
+        );
+        expect(flatReply.rootAuthorId).toBe('creator-uid');
+        expect([...(flatReply.threadParticipants ?? [])].sort()).toEqual(['creator-uid', 'responder-1']);
+        expect(flatReply.space).toBeUndefined();
+        expect(flatReply.authority).toBeUndefined();
+        const canonical = vi.mocked(deps.cidForRecord).mock.calls[0]![0];
+        expect(canonical).not.toHaveProperty('rootAuthorId');
+
+        const spaceReply = await svc.createPost(
+            input({
+                authorId: 'responder-2',
+                text: 'private answer',
+                reply: { root: REMOTE_REF, parent: REMOTE_REF },
+                rootAuthorId: 'creator-uid',
+                space: REPLIES,
+            }),
+        );
+        expect(spaceReply.rootAuthorId).toBe('creator-uid');
+        expect(spaceReply.space).toEqual({ ...REPLIES, authorSegment: APP });
+
+        // Turn 2: creator (rootAuthorId) can continue the branch; stranger gets 403.
+        const spaceReplyRef = { uri: buildPostUri(APP, spaceReply.id, spaceReply.space), cid: spaceReply.cid };
+        const turn2 = await svc.createPost(
+            input({
+                authorId: 'creator-uid',
+                text: 'thanks!',
+                reply: { root: REMOTE_REF, parent: spaceReplyRef },
+            }),
+        );
+        expect(turn2.rootAuthorId).toBe('creator-uid');
+        expect(turn2.space).toEqual({ ...REPLIES, authorSegment: APP });
+
+        await expect(
+            svc.createPost(
+                input({
+                    authorId: 'stranger',
+                    text: 'intrude',
+                    reply: { root: REMOTE_REF, parent: spaceReplyRef },
+                }),
+            ),
+        ).rejects.toMatchObject({ status: 403 });
+    });
+
+    it('defaults rootAuthorId to repoDid when omitted and dedupes self-replies', async () => {
+        const reply = await svc.createPost(
+            input({
+                authorId: CREATOR_DID,
+                text: 'self follow-up',
+                reply: { root: REMOTE_REF, parent: REMOTE_REF },
+            }),
+        );
+        expect(reply.rootAuthorId).toBe(CREATOR_DID);
+        expect(reply.threadParticipants).toEqual([CREATOR_DID]);
+    });
+
+    it('allows a reply to a remote prompt to name a registered tenant authority and refuses an unregistered one', async () => {
+        const underTable = await svc.createPost(
+            input({
+                authorId: 'responder-1',
+                text: 'org-scoped reply',
+                reply: { root: REMOTE_REF, parent: REMOTE_REF },
+                authority: TABLE,
+                space: REPLIES,
+            }),
+        );
+        expect(underTable.authority).toBe(TABLE);
+        expect(underTable.space).toEqual({ ...REPLIES, authorSegment: TABLE });
+
+        await expect(
+            svc.createPost(
+                input({
+                    authorId: 'responder-1',
+                    text: 'bad authority',
+                    reply: { root: REMOTE_REF, parent: REMOTE_REF },
+                    authority: UNREGISTERED,
+                }),
+            ),
+        ).rejects.toMatchObject({ status: 400, code: 'AUTHORITY_NOT_REGISTERED' });
+    });
+
+    it('resolves to the remote prompt when a hosted post shares the same rkey under a different DID', async () => {
+        const hosted = await svc.createPost(input({ authorId: 'hosted-author' }));
+        // Re-key the hosted post to collide with the remote prompt's rkey.
+        deps.posts.delete(hosted.id);
+        deps.posts.set('3kremoteprompt1', { ...hosted, id: '3kremoteprompt1' });
+
+        const reply = await svc.createPost(
+            input({
+                authorId: 'responder-1',
+                text: 'answering remote, not hosted',
+                reply: { root: REMOTE_REF, parent: REMOTE_REF },
+                rootAuthorId: 'remote-owner',
+            }),
+        );
+        expect(reply.rootAuthorId).toBe('remote-owner');
+        expect(reply.reply?.parent.uri).toBe(REMOTE_URI);
+    });
+
+    it('refuses invalid remote parents, mismatched CIDs/roots, cross-tenant remote posts, and invalid rootAuthorId', async () => {
+        // Unregistered / missing
+        const missing = { uri: `at://${CREATOR_DID}/dev.antiphony.audio.post/3kmissing1`, cid: 'bafymiss' };
+        await expect(
+            svc.createPost(input({ authorId: 'r', text: 'x', reply: { root: missing, parent: missing } })),
+        ).rejects.toMatchObject({ status: 404 });
+
+        // Registered only by another tenant
+        const otherTenantUri = `at://${CREATOR_DID}/dev.antiphony.audio.post/3kothertenant`;
+        deps.remoteParents.set(`vox-pop ${otherTenantUri}`, {
+            uri: otherTenantUri,
+            cid: 'bafyother',
+            repoDid: CREATOR_DID,
+            kind: 'prompt',
+            inSpace: false,
+        });
+        await expect(
+            svc.createPost(
+                input({
+                    authorId: 'r',
+                    text: 'x',
+                    reply: { root: { uri: otherTenantUri, cid: 'bafyother' }, parent: { uri: otherTenantUri, cid: 'bafyother' } },
+                }),
+            ),
+        ).rejects.toMatchObject({ status: 404 });
+
+        // Remote space record
+        const spaceUri = `at:space/${CREATOR_DID}/game.bardcast.space.campaign/c1/${CREATOR_DID}/dev.antiphony.audio.post/3kspace1`;
+        deps.remoteParents.set(`bardcast ${spaceUri}`, {
+            uri: spaceUri,
+            cid: 'bafyspace',
+            repoDid: CREATOR_DID,
+            kind: 'prompt',
+            inSpace: true,
+        });
+        await expect(
+            svc.createPost(
+                input({ authorId: 'r', text: 'x', reply: { root: { uri: spaceUri, cid: 'bafyspace' }, parent: { uri: spaceUri, cid: 'bafyspace' } } }),
+            ),
+        ).rejects.toMatchObject({ status: 400 });
+
+        // Remote reply
+        const remoteReplyUri = `at://${CREATOR_DID}/dev.antiphony.audio.post/3kremotereply1`;
+        deps.remoteParents.set(`bardcast ${remoteReplyUri}`, {
+            uri: remoteReplyUri,
+            cid: 'bafyrreply',
+            repoDid: CREATOR_DID,
+            kind: 'reply',
+            inSpace: false,
+        });
+        await expect(
+            svc.createPost(
+                input({
+                    authorId: 'r',
+                    text: 'x',
+                    reply: {
+                        root: { uri: remoteReplyUri, cid: 'bafyrreply' },
+                        parent: { uri: remoteReplyUri, cid: 'bafyrreply' },
+                    },
+                }),
+            ),
+        ).rejects.toMatchObject({ status: 400 });
+
+        // Parent CID mismatch
+        await expect(
+            svc.createPost(
+                input({ authorId: 'r', text: 'x', reply: { root: REMOTE_REF, parent: { ...REMOTE_REF, cid: 'bafywrong' } } }),
+            ),
+        ).rejects.toMatchObject({ status: 400, code: 'REPLY_CID_MISMATCH' });
+
+        // Root URI != parent URI
+        const otherRoot = { uri: `at://${CREATOR_DID}/dev.antiphony.audio.post/3kotherroot`, cid: REMOTE_CID };
+        await expect(
+            svc.createPost(input({ authorId: 'r', text: 'x', reply: { root: otherRoot, parent: REMOTE_REF } })),
+        ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+
+        // Root CID mismatch
+        await expect(
+            svc.createPost(
+                input({ authorId: 'r', text: 'x', reply: { root: { ...REMOTE_REF, cid: 'bafywrongroot' }, parent: REMOTE_REF } }),
+            ),
+        ).rejects.toMatchObject({ status: 400, code: 'REPLY_CID_MISMATCH' });
+
+        // rootAuthorId on a prompt
+        await expect(svc.createPost(input({ rootAuthorId: 'creator-uid' }))).rejects.toMatchObject({ status: 400 });
+
+        // Blank rootAuthorId
+        await expect(
+            svc.createPost(input({ authorId: 'r', text: 'x', reply: { root: REMOTE_REF, parent: REMOTE_REF }, rootAuthorId: '   ' })),
+        ).rejects.toMatchObject({ status: 400 });
+
+        // Disagreeing rootAuthorId on a hosted prompt and hosted reply
+        const hostedPrompt = await svc.createPost(input({ authorId: 'creator' }));
+        const hostedRef = { uri: buildPostUri(APP, hostedPrompt.id), cid: hostedPrompt.cid };
+        await expect(
+            svc.createPost(
+                input({ authorId: 'r', text: 'x', reply: { root: hostedRef, parent: hostedRef }, rootAuthorId: 'wrong-owner' }),
+            ),
+        ).rejects.toMatchObject({ status: 400 });
+
+        const hostedReply = await svc.createPost(input({ authorId: 'r', text: 'ok', reply: { root: hostedRef, parent: hostedRef } }));
+        const hostedReplyRef = { uri: buildPostUri(APP, hostedReply.id), cid: hostedReply.cid };
+        await expect(
+            svc.createPost(
+                input({ authorId: 'creator', text: 'x', reply: { root: hostedRef, parent: hostedReplyRef }, rootAuthorId: 'wrong-owner' }),
+            ),
+        ).rejects.toMatchObject({ status: 400 });
+    });
+});
+
+describe('getPostViewByUri', () => {
+    let deps: ReturnType<typeof makeDeps>;
+    let svc: AudioPostService;
+    beforeEach(() => {
+        deps = makeDeps();
+        deps.spaces.add(`bardcast/${CAMPAIGN.type}/${CAMPAIGN.skey}`);
+        svc = new AudioPostService(deps);
+    });
+
+    it('returns the hydrated view for matching flat and space URIs, and null on mismatches or other tenants', async () => {
+        const flat = await svc.createPost(input({ authorId: 'creator' }));
+        const flatUri = buildPostUri(APP, flat.id);
+        expect((await svc.getPostViewByUri('bardcast', flatUri, 'viewer'))?.uri).toBe(flatUri);
+        expect(await svc.getPostViewByUri('bardcast', buildPostUri('did:plc:other0000000000000000', flat.id), 'viewer')).toBeNull();
+        expect(await svc.getPostViewByUri('vox-pop', flatUri, 'viewer')).toBeNull();
+        expect(await svc.getPostViewByUri('bardcast', 'not-a-uri', 'viewer')).toBeNull();
+
+        const placed = await svc.createPost(input({ authorId: 'creator', space: { type: CAMPAIGN.type, skey: CAMPAIGN.skey } }));
+        const spaceUri = buildPostUri(APP, placed.id, placed.space);
+        expect((await svc.getPostViewByUri('bardcast', spaceUri, 'viewer'))?.uri).toBe(spaceUri);
+        expect(await svc.getPostViewByUri('bardcast', buildPostUri(APP, placed.id), 'viewer')).toBeNull();
+    });
+});
