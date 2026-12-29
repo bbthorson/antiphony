@@ -1,6 +1,6 @@
 # Private conversations: two people carrying on from an answer
 
-**Status:** proposal, 2026-12-25. Change A (§ 3.1, `space` filter on `dev.antiphony.audio.getRemoteThread`) is built in contract `0.12.10` (`@antiphony/client` `0.6.4`; legacy REST `/api/v1/remote-posts/thread` was already retired in favor of XRPC). Changes B–D are not built. Builds on [`spaces.md`](spaces.md),
+**Status:** proposal, 2026-12-25 (updated 2026-12-29 with § 8 standing 1:1 voice spaces). Change A (§ 3.1, `space` filter on `dev.antiphony.audio.getRemoteThread`) is built in contract `0.12.10` (`@antiphony/client` `0.6.4`; legacy REST `/api/v1/remote-posts/thread` was already retired in favor of XRPC). Live Bluesky mainnet Spaces verification passed in PR #328, and Kinship's broker/watch generalization landed in `bbthorson/kinship` PR #8. Changes B–D are not built. Builds on [`spaces.md`](spaces.md),
 [`cross-repo-design.md`](cross-repo-design.md) § 3.2 and § 3.3, and
 [`audio-service-mode.md`](audio-service-mode.md).
 
@@ -164,3 +164,52 @@ message.
    that proves the phone again. It's Vox Pop's to design, and the feature isn't useful there without it.
 5. **D-5. Who may open one?** *Recommended:* the app decides. In Vox Pop, only the host, so that callers can't
    start private conversations with strangers.
+
+## 8. Standing 1:1 voice spaces (4-job architecture)
+
+This section reconciles the per-prompt conversation model above with the 4-job architecture (Bridge 4) for async 1:1 voice between known peers (e.g., a future Consumer Dialer, Vox Pop DMs, or Bardcast player↔DM lines). Atmosphere Groups / `bluesky-social/group-host` deployment is explicitly out of scope here; everything below runs on user PDSes today.
+
+### 8.1 Space shape: one standing space per pair
+
+```
+at:space/{ownerDid}/{spaceType}/{skey}
+```
+
+- Examples: `dev.antiphony.space.conversation` or `audio.voxpop.space.dm`.
+- **One standing space per pair** rather than one ephemeral space per prompt. A user's active set is naturally bounded by Dunbar (~150 contacts), so Kinship's external vitality watches (`app.kinship.broker.watchSpaces` / `unwatchSpaces`, capped at `512` per device) scale cleanly without per-prompt watch proliferation.
+- `skey` stays opaque (never a phone number, email, or name), matching § 2.
+- Vox Pop's **per-prompt** hosted conversation choice (§ 2, D-1) remains valid for public-prompt follow-ups hosted on Vox Pop; the standing per-pair PDS space is the peer-to-peer / Dialer shape for ongoing async voice.
+
+### 8.2 Access policy options
+
+Either policy works on live Bluesky PDSes:
+
+- **`com.atproto.memberspace.policy`:** Direct member list of the pair on the owner's PDS (proven live on Bluesky mainnet in PR #328, 8/8 passing).
+- **`com.atproto.managedspace.policy`:** Point `managingApp` at Kinship's broker and register a `pair` policy (`app.kinship.broker.putSpacePolicy` with `{ kind: 'pair', spaceRef, peerDid, allowWrite }`), evaluated via `com.atproto.managedspace.checkAccess` (`bbthorson/kinship` PR #8, verified live on Bluesky mainnet for `checkAccess` in `kinship` PR #7).
+
+### 8.3 Write, read, and zero-content vitality path (audio-service mode, Phase C)
+
+1. **Normalize audio before upload.** Normalize browser and mobile recordings to **MP3 (`audio/mpeg`)** before calling `com.atproto.repo.uploadBlob` so `blob:audio/*` and `dev.antiphony.embed.audio` (`accept: ["audio/*"]`) pass PDS MIME sniffing cleanly.
+2. **Write.** Each participant writes `dev.antiphony.audio.post` into their own PDS within the standing space, then registers it with Antiphony via `dev.antiphony.audio.registerPost` (`{ uri, cid, delegationToken }`).
+3. **Read.** Clients list messages via `dev.antiphony.audio.listRemotePosts(space)` or fetch threaded replies via `dev.antiphony.audio.getRemoteThread(root, space)` (Change A, `0.12.10`), receiving signed playback URLs plus transcription and waveform enrichment from Antiphony.
+4. **Vitality ping (Kinship, Job 1).** Kinship watches the standing space for content-free `notifySpaceUpdate` notices (which carry revisions only, never record data) and logs a lightweight `DunbarEvent` (`kind: 'space_activity'`, debounced) into its local SQLCipher vault without ever calling `getRecord` or `getBlob`. Unlinking a contact or losing access calls `unwatchSpaces` (or returns `400` to the PDS so the registration drops).
+
+### 8.4 Fallback posture (`vox-pop` `/private/{token}`)
+
+`vox-pop`'s existing `/private/{token}` page (`apps/public/src/pages/private/[token].astro`, Decision 4B) remains the **zero-install web door** when a recipient does not have a Dialer app yet:
+
+- Serves `X-Robots-Tag: noindex, nofollow`, `Cache-Control: no-store`, and `Referrer-Policy: no-referrer` with generic OpenGraph metadata.
+- Requires AT Protocol `did_authenticated` sign-in (never `sms_verified`), plays signed audio, and allows a single web reply (delete and re-record supported).
+- Adopting standing 1:1 Dialer spaces is purely additive: recipients with the app get ongoing threaded async voice in their standing space, while everyone else continues to open `/private/{token}` in a browser with no install required.
+
+### 8.5 Antiphony contract readiness
+
+**No blocking Antiphony contract changes are required** before starting a thin Consumer Dialer repo. Contract `0.12.10` (`@antiphony/client` `0.6.4`) plus PR #328's live mainnet verification already cover:
+
+- `dev.antiphony.audio.registerPost` with single-use `delegationToken`
+- `dev.antiphony.audio.listRemotePosts(space)`
+- `dev.antiphony.audio.getRemoteThread(root, space)` (Change A)
+- Signed playback URLs, transcription, and waveform enrichment
+- `dev.antiphony.audio.unregisterPost` and `dev.antiphony.audio.recheckRemoteSpace`
+
+Non-blocking ergonomics to consider only after dogfooding (for example, a multi-space batch listing endpoint if a client does not use Kinship's `listChanges` feed as its change index) can be added later without breaking the standing-space contract.
