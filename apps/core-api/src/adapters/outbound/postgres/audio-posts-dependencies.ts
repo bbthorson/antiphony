@@ -22,6 +22,7 @@ import type {
     AudioPostDependencies,
     AudioPostQueryOptions,
     AudioPostThreadOptions,
+    RemoteParentPost,
 } from '@antiphony/core/ports/audio-posts-dependencies';
 
 /**
@@ -181,6 +182,31 @@ export function postgresAudioPostDependencies(
                 [id, originAppId],
             );
             return rows.length > 0 ? hydrateRows(rows)[0] ?? null : null;
+        },
+
+        async getRemoteParentByUri(originAppId: string, uri: string): Promise<RemoteParentPost | null> {
+            if (!originAppId?.trim() || !uri?.trim()) return null;
+            const rows = await sql.query<{
+                uri: string;
+                cid: string;
+                repo_did: string;
+                in_space: boolean;
+                is_reply: boolean;
+            }>(
+                `select uri, cid, repo_did, space is not null as in_space, reply_root_uri is not null as is_reply
+                   from remote_posts
+                  where origin_app_id = $1 and uri = $2`,
+                [originAppId, uri],
+            );
+            const row = rows[0];
+            if (!row) return null;
+            return {
+                uri: row.uri,
+                cid: row.cid,
+                repoDid: row.repo_did,
+                kind: row.is_reply ? 'reply' : 'prompt',
+                inSpace: row.in_space,
+            };
         },
 
         async getPostsByIds(originAppId: string, ids: string[]): Promise<AudioPostRecord[]> {

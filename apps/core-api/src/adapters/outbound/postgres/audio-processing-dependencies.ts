@@ -11,6 +11,8 @@ import { newTid } from '../../../lib/tid.js';
 import type { SqlClient } from '../../../ports/sql-client.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import type { AudioProcessingDependencies } from '@antiphony/core/ports/audio-processing-dependencies';
+import { parsePostUri, postUriOf } from '@antiphony/core/services/audio-posts';
+import { normalizeAtUri } from '@antiphony/core/services/space-uri';
 import type { StorageService } from '@antiphony/core/services/storage';
 
 /**
@@ -98,19 +100,34 @@ export function postgresAudioProcessingDependencies(
             originAppId: string,
             parentUri: string,
         ): Promise<{ text?: string; transcript?: string } | null> {
-            const rkey = parentUri.split('/').pop();
-            const [parentPost, transcriptMap] = await Promise.all([
-                rkey ? posts.getPostById(originAppId, rkey) : Promise.resolve(null),
+            const parsed = parsePostUri(parentUri);
+            const [parentCandidate, transcriptMap] = await Promise.all([
+                parsed ? posts.getPostById(originAppId, parsed.id) : Promise.resolve(null),
                 posts.getTranscriptsBySubjectUris([{ originAppId, uri: parentUri }]),
             ]);
+            const hostedPost =
+                parentCandidate &&
+                normalizeAtUri(postUriOf(parentCandidate, resolveAppDid)) === normalizeAtUri(parentUri)
+                    ? parentCandidate
+                    : null;
+            let parentText = hostedPost?.text;
+            if (!hostedPost) {
+                const remoteRows = await sql.query<{ text: string | null }>(
+                    `select record ->> 'text' as text
+                       from remote_posts
+                      where origin_app_id = $1 and uri = $2`,
+                    [originAppId, parentUri],
+                );
+                parentText = remoteRows[0]?.text ?? undefined;
+            }
             const parentTranscript = transcriptMap.get(parentUri)?.transcript;
             const transcriptText = parentTranscript
                 ? (parentTranscript.text ??
                   parentTranscript.segments.map((s) => s.text).join(' ').trim())
                 : undefined;
-            if (!parentPost && transcriptText === undefined) return null;
+            if (!parentText && transcriptText === undefined) return null;
             return {
-                ...(parentPost?.text ? { text: parentPost.text } : {}),
+                ...(parentText ? { text: parentText } : {}),
                 ...(transcriptText !== undefined ? { transcript: transcriptText } : {}),
             };
         },

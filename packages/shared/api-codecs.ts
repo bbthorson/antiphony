@@ -22,6 +22,15 @@ export const CreateAudioPostRequestSchema = z.object({
   embed: AudioEmbedSchema.optional(),
   /** Present ⇒ this is a reply (StrongRef root + parent). */
   reply: ReplyRefSchema.optional(),
+  /**
+   * Optional tenant-asserted opaque author id for the thread root when replying
+   * to a registered remote prompt (whose record has no hosted `authorId`).
+   * Populates `root_author_id` so `listPosts?rootAuthor=` and branch reply
+   * gating work as for hosted prompts. Defaults to the remote post's `repoDid`
+   * when omitted. Refused on prompts or when it disagrees with a hosted
+   * parent's root author.
+   */
+  rootAuthorId: z.string().min(1).max(512).optional(),
   /** BCP-47 language tags. */
   langs: z.array(z.string().max(35)).max(3).optional(),
   /** Author self-label values (content warnings). */
@@ -68,6 +77,14 @@ export const CreateAudioPostRequestSchema = z.object({
   .refine((d) => !(d.reply && d.title), {
     message: 'Replies cannot have a title',
     path: ['title'],
+  })
+  .refine((d) => !(!d.reply && d.rootAuthorId !== undefined), {
+    message: 'rootAuthorId is only valid on replies',
+    path: ['rootAuthorId'],
+  })
+  .refine((d) => d.rootAuthorId === undefined || d.rootAuthorId.trim().length > 0, {
+    message: 'rootAuthorId must not be blank',
+    path: ['rootAuthorId'],
   })
   // Reject completely empty posts: require text or an audio embed.
   .refine((d) => d.text.trim().length > 0 || !!d.embed, {
