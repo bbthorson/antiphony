@@ -244,7 +244,7 @@ site's; core-api's is always passed with `-c`.
 
 ### Node version
 
-`.nvmrc` pins an exact patch (`26.13.1`), and every workflow reads it through
+`.nvmrc` pins an exact patch (`26.15.1`), and every workflow reads it through
 `actions/setup-node`, so a bump moves CI and every deploy together. It's exact because Cloudflare's
 build image only preinstalls a few versions. A bare `22` resolves to the newest release, which
 may need a download that has failed before. `apps/audio-rendition/Dockerfile` pins `node:26-bookworm-slim`

@@ -22,7 +22,7 @@ WORKDIR /app
 # The npm this repo is verified against. Pinned explicitly rather than resolved,
 # for the reason the root package.json records at length: production once built
 # on a buildpack's own npm and an unreviewed bump to it broke prod.
-RUN npm install --global npm@12.0.2
+RUN npm install --global npm@12.2.3
 
 # Workspace manifests first, so a source-only change reuses the install layer.
 COPY package.json package-lock.json ./
