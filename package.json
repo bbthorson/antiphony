@@ -12,6 +12,7 @@
     "//dev": "Runs core-api on the Workers runtime against local bindings. Put DATABASE_URL in apps/core-api/.dev.vars (gitignored) first \u2014 the database is a Worker secret, not a Hyperdrive binding.",
     "dev": "npm run dev -w @antiphony/core-api",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "verify": "npm run typecheck && npm run lint && npm run knip && npm run test && npm run build && npm run check:worker-bundle -w @antiphony/core-api && npm run build -w @antiphony/docs",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && npm run test:eslint-rules && npm run test:lexicons && npm run test:dependency-ranges && npm run test:design-tokens && npm run test:docs",
     "//test:docs": "Lints docs for retired symbols/routes, undocumented core-api env vars, unknown dev.antiphony.* NSIDs, and broken internal Starlight links.",
@@ -46,12 +47,12 @@
     "zod": "^4.6.7"
   },
   "//packageManager": "The single source for the npm version: every workflow reads this field and installs it explicitly, because actions/setup-node does not switch npm on it. apps/audio-rendition/Dockerfile pins the same version by hand \u2014 keep the two in step. npm 10 and 12 install different trees from the same lockfile (12 honours `allowScripts`), so bump it deliberately.",
-  "packageManager": "npm@12.0.2",
+  "packageManager": "npm@12.2.3",
   "//engines": "Keep at or above the highest Node floor any dependency declares (Astro 7.4 requires >=22.23.4; the floor is 26 because CI, the deploys and the audio-rendition image all run 26). npm only warns on `engines` without engine-strict, so a stale floor shows up as a confusing install elsewhere; check `npm ls` warnings after a bump.",
   "engines": {
     "node": ">=26"
   },
   "volta": {
-    "node": "26.13.1"
+    "node": "26.15.1"
   }
 }
