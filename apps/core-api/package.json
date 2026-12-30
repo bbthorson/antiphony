@@ -30,7 +30,7 @@
     "@phonicfactory/atproto-cf-auth": "^0.10.0",
     "@ipld/dag-cbor": "^11.0.0",
     "@neondatabase/serverless": "^1.2.2",
-    "hono": "^5.0.3",
+    "hono": "^5.0.6",
     "multiformats": "^14.0.8",
     "zod": "^4.6.7"
   },
