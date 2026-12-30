@@ -112,7 +112,10 @@ export function spaceRepo(opts: SpaceRepoOptions = {}): SpaceRepoPort {
             const policyFetch = guardedFetch(fetchImpl, blobCaps);
             let spent = false;
             const reader = SpaceReader.openSpace(anySpace(space.type as NsidString), spaceUriOf(space) as SpaceRefString, {
+                // Both: `safeFetch` is for the hosts DID documents name, `fetch` for the
+                // rest. The library throws on a server without the first.
                 fetch: policyFetch,
+                safeFetch: policyFetch,
                 didResolver: createDidResolver({ didResolver: didResolver(policyFetch, opts.plcDirectoryUrl) }),
                 delegationTokenProvider: async () => {
                     if (spent) throw new PolicyError('unreachable', "the writer's host rejected the credential, and the delegation is spent");
