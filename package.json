@@ -42,7 +42,7 @@
     "eslint": "^10.17.0",
     "knip": "^6.59.0",
     "semver": "^7.8.6",
-    "typescript": "^5.7.2",
+    "typescript": "^7.1.2",
     "wrangler": "^4.177.0",
     "zod": "^4.6.7"
   },
