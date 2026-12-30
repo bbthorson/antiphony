@@ -504,7 +504,7 @@ Why not publish them now:
 
 | Change | Where |
 | :--- | :--- |
-| `PUT /api/v1/remote-posts`, `GET ?uri=`, `GET /thread?root=`, `DELETE ?uri=`; `PATCH ?uri=` for `processing` | new routes, `RemotePost*` schemas in `@antiphony/shared` |
+| `PUT /api/v1/remote-posts`, `GET ?uri=`, `GET /thread?root=`, `DELETE ?uri=`; `PATCH ?uri=` for `processing` | new routes, `RemotePost*` schemas in `@phonicfactory/antiphony-shared` |
 | `dev.antiphony.audio.registerPost` (XRPC) | new lexicon. Published lexicons can't take breaking changes, so this one waited until the REST shape had settled in use (see `xrpc-surface.md`). **Built 2026-11-11 (0.10.8)**, with XRPC twins of the other routes (§3); lexicons are edited in place until they are published at 1.0 (`xrpc-surface.md` D-1). |
 | `remoteSpace` on `POST /api/v1/audio/upload` | Phase B |
 | `delegationToken` (and `clientAttestation`) on registration | Phase C, built as 0.10.6 |
@@ -629,7 +629,7 @@ Where the build differs from the sections above, or settles what they left open:
 Where the build differs from the sections above, or settles what they left open:
 
 - **Contract 0.10.5, a patch.** New optional request fields, new view fields, and a refusal
-  that no longer happens. The `@antiphony/shared` release waits for Phase C, so the schemas ship in one bump.
+  that no longer happens. The `@phonicfactory/antiphony-shared` release waits for Phase C, so the schemas ship in one bump.
 - **Migration `0008_remote_space_records.sql`** adds §5.2's `space` (jsonb,
   `{authority, type, skey}`) and `verified` (`fetched` | `pushed`). Checks: a pushed row is
   always a space row, and a space names a DID authority, a type and a key. `repo_did` is the
@@ -839,7 +839,7 @@ settles what they left open:
   - `recheck` added to `deletionCheck`, a response enum. That's additive under
     `specs/api-versioning.md`, though a client with an exhaustive switch has to add the case.
 
-  `@antiphony/shared` 0.13.0 ships Phase B's and Phase C's schemas together.
+  `@phonicfactory/antiphony-shared` 0.13.0 ships Phase B's and Phase C's schemas together.
 - **Dependencies, as §12 says.**
   - `@atproto/space` and `@atproto/crypto` at `0.0.0-spaces-alpha-20261029171913` (moved to
     `20261113224550` on 2026-11-14 and `20261117141222` on 2026-11-21), exact, in core-api. Since 2026-11-14 also

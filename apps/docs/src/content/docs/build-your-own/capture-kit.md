@@ -1,14 +1,14 @@
 ---
 title: "The capture kit"
-description: "@antiphony/capture-kit — headless React hooks for recording, playing back, and deriving waveform peaks from audio in the browser."
+description: "@phonicfactory/antiphony-capture-kit — headless React hooks for recording, playing back, and deriving waveform peaks from audio in the browser."
 ---
 
-`@antiphony/capture-kit` is the browser half of building an Antiphony client: a microphone recorder, a playback hook, and the waveform helper that produces the peaks `dev.antiphony.embed.audio` carries.
+`@phonicfactory/antiphony-capture-kit` is the browser half of building an Antiphony client: a microphone recorder, a playback hook, and the waveform helper that produces the peaks `dev.antiphony.embed.audio` carries.
 
 It is **headless**. The hooks render nothing and style nothing — they return state and handlers, and what you draw with them is entirely yours.
 
 ```bash
-npm install @antiphony/capture-kit
+npm install @phonicfactory/antiphony-capture-kit
 ```
 
 React `^18 || ^19` is a peer dependency, so the hooks run on *your* React. (Two React copies in one tree is the "invalid hook call" error; a peer range is what prevents it.)
@@ -32,7 +32,7 @@ So the kit stops precisely where product judgement starts:
 ## `useAudioRecorder`
 
 ```tsx
-import { useAudioRecorder } from '@antiphony/capture-kit';
+import { useAudioRecorder } from '@phonicfactory/antiphony-capture-kit';
 
 function Recorder({ onDone }: { onDone: (blob: Blob) => void }) {
   const { status, recording, elapsedMs, error, start, stop, reset } =
@@ -122,7 +122,7 @@ The context is closed and `analyser` returns to `null` when the take ends, inclu
 ## `useAudioPlayer`
 
 ```tsx
-import { useAudioPlayer } from '@antiphony/capture-kit';
+import { useAudioPlayer } from '@phonicfactory/antiphony-capture-kit';
 
 function Player({ url, peaks }: { url: string; peaks: number[] }) {
   const { status, progress, currentTimeMs, durationMs, toggle, seekToProgress } =
@@ -154,7 +154,7 @@ Pass `durationMs` from the post's embed metadata: streamed sources report `Infin
 ## `computeWaveform`
 
 ```ts
-import { computeWaveform } from '@antiphony/capture-kit/waveform';
+import { computeWaveform } from '@phonicfactory/antiphony-capture-kit/waveform';
 
 const peaks = await computeWaveform(blob, 64); // → number[], 0–100 ints
 ```
@@ -168,7 +168,7 @@ Silence returns all zeros rather than `NaN`, which matters: the naive normalizat
 ## MIME negotiation
 
 ```ts
-import { normalizeAudioMimeType } from '@antiphony/capture-kit/mime';
+import { normalizeAudioMimeType } from '@phonicfactory/antiphony-capture-kit/mime';
 
 const type = normalizeAudioMimeType(blob.type, 'reply.webm'); // → 'audio/webm'
 ```

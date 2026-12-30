@@ -19,11 +19,11 @@ audio-embed lexicon, and the `/xrpc/*` surface applications build on. Docs:
   at `docs.antiphony.dev`. Tenants are allowlisted by app DID
   (`ANTIPHONY_ALLOWED_APP_DIDS`) and self-register via
   `dev.antiphony.tenant.register` — or [run your own](https://docs.antiphony.dev/self-hosting/quick-start/).
-- **Published:** [`@antiphony/shared`](https://www.npmjs.com/package/@antiphony/shared)
+- **Published:** [`@phonicfactory/antiphony-shared`](https://www.npmjs.com/package/@phonicfactory/antiphony-shared)
   (the contract: Zod schemas, codecs, NSIDs),
-  [`@antiphony/client`](https://www.npmjs.com/package/@antiphony/client)
+  [`@phonicfactory/antiphony-client`](https://www.npmjs.com/package/@phonicfactory/antiphony-client)
   (typed XRPC client + ES256 service-auth signer), and
-  [`@antiphony/capture-kit`](https://www.npmjs.com/package/@antiphony/capture-kit)
+  [`@phonicfactory/antiphony-capture-kit`](https://www.npmjs.com/package/@phonicfactory/antiphony-capture-kit)
   (headless browser recording and playback), all `0.x`.
 - **Consumers:** [Vox Pop](https://voxpop.audio) and Bardcast.
 
@@ -36,7 +36,7 @@ AT Protocol inter-service JWT signed by the app's `#atproto` key, plus
 [`specs/service-auth.md`](specs/service-auth.md).
 
 ```ts
-import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@antiphony/client';
+import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@phonicfactory/antiphony-client';
 
 const privateKey = await importPrivateKeyPkcs8(process.env.ANTIPHONY_APP_PRIVATE_KEY!);
 const client = createAntiphonyClient({
@@ -75,8 +75,8 @@ Further reading:
 
 | Package | Role |
 | :--- | :--- |
-| `packages/shared` (`@antiphony/shared`) | Records, views, codecs, NSIDs — the published contract. Dual ESM/CJS build. |
-| `packages/capture-kit` (`@antiphony/capture-kit`) | Headless browser audio primitives for Antiphony clients (microphone recorder, playback hook, client-side waveform peaks). Dual ESM/CJS build. |
+| `packages/shared` (`@phonicfactory/antiphony-shared`) | Records, views, codecs, NSIDs — the published contract. Dual ESM/CJS build. |
+| `packages/capture-kit` (`@phonicfactory/antiphony-capture-kit`) | Headless browser audio primitives for Antiphony clients (microphone recorder, playback hook, client-side waveform peaks). Dual ESM/CJS build. |
 | `packages/tokens` (`@antiphony/tokens`) | Antiphony design system tokens — Two Voices duotone palette, typography, spacing, surface, and audio waveform variables. |
 | `packages/core` (`@antiphony/core`) | Backend-free domain services + ports (hexagonal). No vendor SDK imports, lint-enforced. |
 | `apps/core-api` (`@antiphony/core-api`) | Hono REST + XRPC API on Cloudflare Workers — wires `core` ports to Neon and R2 bindings, serves `/api/v1/*` and `/xrpc/*`. |
@@ -89,7 +89,7 @@ Further reading:
 
 ```bash
 npm install
-npm run build        # build @antiphony/shared (dual), @antiphony/capture-kit (dual), bundle core-api (gen OpenAPI), and audio-rendition
+npm run build        # build @phonicfactory/antiphony-shared (dual), @phonicfactory/antiphony-capture-kit (dual), bundle core-api (gen OpenAPI), and audio-rendition
 npm run typecheck    # all workspaces
 npm run lint         # all workspaces
 npm run test         # all workspaces + root suites (eslint rules, lexicons, dependency ranges, design tokens)
@@ -99,7 +99,7 @@ npm run knip         # dead code/exports/deps sweep (CI gate with --treat-config
 
 ## Releasing
 
-`@antiphony/shared` and `@antiphony/capture-kit` are the two published packages.
+`@phonicfactory/antiphony-shared` and `@phonicfactory/antiphony-capture-kit` are the two published packages.
 Releases are cut by package-prefixed tag — `.github/workflows/release.yml` does the
 publishing to npm, so no one needs npm credentials locally.
 
@@ -142,4 +142,4 @@ This repository was extracted from the Vox Pop monorepo with full git history
 (`git filter-repo` over `packages/{core,shared}`, `apps/core-api`,
 `lexicons/dev/antiphony`, `eslint-rules`). The extraction is complete: Vox Pop no
 longer carries an in-repo copy of the platform. It calls the deployed API over
-HTTP and consumes the published contract, pinning `@antiphony/shared` exactly.
+HTTP and consumes the published contract, pinning `@phonicfactory/antiphony-shared` exactly.

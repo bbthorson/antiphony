@@ -11,7 +11,7 @@
 
 | Topic | Decision | Primary Rationale |
 | :--- | :--- | :--- |
-| **Upstream lexicon tooling** | **Adopt as a Dev/CI validation oracle (`@atproto/lex-document`); do NOT replace `@antiphony/shared` Zod runtime.** ✅ implemented | `@hono/zod-openapi` requires Zod schemas for OpenAPI 3.1 generation and REST route validation. `@atproto/lex` codegen produces static TypeScript types without runtime validation or OpenAPI metadata. |
+| **Upstream lexicon tooling** | **Adopt as a Dev/CI validation oracle (`@atproto/lex-document`); do NOT replace `@phonicfactory/antiphony-shared` Zod runtime.** ✅ implemented | `@hono/zod-openapi` requires Zod schemas for OpenAPI 3.1 generation and REST route validation. `@atproto/lex` codegen produces static TypeScript types without runtime validation or OpenAPI metadata. |
 | **XRPC Interface** | **Support native XRPC via a Hono inbound adapter (`/xrpc/*`) alongside REST (`/api/v1/*`).** | XRPC is HTTP under the hood. In Antiphony's hexagonal architecture, `/xrpc/*` is just another inbound adapter calling the same domain services (`PostService`, `AudioService`). |
 | **Third-Party Adapters** | **Do NOT use third-party libraries (e.g. `xrpc-hono`).** | Rolling a native Hono sub-router takes <100 lines of code, preserves zero external dependency bloat, and avoids third-party version mismatch or maintenance lag. |
 | **Data & Authority Boundary** | **Preserve App-as-Repo-Owner (Model B).** | `at://` authority remains the tenant's `did:web`. XRPC endpoints serve as service endpoints for the tenant's repository without leaking user keys or forcing un-redactable user DIDs into immutable CIDs. |
@@ -45,15 +45,15 @@ Bluesky has transitioned from the monolithic `@atproto/api` package to a modular
 ### What We SHOULD Do: Use Upstream Lexicon Tooling in CI & Testing
 Adopt upstream tooling as a development/tooling dependency to:
 1. **Validate Lexicons:** Ensure all schemas in `lexicons/dev/antiphony/*.json` strictly conform to the latest official Lexicon specification. Borrowing upstream's own encoding of the spec (rather than hand-rolling a validator) is the point: it moves when the spec moves, so drift arrives as a CI failure rather than a federation-time surprise.
-2. **Oracle Contract Testing:** Run automated parity checks ensuring `@antiphony/shared` Zod schemas and types do not drift from the lexicon definitions.
+2. **Oracle Contract Testing:** Run automated parity checks ensuring `@phonicfactory/antiphony-shared` Zod schemas and types do not drift from the lexicon definitions.
 
 The package that actually does this is **`@atproto/lex-document`** ("Lexicon document validation tools for AT"), which exports `lexiconDocumentSchema`. The `@atproto/lex` umbrella is the wrong dependency for the job — see §7 Phase 1.
 
-### What We SHOULD NOT Do: Replace `@antiphony/shared` Zod Runtime
+### What We SHOULD NOT Do: Replace `@phonicfactory/antiphony-shared` Zod Runtime
 We should **not** discard our Zod schemas in favor of generated `@atproto/lex` types because:
 1. **OpenAPI & Scalar Documentation Loss:** `@hono/zod-openapi` requires Zod objects (`z.object({...}).openapi(...)`) to build the OpenAPI 3.1 specification. Generated `@atproto/lex` types provide compile-time types but zero runtime metadata for OpenAPI generation.
 2. **Runtime Boundary Defense:** Antiphony enforces runtime sanitization and field constraints on untrusted HTTP payloads before passing data into domain ports.
-3. **Dual ESM/CJS Package Isolation:** `@antiphony/shared` has zero dependencies other than `zod`, making it trivial to embed in external TypeScript and Node.js environments.
+3. **Dual ESM/CJS Package Isolation:** `@phonicfactory/antiphony-shared` has zero dependencies other than `zod`, making it trivial to embed in external TypeScript and Node.js environments.
 
 ### 3.3 Where `@bsky/sdk` Belongs: In Hosted BFFs & Connectors, NOT the Open Core
 A critical architectural boundary exists between **`@atproto/lex`** and **`@bsky/sdk`**:
@@ -135,8 +135,8 @@ export const XRPC_NSID = {
 ```ts
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
-import { XRPC_NSID } from '@antiphony/shared/nsid';
-import { AudioPostRecordSchema } from '@antiphony/shared';
+import { XRPC_NSID } from '@phonicfactory/antiphony-shared/nsid';
+import { AudioPostRecordSchema } from '@phonicfactory/antiphony-shared';
 import type { PostService } from '../../../core/services/post-service.js';
 
 export function createXrpcRouter(postService: PostService): Hono {

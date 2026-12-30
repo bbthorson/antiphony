@@ -2,7 +2,7 @@
 
 The **neutral reference creation app** for the Antiphony contract — and its
 acceptance harness. It drives the full loop against `@antiphony/core-api`
-using `@antiphony/client`, `@antiphony/capture-kit`, and `@antiphony/shared`:
+using `@phonicfactory/antiphony-client`, `@phonicfactory/antiphony-capture-kit`, and `@phonicfactory/antiphony-shared`:
 
 ```
 record (mic) → POST /xrpc/dev.antiphony.audio.uploadAudio → build embed.audio

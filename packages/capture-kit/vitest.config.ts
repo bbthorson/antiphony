@@ -1,7 +1,7 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 
 /**
- * `jsdom`, not `node` (which is what @antiphony/shared uses): everything in
+ * `jsdom`, not `node` (which is what @phonicfactory/antiphony-shared uses): everything in
  * this package touches a browser API — MediaRecorder, HTMLAudioElement,
  * AudioContext, URL.createObjectURL. jsdom does not implement any of the
  * *media* ones, so the suites stub them; what jsdom provides is the DOM,

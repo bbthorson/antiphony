@@ -391,7 +391,7 @@ it was built, as one commit (contract 0.10.8):
 7. No migration (§ 4.2).
 
 **Still to do:** after merge, confirm the docs redeploy serves the new `openapi.json`. The
-`@antiphony/shared` release waits with the other remote-post XRPC schemas.
+`@phonicfactory/antiphony-shared` release waits with the other remote-post XRPC schemas.
 
 ---
 

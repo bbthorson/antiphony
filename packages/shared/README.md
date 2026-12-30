@@ -1,4 +1,4 @@
-# @antiphony/shared
+# @phonicfactory/antiphony-shared
 
 Shared types, Zod schemas, and request/response codecs for [Antiphony](https://github.com/phonicfactory/antiphony) — open infrastructure and an AT Protocol lexicon for audio call-and-response.
 
@@ -9,7 +9,7 @@ Docs: **<https://docs.antiphony.dev>** — start with [the lexicons](https://doc
 ## Install
 
 ```bash
-npm install @antiphony/shared zod
+npm install @phonicfactory/antiphony-shared zod
 ```
 
 `zod` is the only runtime dependency and the peer of every validation schema.
@@ -21,20 +21,20 @@ Ships both ESM and CommonJS builds with correct type resolution under `node16`/`
 ## Exports
 
 ```ts
-import { AudioPostRecordSchema, AudioPostViewSchema } from '@antiphony/shared';
+import { AudioPostRecordSchema, AudioPostViewSchema } from '@phonicfactory/antiphony-shared';
 ```
 
 The root re-exports everything below: every `types/*` module, the codecs, NSIDs, errors, utils and observability. Granular subpaths are available too:
 
 | Subpath | What's in it |
 | :--- | :--- |
-| `@antiphony/shared` | Everything: all the `types/*` modules, `api-codecs`, `nsid`, `errors`, `utils`, `observability`. |
-| `@antiphony/shared/api-codecs` | Request/response Zod codecs for the REST surface. |
-| `@antiphony/shared/nsid` | The `dev.antiphony.*` NSID constants. |
-| `@antiphony/shared/errors` | Shared error types and helpers. |
-| `@antiphony/shared/utils` | Pure shared utilities (projection/date/sanitization helpers) and `verifyWebhookSignature`. |
-| `@antiphony/shared/observability` | Logging/error-reporting helpers (`./observability/report-error` for just the reporter). |
-| `@antiphony/shared/types/*` | Individual type modules: `audio`, `blob`, `deletion`, `dids`, `processing`, `records`, `remote-posts`, `spaces`, `stats`, `url`, `webhooks`. |
+| `@phonicfactory/antiphony-shared` | Everything: all the `types/*` modules, `api-codecs`, `nsid`, `errors`, `utils`, `observability`. |
+| `@phonicfactory/antiphony-shared/api-codecs` | Request/response Zod codecs for the REST surface. |
+| `@phonicfactory/antiphony-shared/nsid` | The `dev.antiphony.*` NSID constants. |
+| `@phonicfactory/antiphony-shared/errors` | Shared error types and helpers. |
+| `@phonicfactory/antiphony-shared/utils` | Pure shared utilities (projection/date/sanitization helpers) and `verifyWebhookSignature`. |
+| `@phonicfactory/antiphony-shared/observability` | Logging/error-reporting helpers (`./observability/report-error` for just the reporter). |
+| `@phonicfactory/antiphony-shared/types/*` | Individual type modules: `audio`, `blob`, `deletion`, `dids`, `processing`, `records`, `remote-posts`, `spaces`, `stats`, `url`, `webhooks`. |
 
 ## The records this models
 

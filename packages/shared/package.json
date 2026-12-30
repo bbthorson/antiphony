@@ -1,5 +1,5 @@
 {
-  "name": "@antiphony/shared",
+  "name": "@phonicfactory/antiphony-shared",
   "version": "0.20.3",
   "description": "Shared types, Zod schemas, and codecs for Antiphony — open audio call-and-response infrastructure and AT Protocol lexicons.",
   "license": "MIT",
@@ -141,7 +141,7 @@
   },
   "scripts": {
     "build": "node ./scripts/clean.mjs && tsdown",
-    "//prepare": "Every export in this package resolves into dist/, so a tree without it cannot be typechecked by the workspaces that consume it (apps/reference imports @antiphony/shared/* directly). npm runs prepare for workspace packages on install, which makes `git clone && npm ci && npm run typecheck` work on a cold checkout instead of only on a machine that happens to have built already.",
+    "//prepare": "Every export in this package resolves into dist/, so a tree without it cannot be typechecked by the workspaces that consume it (apps/reference imports @phonicfactory/antiphony-shared/* directly). npm runs prepare for workspace packages on install, which makes `git clone && npm ci && npm run typecheck` work on a cold checkout instead of only on a machine that happens to have built already.",
     "prepare": "npm run build",
     "//typecheck": "Two passes because tsdown.config.ts cannot be checked under this package's `module: commonjs`: that implies node10 resolution, which ignores `exports`, and tsdown ships its types only through `exports`. tsconfig.tsdown.json checks the config file alone with bundler resolution; the package source keeps the CommonJS settings it is deliberately checked under (see packaging.test.ts).",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tsdown.json",

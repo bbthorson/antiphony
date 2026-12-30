@@ -253,7 +253,7 @@ separately.
 Node 26 is the active LTS line (supported until about April 2029). The repo moved to it from 22
 on 2026-11-21: the full gate, the docs build and the audio-rendition image passed on 26.13.1.
 Bump `.nvmrc`, `volta`, the root `engines` floor and the Dockerfile together. The published
-packages (`@antiphony/shared`, `@antiphony/capture-kit`) declare no `engines`, so consumers on
+packages (`@phonicfactory/antiphony-shared`, `@phonicfactory/antiphony-capture-kit`) declare no `engines`, so consumers on
 older Node aren't affected by the repo's toolchain. The Dockerfile pins `node:26-bookworm-slim`, not `node:26-slim`: from 26 the bare tag is Debian 13
 (trixie), which would move ffmpeg from 5.1 to 7.1 as well. That's a separate change, to be made with
 renditions compared before and after.

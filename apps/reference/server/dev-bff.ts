@@ -5,7 +5,7 @@ import {
     createServiceAuthSigner,
     importPrivateKeyPkcs8,
     type ServiceAuthSigner,
-} from '@antiphony/client/service-auth';
+} from '@phonicfactory/antiphony-client/service-auth';
 
 /**
  * The reference app's **dev BFF** — a Vite middleware that stands in for the

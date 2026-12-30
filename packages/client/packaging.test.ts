@@ -12,7 +12,7 @@ function buildEntries(): string[] {
     return [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
 }
 
-describe('@antiphony/client packaging', () => {
+describe('@phonicfactory/antiphony-client packaging', () => {
     const pkg = JSON.parse(read('package.json')) as {
         main: string;
         module: string;
@@ -44,6 +44,6 @@ describe('@antiphony/client packaging', () => {
         }
 
         const missing = [...targets].filter((rel) => !existsSync(resolve(PKG_ROOT, rel)));
-        expect(missing, `missing built dist files (run npm run build -w @antiphony/client): ${missing.join(', ')}`).toEqual([]);
+        expect(missing, `missing built dist files (run npm run build -w @phonicfactory/antiphony-client): ${missing.join(', ')}`).toEqual([]);
     });
 });

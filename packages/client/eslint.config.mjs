@@ -18,7 +18,7 @@ export default [
                             '@antiphony/core', '@antiphony/core/*',
                             '@antiphony/core-api', '@antiphony/core-api/*',
                         ],
-                        message: 'packages/client must only depend on @antiphony/shared, never on core or apps/*.',
+                        message: 'packages/client must only depend on @phonicfactory/antiphony-shared, never on core or apps/*.',
                     },
                 ],
             }],

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AntiphonyClient } from '../lib/api';
-import { AudioPlayer } from '@antiphony/capture-kit';
-import type { AudioPostView } from '@antiphony/shared/types/audio';
+import { AudioPlayer } from '@phonicfactory/antiphony-capture-kit';
+import type { AudioPostView } from '@phonicfactory/antiphony-shared/types/audio';
 
 /**
  * The read half of the reference flow: fetch the hydrated `AudioPostView`

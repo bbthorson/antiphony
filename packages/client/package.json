@@ -1,6 +1,6 @@
 {
-  "name": "@antiphony/client",
-  "version": "0.6.5",
+  "name": "@phonicfactory/antiphony-client",
+  "version": "0.7.0",
   "description": "Typed, framework-free XRPC client, signed service-auth signer, and managed-space checkAccess helper for Antiphony.",
   "license": "MIT",
   "homepage": "https://docs.antiphony.dev",
@@ -76,7 +76,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@antiphony/shared": "^0.20.3"
+    "@phonicfactory/antiphony-shared": "^0.20.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

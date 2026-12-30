@@ -1,4 +1,4 @@
-import { XRPC_NSID } from '@antiphony/shared/nsid';
+import { XRPC_NSID } from '@phonicfactory/antiphony-shared/nsid';
 import type {
     DeleteRemotePostResult,
     RecheckRemoteSpaceRequest,
@@ -9,14 +9,14 @@ import type {
     RemotePostView,
     ReprocessRemotePostRequest,
     UnregisterRemotePostRequest,
-} from '@antiphony/shared/types/remote-posts';
+} from '@phonicfactory/antiphony-shared/types/remote-posts';
 import type {
     ProcessingHealth,
     RedriveProcessingRequest,
     RedriveProcessingResult,
-} from '@antiphony/shared/types/processing-health';
-import type { RegisterTenantRequest, TenantView } from '@antiphony/shared/types/tenants';
-import type { DescribeServerResult, UploadAudioResult } from '@antiphony/shared/api-codecs';
+} from '@phonicfactory/antiphony-shared/types/processing-health';
+import type { RegisterTenantRequest, TenantView } from '@phonicfactory/antiphony-shared/types/tenants';
+import type { DescribeServerResult, UploadAudioResult } from '@phonicfactory/antiphony-shared/api-codecs';
 import {
     AntiphonyClientError,
     buildUrl,

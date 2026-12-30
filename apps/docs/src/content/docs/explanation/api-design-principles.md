@@ -29,7 +29,7 @@ The transcript follows the same rule from the other direction: it's platform enr
 
 The [Lexicon reference](/lexicons/reference/) is *generated* directly from the AT Protocol lexicon documents in `lexicons/dev/antiphony/` — there's no hand-maintained copy that can drift. That makes a lexicon's `description` a **contract**, not a comment: if the code enforces ownership, the description says so; if a field is nullable, the schema says so. A description that disagrees with the implementation is a bug, because it ships verbatim to every reader of the reference.
 
-The lexicon-parity oracle in `@antiphony/shared` holds the runtime Zod schemas to those definitions, so the wire format, the generated reference, and the portable AT Protocol records all stay in lockstep.
+The lexicon-parity oracle in `@phonicfactory/antiphony-shared` holds the runtime Zod schemas to those definitions, so the wire format, the generated reference, and the portable AT Protocol records all stay in lockstep.
 
 ## Why it's worth the discipline
 

@@ -24,7 +24,7 @@ import { GetRemoteThreadQuerySchema } from '../../../appview/remote-thread-opera
 /**
  * Each XRPC query's `parameters`, as its lexicon declares them, against the
  * Zod schema its handler parses the query string with. The record, view and
- * procedure-input shapes are compared in `@antiphony/shared`
+ * procedure-input shapes are compared in `@phonicfactory/antiphony-shared`
  * (types/lexicon-parity.test.ts); these schemas live beside the handlers, so
  * they are compared here.
  *

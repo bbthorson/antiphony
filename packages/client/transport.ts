@@ -1,7 +1,7 @@
 import type { ServiceAuthSigner } from './service-auth';
 
 /**
- * Shared HTTP/XRPC transport helpers for `@antiphony/client`.
+ * Shared HTTP/XRPC transport helpers for `@phonicfactory/antiphony-client`.
  * Kept internal so `./audio` and `./client` share request logic without
  * introducing any circular import.
  */

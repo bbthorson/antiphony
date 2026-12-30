@@ -2,7 +2,7 @@
  * ESLint rule: antiphony/no-bare-zod-url
  *
  * Bans `z.string().url()` in favour of `httpsUrl()` from
- * `@antiphony/shared/types/url`.
+ * `@phonicfactory/antiphony-shared/types/url`.
  *
  * ## Why
  *
@@ -77,7 +77,7 @@ const rule = {
         },
         messages: {
             bareUrl:
-                "`z.string().url()` / `z.url()` accepts ANY scheme (`javascript:`, `data:`, `file:`) because it is `new URL()` underneath — a stored-XSS shape for any URL a client dereferences. Use `httpsUrl()` from `@antiphony/shared/types/url` instead.",
+                "`z.string().url()` / `z.url()` accepts ANY scheme (`javascript:`, `data:`, `file:`) because it is `new URL()` underneath — a stored-XSS shape for any URL a client dereferences. Use `httpsUrl()` from `@phonicfactory/antiphony-shared/types/url` instead.",
         },
         schema: [],
     },

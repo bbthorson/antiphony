@@ -15,7 +15,7 @@
         "isolatedModules": true,
         "incremental": true,
         "paths": {
-            "@antiphony/shared/*": [
+            "@phonicfactory/antiphony-shared/*": [
                 "./packages/shared/*"
             ]
         }

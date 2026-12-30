@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
-import { computeWaveform, type Recording } from '@antiphony/capture-kit';
+import { computeWaveform, type Recording } from '@phonicfactory/antiphony-capture-kit';
 import { Recorder } from './Recorder';
 import { AntiphonyClient } from '../lib/api';
-import type { CreateAudioPostRequest } from '@antiphony/shared/api-codecs';
-import type { AudioEmbed } from '@antiphony/shared/types/audio';
+import type { CreateAudioPostRequest } from '@phonicfactory/antiphony-shared/api-codecs';
+import type { AudioEmbed } from '@phonicfactory/antiphony-shared/types/audio';
 
 type Stage = 'idle' | 'waveform' | 'uploading' | 'creating' | 'done' | 'error';
 

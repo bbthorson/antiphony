@@ -28,7 +28,7 @@ The reference deployment runs on **Cloudflare Workers**, with **Neon Postgres** 
 ## What's in the open core
 
 - **Hono HTTP service** at `apps/core-api/` — the `/xrpc/dev.antiphony.*` XRPC surface and the `GET /api/v1/audio` playback proxy.
-- **Typed XRPC client** at `packages/client/` (`@antiphony/client`) — framework-free XRPC client with WebCrypto ES256 service-auth signing.
+- **Typed XRPC client** at `packages/client/` (`@phonicfactory/antiphony-client`) — framework-free XRPC client with WebCrypto ES256 service-auth signing.
 - **Service bindings** at `packages/core/` — pure TypeScript services (`AudioPostService`, `AudioProcessingService`, `StorageService`, …) with pluggable dependency interfaces. Swap in your own backend without touching the route layer.
 - **Shared types and Zod schemas** at `packages/shared/` — records, views, webhook verification, and request codecs mirrored to the lexicons.
 - **Lexicons** at `lexicons/dev/antiphony/` — the portable AT Protocol record and XRPC method definitions.

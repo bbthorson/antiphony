@@ -48,7 +48,7 @@ adapter and lexicon tooling that exist), [`cross-repo-design.md`](./cross-repo-d
   namespace's `defs.json`.
 - **Contract discipline:** each method touches a lexicon, a Zod schema and a handler together.
   `npm run test:lexicons` validates the documents against `@atproto/lex-document`, and the parity
-  test in `@antiphony/shared` holds the Zod schemas to them.
+  test in `@phonicfactory/antiphony-shared` holds the Zod schemas to them.
 - **Auth:** every tenant method requires a **service token**, the same middleware as REST
   (`describeServer` is public). `getPost` and `getThread` accept three tiers (D-2): a tenant
   service token (full tenancy access, including spaces), an ATProto inter-service JWT
@@ -211,7 +211,7 @@ the API, the lexicon becomes the source and Zod the runtime check derived or tes
 | :--- | :--- | :--- |
 | **A. Foundations** | Decide D-1 to D-4; Antiphony's DID document; named errors (§4.2); idempotency on `createPost` | none |
 | **B. Full surface** | `listPosts`, `listReplies` (or `getThread` paging), `uploadAudio`, space management, `describeServer`; public reads for flat posts | A |
-| **C. Client** | `@antiphony/client` (`packages/client`, built: all 19 XRPC methods, acting-actor headers, `Idempotency-Key`, ES256 service-auth signer, and `com.atproto.managedspace.checkAccess` helper). Vox Pop and Bardcast adopt it behind their existing gateway seams, calling XRPC | B |
+| **C. Client** | `@phonicfactory/antiphony-client` (`packages/client`, built: all 19 XRPC methods, acting-actor headers, `Idempotency-Key`, ES256 service-auth signer, and `com.atproto.managedspace.checkAccess` helper). Vox Pop and Bardcast adopt it behind their existing gateway seams, calling XRPC | B |
 | **D. 1.0** | Freeze the lexicons, publish them (§4.7), switch the docs to lexicons, mark REST deprecated with a removal date | C, and the contract changes in flight (author segment, reply placement) landed |
 | **E. Remove REST** | Delete `/api/v1/*` except whatever D-8 keeps for media | D, both apps off REST |
 
@@ -268,9 +268,9 @@ Collected from the 2026-10-11 design review, beyond XRPC:
 13. **The staff org's DID:** the master account's DID now, a minted one once org minting exists.
 
 **Shared code**
-14. **`@antiphony/client` scope:** what moves in from Vox Pop's and Bardcast's clients, and
+14. **`@phonicfactory/antiphony-client` scope:** what moves in from Vox Pop's and Bardcast's clients, and
     whether the fake Antiphony for tests ships with it.
-15. ~~**`@antiphony/shared` 0.9.0** is unpublished; Bardcast waits on it.~~ Published 2026-10-11.
+15. ~~**`@phonicfactory/antiphony-shared` 0.9.0** is unpublished; Bardcast waits on it.~~ Published 2026-10-11.
 
 **Implementation owed before any kept post:** the author segment (D8), replies placed in a
 space under a flat parent, and the parent-CID check were all built in contract 0.9.0

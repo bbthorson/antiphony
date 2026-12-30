@@ -67,7 +67,7 @@ export default defineConfig({
 					label: 'Build your own',
 					items: [
 						{ label: 'Overview', slug: 'build-your-own/overview' },
-						// @antiphony/capture-kit — the headless browser audio
+						// @phonicfactory/antiphony-capture-kit — the headless browser audio
 						// primitives (recorder, player, waveform) split out of the
 						// reference app once Vox Pop became a second consumer.
 						{ label: 'The capture kit', slug: 'build-your-own/capture-kit' },

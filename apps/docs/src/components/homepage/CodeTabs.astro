@@ -28,7 +28,7 @@ const tabs = [
 		id: 'xrpc',
 		label: 'XRPC API',
 		file: 'POST /xrpc/dev.antiphony.audio.createPost',
-		code: `// Your server signs a short-lived ES256 ATProto service-auth JWT via @antiphony/client.
+		code: `// Your server signs a short-lived ES256 ATProto service-auth JWT via @phonicfactory/antiphony-client.
 const { uri, cid } = await client.createPost(
   {
     text: "First-job advice?",
@@ -41,8 +41,8 @@ const { uri, cid } = await client.createPost(
 	{
 		id: 'capture',
 		label: 'Capture kit',
-		file: '@antiphony/capture-kit',
-		code: `import { useAudioRecorder } from '@antiphony/capture-kit';
+		file: '@phonicfactory/antiphony-capture-kit',
+		code: `import { useAudioRecorder } from '@phonicfactory/antiphony-capture-kit';
 
 export function VoicePrompt() {
   const { status, start, stop } = useAudioRecorder();

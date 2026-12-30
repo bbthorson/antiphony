@@ -161,7 +161,7 @@ editor is reachable later from the prompt page. Replies show their transcript re
 2. **Per-post and per-tenant hints** (sources 2 and 3), contract patch bump; Vox Pop sends the
    show name.
 
-   **Built 2026-12-18**, contract `0.12.7`, `@antiphony/shared` `0.20.1`.
+   **Built 2026-12-18**, contract `0.12.7`, `@phonicfactory/antiphony-shared` `0.20.1`.
    `ProcessingRequestSchema.transcribeHints` (`TranscribeHintsSchema`: at most 50, each 1 to 64
    characters) in `packages/shared/types/processing.ts`, persisted on `ResolvedProcessing` by
    `resolveInitialProcessing`; `transcribe.params.vocabulary` in the profile
@@ -169,7 +169,7 @@ editor is reachable later from the prompt page. Replies show their transcript re
    `ProcessingProviders.transcribeVocabulary`; merged by `transcriptionHints` in
    `packages/core/services/audio-processing.ts`; `hinted` on the transcript record. ElevenLabs
    `keyterms` stays deferred (§ 2.2). Vox Pop sending the show name is its own change, after
-   `@antiphony/shared` `0.20.1` is published.
+   `@phonicfactory/antiphony-shared` `0.20.1` is published.
 3. **`correctTranscript`**, the `correction` field, `source` on the view, and the webhook.
    Contract minor bump.
 4. **Vox Pop's editor** in the prompt creation flow.

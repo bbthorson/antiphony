@@ -3,7 +3,7 @@ title: "Example: the reference app"
 description: A read of apps/reference — a real, buildable consumer of Antiphony that drives the full record → upload → post → render loop.
 ---
 
-`apps/reference` (`@antiphony/reference`) is a small Vite + React SPA that drives the **entire** Antiphony loop against `apps/core-api` using `@antiphony/client`, `@antiphony/capture-kit`, and `@antiphony/shared`. It is deliberately **unbranded** — the point is to prove the *protocol* is usable by a client that carries no product's design language.
+`apps/reference` (`@antiphony/reference`) is a small Vite + React SPA that drives the **entire** Antiphony loop against `apps/core-api` using `@phonicfactory/antiphony-client`, `@phonicfactory/antiphony-capture-kit`, and `@phonicfactory/antiphony-shared`. It is deliberately **unbranded** — the point is to prove the *protocol* is usable by a client that carries no product's design language.
 
 The source is in [`apps/reference/`](https://github.com/phonicfactory/antiphony/tree/master/apps/reference); this page walks the parts that matter.
 
@@ -35,7 +35,7 @@ In production you swap the Vite middleware for your own BFF, Worker, or edge fun
 
 ## 2. Upload, create, and hydrate
 
-`src/lib/api.ts` wraps `@antiphony/client` pointed at `baseUrl: ''` (same-origin):
+`src/lib/api.ts` wraps `@phonicfactory/antiphony-client` pointed at `baseUrl: ''` (same-origin):
 
 ```ts
 // 1. Upload audio bytes → content-addressed blob ref

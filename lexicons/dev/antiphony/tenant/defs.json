@@ -1,7 +1,7 @@
 {
     "lexicon": 1,
     "id": "dev.antiphony.tenant.defs",
-    "description": "Shared shapes for the dev.antiphony.tenant.* methods: counts about the calling tenant's own posts. READ-TIME shapes, not records. Mirrors the Zod schemas in @antiphony/shared (types/stats.ts), which the lexicon-parity oracle holds to these definitions. Counts only: no per-author figure, no date-range parameter and no other tenant's number is part of this contract.",
+    "description": "Shared shapes for the dev.antiphony.tenant.* methods: counts about the calling tenant's own posts. READ-TIME shapes, not records. Mirrors the Zod schemas in @phonicfactory/antiphony-shared (types/stats.ts), which the lexicon-parity oracle holds to these definitions. Counts only: no per-author figure, no date-range parameter and no other tenant's number is part of this contract.",
     "defs": {
         "counts": {
             "type": "object",

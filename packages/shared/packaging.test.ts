@@ -27,14 +27,14 @@ const PKG_ROOT = (() => {
 const read = (p: string) => readFileSync(resolve(PKG_ROOT, p), 'utf8');
 
 /**
- * Packaging invariants for `@antiphony/shared`.
+ * Packaging invariants for `@phonicfactory/antiphony-shared`.
  *
  * The failure these exist to catch is quiet and only reachable from OUTSIDE the
  * repo, which is why nothing else caught it: `types/processing.ts` was exported
  * by `index.ts`, listed in the README's subpath table, and covered by the
  * `./types/*` wildcard in `exports` — but it was not a build entry, so no
  * no `dist` file for it was ever emitted and
- * `@antiphony/shared/types/processing` resolved to nothing for every consumer
+ * `@phonicfactory/antiphony-shared/types/processing` resolved to nothing for every consumer
  * of the published package. In-repo callers import `shared/types/processing`
  * through a tsconfig path alias to source, so the whole test suite, typecheck
  * and lint were green over a subpath that did not exist once published.
@@ -69,7 +69,7 @@ describe('build entries vs. the public surface', () => {
 
     it('builds every type module the README advertises as a subpath', () => {
         const advertised = read('README.md').match(
-            /`@antiphony\/shared\/types\/\*`[^|]*\|([^|]*)\|/,
+            /`@phonicfactory\/antiphony-shared\/types\/\*`[^|]*\|([^|]*)\|/,
         );
         expect(advertised, 'the README subpath table changed shape').toBeTruthy();
         const named = [...advertised![1].matchAll(/`(\w+)`/g)].map(([, m]) => `types/${m}.ts`);

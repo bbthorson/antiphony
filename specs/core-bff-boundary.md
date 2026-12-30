@@ -121,7 +121,7 @@ product UX tied to the calling app's origin (its callback URL is registered with
 so both the flow **and** its server-side state belong to the app. Core held them only
 because a browser (the app's web client) can't; a BFF can.
 
-### Shared types (`@antiphony/shared` — the breaking 0.4.0 trim)
+### Shared types (`@phonicfactory/antiphony-shared` — the breaking 0.4.0 trim)
 
 **Remove:**
 
@@ -179,7 +179,7 @@ port of `com.voxpop.actor.profile`). It is a *portable record schema*, not an en
 profile data** (display name / bio / avatar — the thing we're moving to the BFF).
 
 **Resolved (2026-07-03): keep the schema, drop core storage.** The lexicon *definition*
-stays in `@antiphony/shared` — it's a portable AT-Proto record shape, cheap to keep, and
+stays in `@phonicfactory/antiphony-shared` — it's a portable AT-Proto record shape, cheap to keep, and
 the well-known form to project into if we ever federate/export an actor. But core does
 **not** store, serve, or CRUD `actor.profile`: the BFF is the sole authority for profile
 data. If federation ever matters, core projects the BFF-owned profile into this shape at
@@ -206,9 +206,9 @@ B3:
    Both fields are already on `AudioPostRecord` (`authorId`/`authorDid`), so this also
    **removes `getAuthorsByIds` from `AudioPostDependencies`** and the profile-fetch in
    hydration (`audio-posts.ts:301-302,353`) — one fewer dependency and one fewer DB query.
-3. **Trim `@antiphony/shared`** (views/api/UserRecord) → **0.4.0** (major; breaking).
+3. **Trim `@phonicfactory/antiphony-shared`** (views/api/UserRecord) → **0.4.0** (major; breaking).
    - **Cross-repo prerequisite:** the Vox Pop BFF currently imports `ProfileViewSchema`
-     live from `@antiphony/shared`. It must vendor its own profile view *before* this trim,
+     live from `@phonicfactory/antiphony-shared`. It must vendor its own profile view *before* this trim,
      or it breaks on upgrade. Coordinate the version bump with that decouple.
 4. **Docs/OpenAPI cleanup** (the slice scoped in from the API-docs discussion): the
    generated `/api/reference` stops rendering the moved surface; the API overview stops
@@ -236,6 +236,6 @@ B3:
    canonical, the handle drifts, and a stale handle on a stable view is a trap. The BFF
    joins presentation (name/avatar/handle) off `authorId`. Core is identity-only end to end.
 2. **`dev.antiphony.actor.profile` → keep the schema, no core storage.** The lexicon
-   definition stays in `@antiphony/shared` for portability; the BFF is the sole authority
+   definition stays in `@phonicfactory/antiphony-shared` for portability; the BFF is the sole authority
    for profile data. Core never stores or serves it. "All posts by an actor" is the
    `authorId` facet, which is orthogonal to this.

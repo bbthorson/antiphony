@@ -1,8 +1,8 @@
 name: Release
 
-# Publishes this workspace's public packages to npm: @antiphony/shared (the
-# contract), @antiphony/client (XRPC client & service-auth signer), and
-# @antiphony/capture-kit (headless browser audio primitives). Every other
+# Publishes this workspace's public packages to npm: @phonicfactory/antiphony-shared (the
+# contract), @phonicfactory/antiphony-client (XRPC client & service-auth signer), and
+# @phonicfactory/antiphony-capture-kit (headless browser audio primitives). Every other
 # workspace is `private` or deployed elsewhere (core-api and docs both to
 # Cloudflare Workers).
 #
@@ -36,13 +36,13 @@ name: Release
 # exists. `capture-kit-v0.1.0` hit exactly this and failed at the publish step
 # with every gate before it green:
 #
-#     npm error 404 Not Found - PUT .../@antiphony%2fcapture-kit
+#     npm error 404 Not Found - PUT .../@phonicfactory%2fantiphony-capture-kit
 #     npm error 404  ...could not be found or you do not have permission
 #
 # The tarball was fine; the credential could not create the name. So the first
 # release of any new package is a ONE-TIME manual step:
 #
-#   1. `npm publish -w @antiphony/<pkg> --access public` from a logged-in shell.
+#   1. `npm publish -w @phonicfactory/antiphony-<pkg> --access public` from a logged-in shell.
 #   2. npmjs.com -> the new package -> Settings -> Trusted Publisher ->
 #      GitHub Actions -> this repo, workflow file `release.yml`.
 #   3. Every release after that goes through this workflow.
@@ -114,8 +114,8 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       # Installs on the pinned npm, and therefore on the same tree ci.yml
-      # verified. Also builds @antiphony/shared, @antiphony/client, and
-      # @antiphony/capture-kit via their `prepare` scripts.
+      # verified. Also builds @phonicfactory/antiphony-shared, @phonicfactory/antiphony-client, and
+      # @phonicfactory/antiphony-capture-kit via their `prepare` scripts.
       - run: npm ci
 
       # Re-run the full gate rather than trusting that CI passed on the commit
@@ -237,7 +237,7 @@ jobs:
       #
       # The dist-tag is derived, not hardcoded: npm tags every publish `latest`
       # unless told otherwise, so tagging shared-v0.6.0-rc.1 would hand every
-      # `npm install @antiphony/shared` a release candidate. A version carrying
+      # `npm install @phonicfactory/antiphony-shared` a release candidate. A version carrying
       # a prerelease identifier goes to `next` instead.
       - name: Assert publish is from a tag
         if: ${{ !inputs.dry_run }}

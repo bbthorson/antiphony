@@ -9,7 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@antiphony/shared": "*",
+    "@phonicfactory/antiphony-shared": "*",
     "@atproto/syntax": "^0.8.0"
   },
   "devDependencies": {

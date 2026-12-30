@@ -22,8 +22,8 @@ Three rules follow:
 1. **Nothing already published moves to a paid tier.** The repo is public under MIT. OCV's
    firmest rule, and plain good faith, is that features never move from free to paid. Any
    proprietary code comes from new work.
-2. **The contract is always open.** Every lexicon, `@antiphony/shared`, `@antiphony/client` and
-   `@antiphony/capture-kit` stays MIT, including the methods of any proprietary feature. Only an
+2. **The contract is always open.** Every lexicon, `@phonicfactory/antiphony-shared`, `@phonicfactory/antiphony-client` and
+   `@phonicfactory/antiphony-capture-kit` stays MIT, including the methods of any proprietary feature. Only an
    implementation can be proprietary. Interoperability is the point of the protocol.
 3. **The hosted service charges for cost, not for access.** A hosted tenant can call every method a
    self-hoster can call. The difference is who pays the vendor and the storage bill.

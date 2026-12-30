@@ -21,7 +21,7 @@ const silentLogger: Logger = {
 const TENANT_DID = 'did:web:did.voxpop.audio';
 const WEBHOOK_URL = 'https://bff.voxpop.audio/hooks/antiphony';
 
-describe('webhookNotifier ↔ @antiphony/shared ES256 contract', () => {
+describe('webhookNotifier ↔ @phonicfactory/antiphony-shared ES256 contract', () => {
     const savedKey = process.env.ANTIPHONY_SERVICE_SIGNING_KEY;
     const savedBase = process.env.ANTIPHONY_PUBLIC_BASE_URL;
     let publicKeyMultibase: string;
@@ -40,7 +40,7 @@ describe('webhookNotifier ↔ @antiphony/shared ES256 contract', () => {
         else process.env.ANTIPHONY_PUBLIC_BASE_URL = savedBase;
     });
 
-    it('signs all event types with Antiphony P-256 key so @antiphony/shared verifyWebhookSignature verifies them', async () => {
+    it('signs all event types with Antiphony P-256 key so @phonicfactory/antiphony-shared verifyWebhookSignature verifies them', async () => {
         const deliveries: { url: string; headers: Record<string, string>; body: string }[] = [];
         const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
             deliveries.push({

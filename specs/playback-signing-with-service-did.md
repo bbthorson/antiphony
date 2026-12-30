@@ -2,7 +2,7 @@
 
 **Status:** done. Proposed and decided 2026-12-11. Built 2026-12-11: §§ 1–5 (v2 signing,
 spaces readiness in `/health` and `putSpace`, rotation, the v1 transition, and `getAudio`), as
-contract 0.12.2 with `@antiphony/shared` 0.19.0 and `@antiphony/client` 0.5.0. Vox Pop reads its
+contract 0.12.2 with `@phonicfactory/antiphony-shared` 0.19.0 and `@phonicfactory/antiphony-client` 0.5.0. Vox Pop reads its
 bytes through `getAudio` the same day. Step 4 closed the transition: v1 and
 `ANTIPHONY_PLAYBACK_SECRET` were removed in contract 0.12.3, one TTL after v2 shipped.
 Amends the signed-playback part of [`spaces.md`](./spaces.md) (Phase 2) and leaves its Phase 3
@@ -64,7 +64,7 @@ browser has to play bytes, and sign that URL with the service's own DID key.
   would break it.
 - **Verification** uses the configured public key, `ANTIPHONY_SERVICE_PUBLIC_KEY`, which is the key
   the DID document publishes, through WebCrypto (`importP256Multikey` from
-  `@antiphony/shared/utils`). The proxy is the issuer, so it reads its own configuration rather
+  `@phonicfactory/antiphony-shared/utils`). The proxy is the issuer, so it reads its own configuration rather
   than resolving its own DID. Anyone else can verify a URL by resolving
   `did:web:api.antiphony.dev`, so the proxy could later move to its own Worker with no secret to
   share. High-S signatures are rejected, as atproto's verifier does.
@@ -134,14 +134,14 @@ model.
 
 1. `/health` reports spaces readiness, and readiness means the service identity.
 2. v2 signing, verifying v1 while the secret is set.
-3. `getAudio`, `@antiphony/shared` minor bump, then tell tenants.
+3. `getAudio`, `@phonicfactory/antiphony-shared` minor bump, then tell tenants.
 4. After one TTL in production: delete `ANTIPHONY_PLAYBACK_SECRET`; then remove v1 in code. (Done, 0.12.3.)
 
 ## Effect on tenants
 
 - **URLs:** same shape, longer `sig`. Vox Pop's `PLAYBACK_SIG` accepts up to 128 characters, and
   `isSignedPlaybackUrl` keys on `exp` and `sig` only. Nothing changes in Vox Pop for step 2.
-- **`@antiphony/shared`:** adds the `getAudio` NSID and its query schema, a minor bump. Vox Pop
+- **`@phonicfactory/antiphony-shared`:** adds the `getAudio` NSID and its query schema, a minor bump. Vox Pop
   pins it exactly, so it adopts `getAudio` with a deliberate bump.
 - **Vox Pop:** swaps `fetchAntiphonyAudio`'s signed-URL fetch for `getAudio` in its own change, and
   stops parsing `sig` server-side.

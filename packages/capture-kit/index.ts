@@ -1,5 +1,5 @@
 /**
- * `@antiphony/capture-kit` — headless browser audio primitives for clients
+ * `@phonicfactory/antiphony-capture-kit` — headless browser audio primitives for clients
  * built on Antiphony.
  *
  * ## What is in scope

@@ -5,6 +5,6 @@
 ## Checklist
 
 - [ ] `npm run typecheck && npm run lint && npm run knip && npm test` pass
-- [ ] Lexicon or wire-shape change: `lexicons/` and `@antiphony/shared` stay in sync (`npm run test:lexicons`)
+- [ ] Lexicon or wire-shape change: `lexicons/` and `@phonicfactory/antiphony-shared` stay in sync (`npm run test:lexicons`)
 - [ ] Contract or lexicon change: `CHANGELOG.md` updated (see `specs/api-versioning.md` for what counts as breaking)
 - [ ] No migration that has already been applied was edited

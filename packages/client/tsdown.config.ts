@@ -4,7 +4,7 @@ const entry = ['index.ts', 'audio.ts', 'service-auth.ts', 'check-access.ts'];
 
 const common: UserConfig = {
     entry,
-    deps: { neverBundle: ['@antiphony/shared', /^@antiphony\/shared\//] },
+    deps: { neverBundle: ['@phonicfactory/antiphony-shared', /^@phonicfactory\/antiphony-shared\//] },
     dts: true,
     sourcemap: false,
     treeshake: true,

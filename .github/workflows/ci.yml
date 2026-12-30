@@ -73,11 +73,11 @@ jobs:
       - uses: ./.github/actions/setup-node
 
       # `npm ci` at the root installs every workspace; core-api depends on
-      # @antiphony/core + @antiphony/shared through npm workspaces.
+      # @antiphony/core + @phonicfactory/antiphony-shared through npm workspaces.
       #
-      # It also BUILDS @antiphony/shared, via that package's `prepare` script.
+      # It also BUILDS @phonicfactory/antiphony-shared, via that package's `prepare` script.
       # That is load-bearing for the typecheck below, not incidental: every
-      # export of @antiphony/shared resolves into its dist/, and apps/reference
+      # export of @phonicfactory/antiphony-shared resolves into its dist/, and apps/reference
       # imports those subpaths directly, so a tree without dist/ cannot be
       # typechecked. Don't drop `prepare` without reordering these steps.
       - run: npm ci
@@ -98,7 +98,7 @@ jobs:
       #
       # It goes after `lint` because it is the same family of check — static,
       # needs no secrets and no network — and because it needs the install
-      # above: every `@antiphony/shared` export resolves into dist/, which the
+      # above: every `@phonicfactory/antiphony-shared` export resolves into dist/, which the
       # package's `prepare` script builds during `npm ci`.
       #
       # ⚠️ THE JOB `name:` ABOVE IS THE REQUIRED STATUS CHECK ON MASTER
@@ -120,7 +120,7 @@ jobs:
 
       - run: npm run test
 
-      # Builds @antiphony/shared, @antiphony/client, @antiphony/capture-kit,
+      # Builds @phonicfactory/antiphony-shared, @phonicfactory/antiphony-client, @phonicfactory/antiphony-capture-kit,
       # @antiphony/core, @antiphony/audio-rendition, and @antiphony/reference.
       - run: npm run build
 
@@ -183,7 +183,7 @@ jobs:
 
       # release.yml publishes a package only when its `<name>-v<version>` tag is
       # pushed. A version bump that lands on master without its tag is a release
-      # nobody shipped (`@antiphony/shared` 0.9.0 sat that way while Bardcast
+      # nobody shipped (`@phonicfactory/antiphony-shared` 0.9.0 sat that way while Bardcast
       # waited on it). A warning rather than a failure: a red CI on master would
       # also stop every deploy, which is out of proportion to a missing tag.
       - name: Every publishable version on master has its release tag

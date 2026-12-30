@@ -12,9 +12,9 @@ body:
       label: Component
       options:
         - API (api.antiphony.dev or self-hosted core-api)
-        - "@antiphony/shared"
-        - "@antiphony/client"
-        - "@antiphony/capture-kit"
+        - "@phonicfactory/antiphony-shared"
+        - "@phonicfactory/antiphony-client"
+        - "@phonicfactory/antiphony-capture-kit"
         - Lexicons
         - audio-rendition
         - Docs site

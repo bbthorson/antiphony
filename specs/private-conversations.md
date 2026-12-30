@@ -1,6 +1,6 @@
 # Private conversations: two people carrying on from an answer
 
-**Status:** proposal, 2026-12-25 (updated 2026-12-29 with § 8 standing 1:1 voice spaces). Change A (§ 3.1, `space` filter on `dev.antiphony.audio.getRemoteThread`) is built in contract `0.12.10` (`@antiphony/client` `0.6.4`; legacy REST `/api/v1/remote-posts/thread` was already retired in favor of XRPC). Live Bluesky mainnet Spaces verification passed in PR #328, and Kinship's broker/watch generalization landed in `phonicfactory/kinship` PR #8. Changes B–D are not built. Builds on [`spaces.md`](spaces.md),
+**Status:** proposal, 2026-12-25 (updated 2026-12-29 with § 8 standing 1:1 voice spaces). Change A (§ 3.1, `space` filter on `dev.antiphony.audio.getRemoteThread`) is built in contract `0.12.10` (`@phonicfactory/antiphony-client` `0.6.4`; legacy REST `/api/v1/remote-posts/thread` was already retired in favor of XRPC). Live Bluesky mainnet Spaces verification passed in PR #328, and Kinship's broker/watch generalization landed in `phonicfactory/kinship` PR #8. Changes B–D are not built. Builds on [`spaces.md`](spaces.md),
 [`cross-repo-design.md`](cross-repo-design.md) § 3.2 and § 3.3, and
 [`audio-service-mode.md`](audio-service-mode.md).
 
@@ -137,7 +137,7 @@ If a second app needs group threads, that's the time to put them in Antiphony.
 
 | Step | What | For | Contract |
 | :--- | :--- | :--- | :--- |
-| 1 | Change A, and a docs note that a remote thread can span spaces (**done 2026-12-27**, `0.12.10`, `@antiphony/client` `0.6.4`) | Bardcast | additive |
+| 1 | Change A, and a docs note that a remote thread can span spaces (**done 2026-12-27**, `0.12.10`, `@phonicfactory/antiphony-client` `0.6.4`) | Bardcast | additive |
 | 2 | Changes B, C and D | Vox Pop | additive |
 | 3 | A docs page: "Carry on privately" | everyone | none |
 
@@ -204,7 +204,7 @@ Either policy works on live Bluesky PDSes:
 
 ### 8.5 Antiphony contract readiness
 
-**No blocking Antiphony contract changes are required** before starting a thin Consumer Dialer repo. Contract `0.12.10` (`@antiphony/client` `0.6.4`) plus PR #328's live mainnet verification already cover:
+**No blocking Antiphony contract changes are required** before starting a thin Consumer Dialer repo. Contract `0.12.10` (`@phonicfactory/antiphony-client` `0.6.4`) plus PR #328's live mainnet verification already cover:
 
 - `dev.antiphony.audio.registerPost` with single-use `delegationToken`
 - `dev.antiphony.audio.listRemotePosts(space)`
