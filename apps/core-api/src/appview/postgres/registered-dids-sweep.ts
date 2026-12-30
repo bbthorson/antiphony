@@ -1,6 +1,6 @@
-import type { SqlClient } from '../../../ports/sql-client.js';
+import type { SqlClient } from '../../ports/sql-client.js';
 import type { Logger } from '@antiphony/core/ports/logger';
-import { revalidateRegisteredDids, type EnsurePinOptions } from '../../../lib/app-did.js';
+import { revalidateRegisteredDids, type EnsurePinOptions } from '../../lib/app-did.js';
 
 /**
  * How many registered DIDs one cron run revalidates. Each is a DID-document

@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
+import { createTestDatabase, type TestDatabase } from '../../adapters/outbound/postgres/testing/pglite.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import { postgresSpaceDependencies } from './space-dependencies.js';
 import { postgresDidRegistryDependencies } from './did-registry-dependencies.js';
 import { writableAuthorityCheck } from './writable-authority.js';
-import { resetDidCustodyCache } from '../../../lib/app-did.js';
+import { resetDidCustodyCache } from '../../lib/app-did.js';
 import type { AudioPostRecord } from 'shared/types/audio';
 
-vi.mock('../../../lib/app-did.js', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../lib/app-did.js')>()),
+vi.mock('../../lib/app-did.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../lib/app-did.js')>()),
     getAppDid: () => 'did:web:bardcast.example',
 }));
 

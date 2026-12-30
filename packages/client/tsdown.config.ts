@@ -1,6 +1,6 @@
 import { defineConfig, type UserConfig } from 'tsdown';
 
-const entry = ['index.ts', 'service-auth.ts', 'check-access.ts'];
+const entry = ['index.ts', 'audio.ts', 'service-auth.ts', 'check-access.ts'];
 
 const common: UserConfig = {
     entry,

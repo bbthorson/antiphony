@@ -8,9 +8,9 @@ import type {
 } from 'shared/types/deletion';
 import type { DeletedPostRecord, PostDeletionDependencies, PostToDelete } from '../ports/post-deletion-dependencies';
 import { noopDeletionNotifier, type DeletionNotifierPort } from '../ports/deletion-notifier';
-import { type Logger, defaultLogger } from '../ports/logger';
+import { type Logger, defaultLogger } from '../../ports/logger';
 import { postUriOf } from './audio-posts';
-import { normalizeAtUri } from './space-uri';
+import { normalizeAtUri } from '../../services/space-uri';
 
 /**
  * PostDeletionService — hard deletes of posts and their audio

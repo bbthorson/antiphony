@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
-import { loadMigrations } from '../../../../migrations/load.js';
+import { loadMigrations } from '../../../migrations/load.js';
 import { hydrateRows, type PostRow } from './record-mapping.js';
-import { getAppDid } from '../../../lib/app-did.js';
+import { getAppDid } from '../../lib/app-did.js';
 
 const VOXPOP_DID = 'did:web:did.voxpop.audio';
 

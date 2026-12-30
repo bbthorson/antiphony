@@ -3,18 +3,6 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import { ServiceError } from 'shared/errors';
 import { reportError } from 'shared/observability/report-error';
-import { REPLY_CID_MISMATCH } from '@antiphony/core/services/audio-posts';
-import {
-    AUTHORITY_CUSTODY_UNPROVEN,
-    AUTHORITY_NOT_REGISTERED,
-    DID_CUSTODY_DISPROVED,
-    DID_IN_USE,
-    DID_REGISTERED_DIFFERENTLY,
-    DID_TAKEN,
-    DID_UNREACHABLE,
-    DIDS_UNAVAILABLE,
-} from '@antiphony/core/services/did-registry';
-import { SPACE_NOT_EMPTY } from '@antiphony/core/services/spaces';
 import { NO_PROCESSING_REQUESTED } from '@antiphony/core/services/processing-health';
 import {
     INVALID_CURSOR,
@@ -98,20 +86,6 @@ const SYMBOL_BY_STATUS: Record<number, string> = {
  * not listed falls back to the status's generic symbol.
  */
 const SYMBOL_BY_CODE: Record<string, string> = {
-    // dev.antiphony.audio.createPost: a reply StrongRef's CID isn't the stored record's.
-    [REPLY_CID_MISMATCH]: 'ReplyCidMismatch',
-    // Hosted-post, space, and DID-registry domain codes (specs/xrpc-surface.md §4.2).
-    POST_DELETED: 'PostDeleted',
-    SPACES_UNAVAILABLE: 'SpacesUnavailable',
-    [SPACE_NOT_EMPTY]: 'SpaceNotEmpty',
-    [AUTHORITY_NOT_REGISTERED]: 'AuthorityNotRegistered',
-    [AUTHORITY_CUSTODY_UNPROVEN]: 'AuthorityCustodyUnproven',
-    [DID_TAKEN]: 'DidTaken',
-    [DID_REGISTERED_DIFFERENTLY]: 'DidRegisteredDifferently',
-    [DID_CUSTODY_DISPROVED]: 'DidCustodyDisproved',
-    [DID_UNREACHABLE]: 'DidUnreachable',
-    [DIDS_UNAVAILABLE]: 'DidsUnavailable',
-    [DID_IN_USE]: 'DidInUse',
     [NO_PROCESSING_REQUESTED]: 'NoProcessingRequested',
     // dev.antiphony.audio.listRemotePosts: a cursor this service didn't issue.
     [INVALID_CURSOR]: 'InvalidCursor',
@@ -135,14 +109,15 @@ const SYMBOL_BY_CODE: Record<string, string> = {
  * The XRPC symbol for a domain error: its named error if it has one, else its
  * HTTP status's. A status with no entry falls back by class: any other 4xx is
  * `InvalidRequest`, since the client has to change something before a retry
- * can succeed, and anything else is `InternalServerError`. That is the
- * classing `@atproto/xrpc` applies to an unknown status on the client side
- * (`httpResponseCodeToEnum`), so a generated client and this table agree.
- * Before this, an unlisted client error such as a 422 went out as
- * `InternalServerError`, which tells a client the fault is the server's.
+ * can succeed, and anything else is `InternalServerError`.
  */
-export function xrpcSymbol(status: number, code?: string): string {
-    const named = code !== undefined ? SYMBOL_BY_CODE[code] : undefined;
+export function xrpcSymbol(
+    status: number,
+    code?: string,
+    extraSymbols?: Record<string, string>,
+): string {
+    const named =
+        code !== undefined ? (extraSymbols?.[code] ?? SYMBOL_BY_CODE[code]) : undefined;
     if (named) return named;
     const byStatus = SYMBOL_BY_STATUS[status];
     if (byStatus) return byStatus;
@@ -158,49 +133,49 @@ export function xrpcError(error: string, message: string): XrpcErrorBody {
 }
 
 /**
- * `onError` for the XRPC sub-app. Mirrors the REST handler's mapping priority —
- * typed domain errors, then Zod, then malformed JSON, then unknown — but
- * serializes into `{ error, message }`.
- *
- * Log lines carry the same `requestId` the REST surface uses, so one request is
- * traceable across both adapters.
+ * Build an `onError` handler for the XRPC sub-app, optionally merging Layer 2
+ * domain-error code mappings without importing them into Layer 1.
  */
-export const xrpcErrorHandler: ErrorHandler = (error, c) => {
-    const requestId = c.get('requestId') ?? 'unknown';
-    const meta = { requestId, method: c.req.method, url: c.req.path, surface: 'xrpc' };
+export function createXrpcErrorHandler(extraSymbols?: Record<string, string>): ErrorHandler {
+    return (error, c) => {
+        const requestId = c.get('requestId') ?? 'unknown';
+        const meta = { requestId, method: c.req.method, url: c.req.path, surface: 'xrpc' };
 
-    // 1. Typed domain errors — including the throws from shared middleware.
-    if (error instanceof ServiceError) {
-        logger.warn({ ...meta, status: error.status, code: error.code, message: error.message }, 'service error');
-        return c.json(
-            xrpcError(xrpcSymbol(error.status, error.code), error.message),
-            error.status as ContentfulStatusCode,
-        );
-    }
+        // 1. Typed domain errors — including the throws from shared middleware.
+        if (error instanceof ServiceError) {
+            logger.warn({ ...meta, status: error.status, code: error.code, message: error.message }, 'service error');
+            return c.json(
+                xrpcError(xrpcSymbol(error.status, error.code, extraSymbols), error.message),
+                error.status as ContentfulStatusCode,
+            );
+        }
 
-    // 2. Uncaught ZodError is an internal/DB/upstream schema mismatch — every
-    //    inbound handler uses `.safeParse()` for client 400s. Report it as a
-    //    500 crash and never misclassify it as a client InvalidRequest.
-    if (error instanceof z.ZodError) {
-        logger.error({ ...meta, issues: error.issues }, 'internal schema mismatch (ZodError outside request validation)');
-        reportError(error, meta);
+        // 2. Uncaught ZodError is an internal/DB/upstream schema mismatch — every
+        //    inbound handler uses `.safeParse()` for client 400s. Report it as a
+        //    500 crash and never misclassify it as a client InvalidRequest.
+        if (error instanceof z.ZodError) {
+            logger.error({ ...meta, issues: error.issues }, 'internal schema mismatch (ZodError outside request validation)');
+            reportError(error, meta);
+            return c.json(xrpcError('InternalServerError', 'An unexpected error occurred'), 500);
+        }
+
+        // 3. Malformed request body — the client's fault, so 400 not 500.
+        if (
+            error instanceof SyntaxError ||
+            (error instanceof Error && error.message === 'Malformed JSON in request body')
+        ) {
+            logger.warn({ ...meta, message: error.message }, 'invalid json body');
+            return c.json(xrpcError('InvalidRequest', 'Invalid JSON body'), 400);
+        }
+
+        // 4. Unknown — never leak internals. Reported to Error Reporting for the
+        //    same reason the REST handler reports only this branch: the ones above
+        //    are expected client errors, not crashes.
+        const err = error instanceof Error ? error : new Error(String(error));
+        logger.error({ ...meta, error: err.message, stack: err.stack }, 'unhandled xrpc error');
+        reportError(err, meta);
         return c.json(xrpcError('InternalServerError', 'An unexpected error occurred'), 500);
-    }
+    };
+}
 
-    // 3. Malformed request body — the client's fault, so 400 not 500.
-    if (
-        error instanceof SyntaxError ||
-        (error instanceof Error && error.message === 'Malformed JSON in request body')
-    ) {
-        logger.warn({ ...meta, message: error.message }, 'invalid json body');
-        return c.json(xrpcError('InvalidRequest', 'Invalid JSON body'), 400);
-    }
-
-    // 4. Unknown — never leak internals. Reported to Error Reporting for the
-    //    same reason the REST handler reports only this branch: the ones above
-    //    are expected client errors, not crashes.
-    const err = error instanceof Error ? error : new Error(String(error));
-    logger.error({ ...meta, error: err.message, stack: err.stack }, 'unhandled xrpc error');
-    reportError(err, meta);
-    return c.json(xrpcError('InternalServerError', 'An unexpected error occurred'), 500);
-};
+export const xrpcErrorHandler: ErrorHandler = createXrpcErrorHandler();

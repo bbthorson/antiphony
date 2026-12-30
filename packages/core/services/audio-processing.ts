@@ -26,7 +26,6 @@ import type { WaveformPort } from '../ports/audio-waveform';
 import type { AssessorPort } from '../ports/assessor';
 import { type Logger, defaultLogger } from '../ports/logger';
 import { type ProcessingNotifierPort, noopNotifier } from '../ports/processing-notifier';
-import { postUriOf } from './audio-posts';
 import { normalizeAtUri } from './space-uri';
 
 export interface ProcessingProviders {
@@ -887,7 +886,11 @@ export class AudioProcessingService {
      * post's is built from its authority (specs/audio-service-mode.md §6).
      */
     private subjectOf(post: AudioPostRecord): ProcessingSubject {
-        return this.deps.subjectOf?.(post) ?? { uri: postUriOf(post, (id) => this.deps.getAppDid(id)), postId: post.id };
+        if (this.deps.subjectOf) return this.deps.subjectOf(post);
+        return {
+            uri: `at://${this.deps.getAppDid(post.originAppId)}/dev.antiphony.audio.post/${post.id}`,
+            postId: post.id,
+        };
     }
 
     /** Settle any still-pending stage as skipped (used when the post has no audio). */

@@ -1,13 +1,13 @@
-import type { AudioPostDependencies } from '@antiphony/core/ports/audio-posts-dependencies';
+import type { AudioPostDependencies } from '@antiphony/core/appview/ports/audio-posts-dependencies';
 import type {
     BlobDrainResult,
     DeletedPostRecord,
     PostDeletionDependencies,
-} from '@antiphony/core/ports/post-deletion-dependencies';
+} from '@antiphony/core/appview/ports/post-deletion-dependencies';
 import type { StorageService } from '@antiphony/core/services/storage';
-import { blobObjectPath } from '../../../lib/blob-path.js';
-import { RENDITION_FORMAT_NAMES, renditionObjectPath } from '../../../lib/rendition-path.js';
-import type { SqlClient } from '../../../ports/sql-client.js';
+import { blobObjectPath } from '../../lib/blob-path.js';
+import { RENDITION_FORMAT_NAMES, renditionObjectPath } from '../../lib/rendition-path.js';
+import type { SqlClient } from '../../ports/sql-client.js';
 import { hydrateRows, type PostRow } from './record-mapping.js';
 
 /**

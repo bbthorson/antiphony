@@ -7,7 +7,7 @@ import {
     transcriptionHints,
     type ProcessingProviders,
 } from './audio-processing';
-import { buildPostUri } from './audio-posts';
+const buildPostUri = (appDid: string, postId: string) => `at://${appDid}/dev.antiphony.audio.post/${postId}`;
 import type { AudioProcessingDependencies } from '../ports/audio-processing-dependencies';
 import type {
     AssessmentEnrichmentRecord,

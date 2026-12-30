@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { AudioPostRecord } from 'shared/types/audio';
 import type { DeletedPostRecord, PostDeletionDependencies } from '../ports/post-deletion-dependencies';
-import { inMemoryAudioPostDependencies } from '../testing/in-memory-audio-post-dependencies';
+import { inMemoryAudioPostDependencies } from '../../testing/in-memory-audio-post-dependencies';
 import { buildPostUri } from './audio-posts';
 import { PostDeletionService } from './post-deletion';
 

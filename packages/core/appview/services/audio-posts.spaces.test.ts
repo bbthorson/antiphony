@@ -7,7 +7,7 @@ import {
     parsePostUri,
     type CreateAudioPostInput,
 } from './audio-posts';
-import { inMemoryAudioPostDependencies, type InMemoryAudioPostDependencies } from '../testing/in-memory-audio-post-dependencies';
+import { inMemoryAudioPostDependencies, type InMemoryAudioPostDependencies } from '../../testing/in-memory-audio-post-dependencies';
 import type { AudioPostRecord } from 'shared/types/audio';
 import type { SpacePlacement } from 'shared/types/spaces';
 

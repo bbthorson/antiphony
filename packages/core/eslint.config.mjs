@@ -45,4 +45,34 @@ export default [
             "@typescript-eslint/no-unused-vars": "warn",
         },
     },
+    {
+        files: ["services/**/*.ts", "ports/**/*.ts", "assess/**/*.ts"],
+        rules: {
+            "no-restricted-imports": ["error", {
+                patterns: [
+                    {
+                        group: [
+                            "firebase", "firebase/*", "firebase-admin", "firebase-admin/*",
+                        ],
+                        message: "packages/core must not import firebase or firebase-admin — this package is ports and domain logic; store bindings live in a deployment's outbound adapters."
+                    },
+                    {
+                        group: [
+                            "@/*",
+                            "../../apps/**", "../apps/**", "**/apps/**",
+                            "@antiphony/core-api", "@antiphony/core-api/*",
+                        ],
+                        message: "packages/core must not import from apps/* — core is the platform foundation. Apps supply bindings that implement the interfaces core declares (CoreServices, *-dependencies)."
+                    },
+                    {
+                        group: [
+                            "../appview", "../appview/**", "**/appview/**",
+                            "@antiphony/core/appview", "@antiphony/core/appview/**",
+                        ],
+                        message: "Layer 1 (flat core audio) must not import from Layer 2 (appview/). Dependency arrow: appview -> Layer 1."
+                    }
+                ]
+            }],
+        },
+    },
 ];

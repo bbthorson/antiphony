@@ -4,9 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { Hono } from 'hono';
 import { ServiceError } from 'shared/errors';
-import { REPLY_CID_MISMATCH } from '@antiphony/core/services/audio-posts';
+import { REPLY_CID_MISMATCH } from '@antiphony/core/appview/services/audio-posts';
 import * as remotePosts from '@antiphony/core/services/remote-posts';
-import { xrpcSymbol, xrpcErrorHandler } from './errors.js';
+import { APPVIEW_XRPC_ERROR_SYMBOLS } from '../../../appview/xrpc-errors.js';
+import { createXrpcErrorHandler, xrpcSymbol, xrpcErrorHandler } from './errors.js';
 
 /**
  * The XRPC error dialect in isolation.
@@ -55,7 +56,7 @@ describe('xrpcSymbol', () => {
     });
 
     it('names the errors a lexicon declares, by domain code', () => {
-        expect(xrpcSymbol(400, 'REPLY_CID_MISMATCH')).toBe('ReplyCidMismatch');
+        expect(xrpcSymbol(400, 'REPLY_CID_MISMATCH', APPVIEW_XRPC_ERROR_SYMBOLS)).toBe('ReplyCidMismatch');
         // Any other code keeps its status's generic symbol.
         expect(xrpcSymbol(400, 'VALIDATION_ERROR')).toBe('InvalidRequest');
     });
@@ -109,7 +110,7 @@ describe('the named errors the lexicons declare', () => {
     ];
 
     it('are each produced from a domain code, so a declared name is one a client can actually receive', () => {
-        const produced = new Set(CODES.map((code) => xrpcSymbol(400, code)));
+        const produced = new Set(CODES.map((code) => xrpcSymbol(400, code, APPVIEW_XRPC_ERROR_SYMBOLS)));
         const declared = globSync('lexicons/dev/antiphony/**/*.json', { cwd: REPO_ROOT }).flatMap((file) => {
             const doc = JSON.parse(readFileSync(join(REPO_ROOT, file), 'utf8')) as {
                 defs: Record<string, { errors?: Array<{ name: string }> }>;
@@ -123,9 +124,9 @@ describe('the named errors the lexicons declare', () => {
 
 describe('xrpcErrorHandler', () => {
     /** A minimal app whose only job is to throw what the test supplies. */
-    function appThatThrows(err: unknown) {
+    function appThatThrows(err: unknown, extraSymbols?: Record<string, string>) {
         const app = new Hono();
-        app.onError(xrpcErrorHandler);
+        app.onError(extraSymbols ? createXrpcErrorHandler(extraSymbols) : xrpcErrorHandler);
         app.get('/boom', () => {
             throw err;
         });
@@ -186,7 +187,10 @@ describe('xrpcErrorHandler', () => {
             [409, 'DID_IN_USE', 'DidInUse'],
         ];
         for (const [status, code, expected] of cases) {
-            const res = await appThatThrows(new ServiceError('detail', status, undefined, code)).request('/boom');
+            const res = await appThatThrows(
+                new ServiceError('detail', status, undefined, code),
+                APPVIEW_XRPC_ERROR_SYMBOLS,
+            ).request('/boom');
             expect(res.status).toBe(status);
             expect((await res.json()).error).toBe(expected);
         }

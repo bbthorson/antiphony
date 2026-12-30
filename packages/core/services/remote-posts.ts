@@ -100,9 +100,6 @@ export const REMOTE_POST_NOT_FOUND = 'REMOTE_POST_NOT_FOUND';
 /** 410: this tenant's registration was removed (by the tenant, or because the record is gone). */
 export const REMOTE_POST_DELETED = 'REMOTE_POST_DELETED';
 
-/** The most replies one thread page returns. */
-const MAX_REMOTE_THREAD_PAGE = 100;
-
 /** Page cap for `RemotePostService.list`, as `com.atproto.repo.listRecords` has. */
 const MAX_REMOTE_LIST_PAGE = 100;
 
@@ -412,29 +409,6 @@ export class RemotePostService {
     /** Remove a registration and Antiphony's copy. Idempotent: false if there was none. */
     delete(originAppId: string, uri: string): Promise<boolean> {
         return this.deps.deleteRemotePost(originAppId, uri, 'tenant');
-    }
-
-    /**
-     * The registered replies under `rootUri`, with the root itself on the first page.
-     * When `page.space` is given, only replies in that space are returned; the root
-     * lookup is unfiltered so a prompt outside the reply space still comes back.
-     * Without `page.space`, replies across every space (and flat replies) are returned.
-     */
-    async thread(
-        originAppId: string,
-        rootUri: string,
-        page: { limit: number; cursor?: string; space?: RemoteSpace },
-    ): Promise<{ root: RemotePostRow | null; replies: RemotePostRow[]; nextCursor: string | null }> {
-        const limit = Math.max(1, Math.min(page.limit, MAX_REMOTE_THREAD_PAGE));
-        const [root, replies] = await Promise.all([
-            page.cursor ? Promise.resolve(null) : this.deps.getRemotePost(originAppId, rootUri),
-            this.deps.listThread(originAppId, rootUri, {
-                limit,
-                cursor: page.cursor,
-                ...(page.space ? { space: page.space } : {}),
-            }),
-        ]);
-        return { root, replies: replies.items, nextCursor: replies.nextCursor };
     }
 
     /**

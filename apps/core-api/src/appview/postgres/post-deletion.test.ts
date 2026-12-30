@@ -1,17 +1,17 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import type { AudioPostRecord } from 'shared/types/audio';
-import { buildPostUri } from '@antiphony/core/services/audio-posts';
-import { PostDeletionService } from '@antiphony/core/services/post-deletion';
+import { buildPostUri } from '@antiphony/core/appview/services/audio-posts';
+import { PostDeletionService } from '@antiphony/core/appview/services/post-deletion';
 import { makeStorageService } from '@antiphony/core/services/storage';
-import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
+import { createTestDatabase, type TestDatabase } from '../../adapters/outbound/postgres/testing/pglite.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import { postgresAudioProcessingDependencies } from './audio-processing-dependencies.js';
 import { postgresPostDeletionDependencies } from './post-deletion-dependencies.js';
 import { postgresSpaceDependencies } from './space-dependencies.js';
-import { r2BlobStore } from '../r2/blob-store.js';
-import { createFakeBucket, type FakeBucket } from '../r2/testing/fake-bucket.js';
+import { r2BlobStore } from '../../adapters/outbound/r2/blob-store.js';
+import { createFakeBucket, type FakeBucket } from '../../adapters/outbound/r2/testing/fake-bucket.js';
 
-vi.mock('../../../lib/app-did.js', () => ({
+vi.mock('../../lib/app-did.js', () => ({
     getAppDid: (originAppId: string) => `did:web:${originAppId}.example`,
 }));
 

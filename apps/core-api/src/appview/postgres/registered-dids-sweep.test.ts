@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
+import { createTestDatabase, type TestDatabase } from '../../adapters/outbound/postgres/testing/pglite.js';
 import { sweepRegisteredDids } from './registered-dids-sweep.js';
-import { revalidateRegisteredDids } from '../../../lib/app-did.js';
+import { revalidateRegisteredDids } from '../../lib/app-did.js';
 
-vi.mock('../../../lib/app-did.js', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../../lib/app-did.js')>()),
+vi.mock('../../lib/app-did.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../lib/app-did.js')>()),
     revalidateRegisteredDids: vi.fn(async () => []),
 }));
 

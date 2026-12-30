@@ -5,8 +5,15 @@ import type {
     ProcessingNotifierPort,
     StageSettledEvent,
 } from '@antiphony/core/ports/processing-notifier';
-import type { DeletionNotifierPort, PostDeletedEvent } from '@antiphony/core/ports/deletion-notifier';
 import type { RemoteNotifierPort, RemotePostEvent } from '@antiphony/core/ports/remote-notifier';
+
+interface PostDeletedWebhookEvent {
+    originAppId: string;
+    postId: string;
+    uri: string;
+    kind: 'prompt' | 'reply';
+    occurredAt: string;
+}
 import {
     WEBHOOK_EVENT_ID_HEADER,
     WEBHOOK_ISSUER_HEADER,
@@ -45,7 +52,8 @@ export function webhookNotifier(
     tenantDeps: Pick<TenantDependencies, 'getTenant'>,
     fetchImpl: typeof fetch = fetch,
     sleep: (ms: number) => Promise<void> = defaultSleep,
-): ProcessingNotifierPort & DeletionNotifierPort & RemoteNotifierPort {
+): ProcessingNotifierPort &
+    RemoteNotifierPort & { notifyDeleted(event: PostDeletedWebhookEvent): Promise<void> } {
     async function resolveTarget(originAppId: string): Promise<string | null> {
         try {
             const tenant = await tenantDeps.getTenant(originAppId);
@@ -89,7 +97,7 @@ export function webhookNotifier(
             );
         },
 
-        async notifyDeleted(event: PostDeletedEvent): Promise<void> {
+        async notifyDeleted(event: PostDeletedWebhookEvent): Promise<void> {
             const url = await resolveTarget(event.originAppId);
             if (!url) return;
             await deliver(

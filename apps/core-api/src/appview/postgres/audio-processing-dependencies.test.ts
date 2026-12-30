@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
+import { createTestDatabase, type TestDatabase } from '../../adapters/outbound/postgres/testing/pglite.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import { postgresAudioProcessingDependencies } from './audio-processing-dependencies.js';
 import type { AudioPostRecord } from 'shared/types/audio';
-import { blobSpaceOf } from '../../../lib/blob-space.js';
+import { blobSpaceOf } from '../../lib/blob-space.js';
 
-vi.mock('../../../lib/app-did.js', () => ({
+vi.mock('../../lib/app-did.js', () => ({
     getAppDid: () => 'did:web:example.com',
 }));
 /** Storage is a constructor argument now, so the binding takes a stub directly. */
