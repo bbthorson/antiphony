@@ -4,7 +4,7 @@
 more private than its parent), §3.4's parent-CID check and §4.2's author segment, all in
 contract 0.9.0. Not built, and replaced: Phase 3 with Antiphony as space host (§4), including
 the outbound `checkUserAccess` call, which Antiphony will not make (see the note below). Not
-built: §5's `@antiphony/client`. It sets how Antiphony, Vox Pop
+built: §5's `@phonicfactory/antiphony-client`. It sets how Antiphony, Vox Pop
 and Bardcast fit together and what each repo changes. Read against `bbthorson/antiphony`,
 `bbthorson/vox-pop` (`920e7de`) and `bbthorson/bardcast` (`9d12198`).
 
@@ -236,7 +236,7 @@ and never stored. Three things to fix:
    Bardcast's DID goes there, with the player as a facet. Antiphony's `createPost` changes, and
    Bardcast's docs and lexicon descriptions follow.
 
-Also: Bardcast pins `@antiphony/shared@^0.7.0` and keeps local copies of the space schemas,
+Also: Bardcast pins `@phonicfactory/antiphony-shared@^0.7.0` and keeps local copies of the space schemas,
 waiting for 0.9.0. npm stops at 0.8.0, so 0.9.0 needs publishing (§5).
 
 ## 4. Phase 3: Antiphony as a real space host
@@ -316,23 +316,23 @@ extras (invites, spaces as members, `read_self`).
 
 | What | Today | Proposed home |
 | :--- | :--- | :--- |
-| **A typed client** | Bardcast: `packages/antiphony-client` (295 lines plus 166 of copied response shapes). Vox Pop: `apps/vox-pop-api/src/lib/antiphony-client.ts` (632 lines, tied to Hono). Both re-implement the envelope, errors, acting-actor headers, upload placement checks, reply pagination, and parsing post and space URIs. | `@antiphony/client`, published from this repo, built on `@antiphony/shared`. Framework-free; Vox Pop's Hono proxying stays in Vox Pop. |
-| **The service-auth signer** | Vox Pop only (`antiphony-service-auth.ts`, 281 lines). Antiphony owns the verifier. | In `@antiphony/client`. Whoever owns the verifier should own the signer, or Bardcast writes its own. |
-| **A `checkAccess` helper** | Nobody yet (§4.3 step 3) | In `@antiphony/client`: verify the authority's service auth, call the app's decision function, answer `{ read, write }`. |
+| **A typed client** | Bardcast: `packages/antiphony-client` (295 lines plus 166 of copied response shapes). Vox Pop: `apps/vox-pop-api/src/lib/antiphony-client.ts` (632 lines, tied to Hono). Both re-implement the envelope, errors, acting-actor headers, upload placement checks, reply pagination, and parsing post and space URIs. | `@phonicfactory/antiphony-client`, published from this repo, built on `@phonicfactory/antiphony-shared`. Framework-free; Vox Pop's Hono proxying stays in Vox Pop. |
+| **The service-auth signer** | Vox Pop only (`antiphony-service-auth.ts`, 281 lines). Antiphony owns the verifier. | In `@phonicfactory/antiphony-client`. Whoever owns the verifier should own the signer, or Bardcast writes its own. |
+| **A `checkAccess` helper** | Nobody yet (§4.3 step 3) | In `@phonicfactory/antiphony-client`: verify the authority's service auth, call the app's decision function, answer `{ read, write }`. |
 | **A fake Antiphony** | Vox Pop: `antiphony-stub.ts` (417 lines). Bardcast: `fetch` mocks. | `@antiphony/testing`: an in-memory implementation of the REST contract for local dev and tests. |
 | **Tenant DID tooling** | Vox Pop: `scripts/generate-app-did-key.mjs`, `check-app-did-key.mjs`, `infra/did-web/`. Bardcast needs the same before it's a tenant in production. | A CLI or template in this repo, beside `tenant-onboarding.md`, that also writes the `#atproto_space` key (§4.3 step 2). |
-| ~~**`@antiphony/shared` 0.9.0**~~ | Published 2026-10-11, with the space schemas. Bardcast can drop its copies. | Done. |
+| ~~**`@phonicfactory/antiphony-shared` 0.9.0**~~ | Published 2026-10-11, with the space schemas. Bardcast can drop its copies. | Done. |
 
 **Stays in the apps:** AT Proto OAuth (`@phonicfactory/atproto-cf-auth`), SMS verification and the
 phone ↔ user mapping, orgs and campaigns, the decision inside `checkAccess`, and app data
-(CRM, sentiment, seats). `@antiphony/capture-kit` is already shared by both apps.
+(CRM, sentiment, seats). `@phonicfactory/antiphony-capture-kit` is already shared by both apps.
 
 ## 6. Sequencing
 
 1. **Now, while URIs are free:** the §4.2 author-segment change in `createPost`; §3.2 rule
    change; Bardcast's CID fix with
-   Antiphony's parent-CID check; ~~publish `@antiphony/shared` 0.9.0~~ (published 2026-10-11).
-2. **Next:** Vox Pop reply spaces (§3.3); `@antiphony/client` with the signer, then both apps
+   Antiphony's parent-CID check; ~~publish `@phonicfactory/antiphony-shared` 0.9.0~~ (published 2026-10-11).
+2. **Next:** Vox Pop reply spaces (§3.3); `@phonicfactory/antiphony-client` with the signer, then both apps
    move onto it; the Bardcast lexicon wording.
 3. **Phase 3 groundwork:** keys, `checkAccess` endpoints and the conformance harness
    (§4.3 steps 2–4).

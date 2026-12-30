@@ -112,10 +112,10 @@ curl http://localhost:8787/health
 
 ## 5. Register your tenant and call XRPC
 
-Use [`@antiphony/client`](https://github.com/phonicfactory/antiphony/tree/master/packages/client) to sign ES256 ATProto inter-service JWTs and call `/xrpc/*`:
+Use [`@phonicfactory/antiphony-client`](https://github.com/phonicfactory/antiphony/tree/master/packages/client) to sign ES256 ATProto inter-service JWTs and call `/xrpc/*`:
 
 ```ts
-import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@antiphony/client';
+import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@phonicfactory/antiphony-client';
 
 const privateKey = await importPrivateKeyPkcs8(process.env.ANTIPHONY_APP_PRIVATE_KEY!);
 const client = createAntiphonyClient({

@@ -58,10 +58,10 @@ ANTIPHONY_ALLOWED_APP_DIDS="did:web:did.voxpop.audio,did:web:did.bardcast.app"
 
 ### 3. Register the tenant via XRPC
 
-From the app's backend (using `@antiphony/client`), call `dev.antiphony.tenant.register`:
+From the app's backend (using `@phonicfactory/antiphony-client`), call `dev.antiphony.tenant.register`:
 
 ```ts
-import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@antiphony/client';
+import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@phonicfactory/antiphony-client';
 
 const privateKey = await importPrivateKeyPkcs8(env.ANTIPHONY_APP_PRIVATE_KEY);
 const client = createAntiphonyClient({

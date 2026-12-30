@@ -40,7 +40,7 @@
     // imports through tsconfig path aliases (`shared/*` -> `packages/shared/*`,
     // `@antiphony/core/*` -> `packages/core/*`) for file/export reachability,
     // EXCEPT it still treats `packages/core`'s `package.json` dependency on
-    // `@antiphony/shared` as unused because `packages/core` imports via the
+    // `@phonicfactory/antiphony-shared` as unused because `packages/core` imports via the
     // `shared/*` alias rather than the package name.
     //
     // Note also: workspaces declare Knip `!` suffixes on production `project`
@@ -136,8 +136,8 @@
         "packages/core": {
             "entry": ["index.ts"],
             "project": ["**/*.ts!", "!**/*.test.ts!", "!testing/**/*.ts!", "**/*.test.ts", "testing/**/*.ts"],
-            // Imported 18x via the `shared/*` tsconfig path alias rather than `@antiphony/shared`.
-            "ignoreDependencies": ["@antiphony/shared"],
+            // Imported 18x via the `shared/*` tsconfig path alias rather than `@phonicfactory/antiphony-shared`.
+            "ignoreDependencies": ["@phonicfactory/antiphony-shared"],
             "includeEntryExports": true
         },
         "packages/shared": {

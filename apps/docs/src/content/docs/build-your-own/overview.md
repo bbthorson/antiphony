@@ -14,9 +14,9 @@ This page covers **what the core gives you** and the **getting-started path** fo
 | **Audio upload & playback** | `apps/core-api` | `POST /xrpc/dev.antiphony.audio.uploadAudio` (content-addressed — returns a blob ref, optionally scoped to an [atproto space](/api/overview/#private-audio-in-a-space)) and `GET /api/v1/audio` (streams stored audio with byte-range support and optional mp3 renditions: stable URL for public audio, signed expiring URL for audio in a space). |
 | **Audio posts (call & response)** | `posts` service | A creator publishes a **prompt** (an `audio.post` with no `reply`); the audience records **replies** (`audio.post`s with a `reply` StrongRef). `dev.antiphony.audio.createPost`, `listPosts`, `getPost`, `getThread`. |
 | **Audio enrichment** | platform processing | Opt-in, out-of-band processing over a post's audio: **transcription** (`dev.antiphony.audio.transcript`), **denoising**, silence **trimming**, **waveform**, and **assess**. Request stages in `processing` on `createPost` or `reprocessPost`; results are **lifted into the embed's view** at read time. Opt into a **push** when a stage settles (see [Receiving enrichment webhooks](#receiving-enrichment-webhooks)) instead of polling. See [Configuration](/self-hosting/configuration/#audio-enrichment). |
-| **XRPC API & client** | `apps/core-api` + `@antiphony/client` | The `/xrpc/dev.antiphony.*` XRPC surface with ATProto ES256/ES256K service auth. See the [API overview](/api/overview/) and [Lexicon reference](/lexicons/reference/). |
+| **XRPC API & client** | `apps/core-api` + `@phonicfactory/antiphony-client` | The `/xrpc/dev.antiphony.*` XRPC surface with ATProto ES256/ES256K service auth. See the [API overview](/api/overview/) and [Lexicon reference](/lexicons/reference/). |
 | **AT Protocol lexicons** | `lexicons/` + `packages/shared` | MIT-licensed `dev.antiphony.*` records — `audio.post`, `embed.audio`, `audio.transcript`, plus the lexicon-only `actor.profile` (never stored by the core) — and the Zod schemas that mirror them. See [The Antiphony lexicons](/lexicons/overview/). |
-| **Capture primitives** | `packages/capture-kit` (`@antiphony/capture-kit`) | Headless React hooks for the browser side: a mic recorder, a playback hook, and the waveform helper that produces lexicon-shaped peaks. Renders nothing, styles nothing, uploads nothing. See [the capture kit](/build-your-own/capture-kit/). |
+| **Capture primitives** | `packages/capture-kit` (`@phonicfactory/antiphony-capture-kit`) | Headless React hooks for the browser side: a mic recorder, a playback hook, and the waveform helper that produces lexicon-shaped peaks. Renders nothing, styles nothing, uploads nothing. See [the capture kit](/build-your-own/capture-kit/). |
 
 :::note
 Some capabilities are split: the open core ships the **lexicon definitions and the pure record→lexicon transform**, while the PDS I/O and OAuth client (the publishing side of AT Proto) live in the hosted layer. The [lexicons](/lexicons/overview/) document the records; the [architecture](/introduction/architecture/) documents the seam.
@@ -34,7 +34,7 @@ If you can build `apps/reference`, you can build your own surface. The [referenc
 2. **Authenticate.** Your app signs short-lived ES256/ES256K ATProto inter-service JWTs with its `#atproto` key and asserts which of its users is acting via `X-Antiphony-Acting-Actor`. See [Authentication](/api/overview/#authentication).
 
    Because that key authenticates the *application*, it must stay server-side: calls to Antiphony come from your backend, never from a browser. That's the shape [`apps/reference`](/build-your-own/reference-app/) demonstrates.
-3. **Upload audio, then create a post** using `@antiphony/client` (max 25 MB, accepted audio MIME types — see [Limits](/api/overview/#limits)):
+3. **Upload audio, then create a post** using `@phonicfactory/antiphony-client` (max 25 MB, accepted audio MIME types — see [Limits](/api/overview/#limits)):
    ```ts
    const { blob } = await client.uploadAudio({ bytes, contentType: 'audio/wav' });
    const { uri } = await client.createPost({
@@ -78,7 +78,7 @@ One POST per stage that settles, `Content-Type: application/json`:
 
 ### Verify the signature
 
-Every request carries `X-Antiphony-Signature: es256=<base64url>`, an ECDSA P-256 signature over the **raw request body** made with Antiphony's `#atproto` key (published at `https://<your-antiphony-host>/.well-known/did.json`). `@antiphony/shared` ships `extractAtprotoMultikey`, `verifyWebhookSignature`, and `WebhookEventSchema` using pure WebCrypto (runs identically on Workers, Node 22+, and browsers):
+Every request carries `X-Antiphony-Signature: es256=<base64url>`, an ECDSA P-256 signature over the **raw request body** made with Antiphony's `#atproto` key (published at `https://<your-antiphony-host>/.well-known/did.json`). `@phonicfactory/antiphony-shared` ships `extractAtprotoMultikey`, `verifyWebhookSignature`, and `WebhookEventSchema` using pure WebCrypto (runs identically on Workers, Node 22+, and browsers):
 
 ```ts
 import { Hono } from 'hono';
@@ -87,7 +87,7 @@ import {
   WebhookEventSchema,
   WEBHOOK_EVENT_TYPES,
   WEBHOOK_SIGNATURE_HEADER,
-} from '@antiphony/shared';
+} from '@phonicfactory/antiphony-shared';
 
 // Multibase Multikey (`zDna…`) from `https://api.antiphony.dev/.well-known/did.json`
 const app = new Hono<{ Bindings: { ANTIPHONY_SERVICE_PUBLIC_KEY: string } }>();

@@ -1,7 +1,7 @@
 import { defineConfig, type UserConfig } from 'tsdown';
 
 /**
- * Dual ESM/CJS build for `@antiphony/shared`.
+ * Dual ESM/CJS build for `@phonicfactory/antiphony-shared`.
  *
  * Why a bundler instead of plain `tsc`: the source uses *extensionless*
  * relative imports (`from './types/records'`). Node's ESM resolver requires
@@ -37,7 +37,7 @@ const entry = [
   'types/dids.ts',
   // `types/processing.ts` is an entry for the same reason the others are: the
   // package `exports` map advertises a `./types/*` wildcard, so
-  // `@antiphony/shared/types/processing` is a subpath consumers can write — and
+  // `@phonicfactory/antiphony-shared/types/processing` is a subpath consumers can write — and
   // until this line existed it resolved to nothing, because the bundler only
   // emits dist files for entries. The module was reachable only by importing
   // the root `index`, which pulls in api-codecs, errors, utils and

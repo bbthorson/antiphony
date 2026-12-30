@@ -1,8 +1,8 @@
 import { defineConfig, type UserConfig } from 'tsdown';
 
 /**
- * Dual ESM/CJS build for `@antiphony/capture-kit`, mirroring
- * `@antiphony/shared`'s setup — see the longer rationale in its tsdown.config.ts.
+ * Dual ESM/CJS build for `@phonicfactory/antiphony-capture-kit`, mirroring
+ * `@phonicfactory/antiphony-shared`'s setup — see the longer rationale in its tsdown.config.ts.
  * The short version: the source uses extensionless relative imports, which
  * `tsc`-emitted ESM cannot resolve at runtime, so Rolldown resolves them at
  * build time instead.

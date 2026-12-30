@@ -47,7 +47,7 @@ StrongRefs), [`service-auth.md`](./service-auth.md),
   and delete an empty space. All take the service token; tenancy is the only
   thing Antiphony enforces. Who may delete is the tenant's decision.
 - **Contract `0.10.0`** (minor), because a reply's parent StrongRef can now point
-  at nothing and `GET /posts/{postId}` gains a `410`. `@antiphony/shared` gets new
+  at nothing and `GET /posts/{postId}` gains a `410`. `@phonicfactory/antiphony-shared` gets new
   exports; releasing it is a separate decision.
 
 ## 1. What a post owns
@@ -405,7 +405,7 @@ Under [`api-versioning.md`](./api-versioning.md):
   classes as breaking (the `0.4.0` precedent), even though no field moves.
 - So the contract goes **`0.9.2` → `0.10.0`**, with a `CHANGELOG.md` entry that
   marks the `410` and the dangling parent **BREAKING**.
-- **`@antiphony/shared`** gains the request and response schemas and
+- **`@phonicfactory/antiphony-shared`** gains the request and response schemas and
   `derivedBlobCids` on `ProcessingStateSchema` (optional, internal). That needs a
   package minor (`0.9.2` → `0.10.0`) on the package axis, released separately.
   Vox Pop's exact pin stays on `0.9.1` until it moves.

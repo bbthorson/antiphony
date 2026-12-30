@@ -90,7 +90,7 @@ lexicons/dev/antiphony/ — AT Protocol lexicon definitions (source of truth)
   lexicons in `lexicons/dev/antiphony/`
 - Every JSON response uses the envelope: `{ success: true, data }` /
   `{ success: false, error, requestId }` (lint-enforced via `eslint-rules/`)
-- Use the `ServiceError` hierarchy from `@antiphony/shared` (`NotFoundError`,
+- Use the `ServiceError` hierarchy from `@phonicfactory/antiphony-shared` (`NotFoundError`,
   `ForbiddenError`, …) — the error-handler middleware maps them to HTTP statuses
 - `packages/core` must stay free of vendor SDK imports (lint-enforced); backend
   bindings live in `apps/core-api/src/adapters/outbound/`

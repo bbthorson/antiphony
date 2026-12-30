@@ -152,7 +152,7 @@ The queue is the only durable dispatcher. Without the binding, processing runs i
 
 Optional. When a tenant configures a `webhookUrl` via `POST /xrpc/dev.antiphony.tenant.register` (must be `https://`, or loopback `http://` for local dev), the core POSTs a signed webhook to that URL each time an enrichment stage reaches a terminal state (`ready` / `failed` / `skipped`), a post is deleted, or a remote post changes/disappears.
 
-Webhooks are **DID-signed** with this deployment's `ANTIPHONY_SERVICE_SIGNING_KEY` (`ES256`, verified against `/.well-known/did.json` via `verifyWebhookSignature` from `@antiphony/shared`) — there are no per-tenant shared webhook secrets to configure. Deliveries also carry `X-Antiphony-Timestamp` and `X-Antiphony-Event-Id`. Delivery is best-effort (up to 3 attempts, 3s timeout, no redirects) and is a latency accelerator over the authoritative post state.
+Webhooks are **DID-signed** with this deployment's `ANTIPHONY_SERVICE_SIGNING_KEY` (`ES256`, verified against `/.well-known/did.json` via `verifyWebhookSignature` from `@phonicfactory/antiphony-shared`) — there are no per-tenant shared webhook secrets to configure. Deliveries also carry `X-Antiphony-Timestamp` and `X-Antiphony-Event-Id`. Delivery is best-effort (up to 3 attempts, 3s timeout, no redirects) and is a latency accelerator over the authoritative post state.
 
 ### Development flags
 

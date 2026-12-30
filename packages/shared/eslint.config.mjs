@@ -3,9 +3,9 @@ import tseslint from "typescript-eslint";
 import antiphonyRules from "../../eslint-rules/index.mjs";
 
 /**
- * ESLint config for `@antiphony/shared`.
+ * ESLint config for `@phonicfactory/antiphony-shared`.
  *
- * **Dependency direction**: `@antiphony/shared` is the contract package at
+ * **Dependency direction**: `@phonicfactory/antiphony-shared` is the contract package at
  * the bottom of the dependency graph — records, views, and the Zod
  * request/response codecs every other workspace consumes. It must not import
  * from any `apps/*` (that would invert the graph and make the contract depend

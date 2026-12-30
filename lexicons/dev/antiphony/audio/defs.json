@@ -1,7 +1,7 @@
 {
     "lexicon": 1,
     "id": "dev.antiphony.audio.defs",
-    "description": "Shared view and request shapes for the dev.antiphony.audio.* methods. These are READ-TIME and REQUEST-TIME shapes, not records: nothing here is stored or enters a record CID. The stored contract is dev.antiphony.audio.post. Mirrors the Zod schemas in @antiphony/shared (types/audio.ts, types/processing.ts, api-codecs.ts), which the lexicon-parity oracle holds to these definitions.",
+    "description": "Shared view and request shapes for the dev.antiphony.audio.* methods. These are READ-TIME and REQUEST-TIME shapes, not records: nothing here is stored or enters a record CID. The stored contract is dev.antiphony.audio.post. Mirrors the Zod schemas in @phonicfactory/antiphony-shared (types/audio.ts, types/processing.ts, api-codecs.ts), which the lexicon-parity oracle holds to these definitions.",
     "defs": {
         "postView": {
             "type": "object",

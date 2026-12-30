@@ -233,7 +233,7 @@ someone hear their own reply.
   name it.
 - **The service may get a plain name** in the style of `atproto-cf-auth`, e.g.
   `atproto-cf-audio`, because an audio service is wider than call and response. Not decided. It
-  would touch the repo, `@antiphony/shared`, `api.antiphony.dev` and the docs site, so it waits
+  would touch the repo, `@phonicfactory/antiphony-shared`, `api.antiphony.dev` and the docs site, so it waits
   until the rest of this lands.
 
 ## The work, in order

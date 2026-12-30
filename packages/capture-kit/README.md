@@ -1,15 +1,15 @@
-# @antiphony/capture-kit
+# @phonicfactory/antiphony-capture-kit
 
 Headless browser audio primitives for [Antiphony](https://docs.antiphony.dev) clients: a microphone recorder, a playback hook, and the waveform helper that produces the peaks `dev.antiphony.embed.audio` carries.
 
 ```bash
-npm install @antiphony/capture-kit
+npm install @phonicfactory/antiphony-capture-kit
 ```
 
 React `^18 || ^19` is a peer dependency, so the hooks run on your React.
 
 ```tsx
-import { useAudioRecorder, useAudioPlayer, computeWaveform } from '@antiphony/capture-kit';
+import { useAudioRecorder, useAudioPlayer, computeWaveform } from '@phonicfactory/antiphony-capture-kit';
 ```
 
 ## Headless, and what that excludes
@@ -26,10 +26,10 @@ That boundary is the same one the platform draws everywhere else. Antiphony owns
 |---|---|
 | `useAudioRecorder(options?)` | MediaRecorder as a state machine. `{ status, recording, elapsedMs, error, errorKind, analyser, start, stop, reset }`. `maxDurationMs` auto-stops, and holds in a background tab. `analyser: true` opts into a live `AnalyserNode`. A screen wake lock is held during a take (`wakeLock: false` to opt out). A muted or lost input ends the take, with `recording.interruption` set. The mic is released on unmount. |
 | `useAudioPlayer({ url, durationMs?, crossOrigin? })` | Playback without an `<audio>` element in your tree. `{ status, currentTimeMs, durationMs, progress, error, play, pause, toggle, seek, seekToProgress }`. |
-| `computeWaveform(blob, buckets?)` | 0–100 integer peaks, lexicon-shaped. Also at `@antiphony/capture-kit/waveform`, which imports **no React**. |
+| `computeWaveform(blob, buckets?)` | 0–100 integer peaks, lexicon-shaped. Also at `@phonicfactory/antiphony-capture-kit/waveform`, which imports **no React**. |
 | `AudioPlayer` | A minimal transport UI built from `useAudioPlayer`. A demonstration, not a design system. |
 | `pickMimeType()` | What MediaRecorder will actually give this browser, if you need to know before recording. |
-| `normalizeAudioMimeType(type, filename, fallback?)` | Any audio blob's type → a bare, uploadable MIME. Strips codec parameters; falls back to the filename when the blob claims none. Both also at `@antiphony/capture-kit/mime`, which imports **no React**. |
+| `normalizeAudioMimeType(type, filename, fallback?)` | Any audio blob's type → a bare, uploadable MIME. Strips codec parameters; falls back to the filename when the blob claims none. Both also at `@phonicfactory/antiphony-capture-kit/mime`, which imports **no React**. |
 
 Full walkthrough: **<https://docs.antiphony.dev/build-your-own/capture-kit/>**
 

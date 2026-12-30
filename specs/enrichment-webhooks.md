@@ -120,7 +120,7 @@ Outbound delivery uses `redirect: 'manual'` so signed payloads are never reposte
 
 ## Receiving
 
-The payload shapes and the signature check are published in `@antiphony/shared`, so a receiver does not re-derive them from this page:
+The payload shapes and the signature check are published in `@phonicfactory/antiphony-shared`, so a receiver does not re-derive them from this page:
 
 - `WebhookEventSchema` (and one schema per event type) in `packages/shared/types/webhooks.ts` is the body exactly as the notifier sends it, discriminated on `type`. The schemas ignore unknown keys, so a field added later does not break a receiver, and a receiver should acknowledge an unknown `type` rather than fail on it: new event types are additive. `WEBHOOK_EVENT_TYPES` lists the types a given release knows.
 - `WEBHOOK_SIGNATURE_HEADER`, `WEBHOOK_TIMESTAMP_HEADER` and `WEBHOOK_EVENT_ID_HEADER` name the three headers.

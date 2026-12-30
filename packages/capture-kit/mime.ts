@@ -2,7 +2,7 @@
  * Audio MIME negotiation — the two questions every browser client asks around
  * a recording, and the two the browser answers badly.
  *
- * **React-free**, and published at the `@antiphony/capture-kit/mime` subpath
+ * **React-free**, and published at the `@phonicfactory/antiphony-capture-kit/mime` subpath
  * for that reason: an uploader is often the one piece of a client that runs
  * outside the component tree.
  */

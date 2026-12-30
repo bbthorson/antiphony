@@ -2,11 +2,11 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 /**
- * ESLint config for `@antiphony/capture-kit`.
+ * ESLint config for `@phonicfactory/antiphony-capture-kit`.
  *
- * **Dependency direction**: like `@antiphony/shared`, this package sits at the
+ * **Dependency direction**: like `@phonicfactory/antiphony-shared`, this package sits at the
  * bottom of the graph and must not import from any `apps/*`. It additionally
- * must not import `@antiphony/shared` — the capture kit is browser primitives
+ * must not import `@phonicfactory/antiphony-shared` — the capture kit is browser primitives
  * with no knowledge of the protocol, and a dependency on the contract package
  * would drag the whole record/view tree into a bundle whose entire job is to
  * work a microphone. The one place the two touch is documented rather than
@@ -28,9 +28,9 @@ export default [
                             "@/*",
                             "../../apps/**", "../apps/**", "**/apps/**",
                             "@antiphony/core-api", "@antiphony/core-api/*",
-                            "@antiphony/shared", "@antiphony/shared/*",
+                            "@phonicfactory/antiphony-shared", "@phonicfactory/antiphony-shared/*",
                         ],
-                        message: "packages/capture-kit must not import from apps/* or from @antiphony/shared — it is browser audio primitives with no protocol knowledge. See the note in eslint.config.mjs."
+                        message: "packages/capture-kit must not import from apps/* or from @phonicfactory/antiphony-shared — it is browser audio primitives with no protocol knowledge. See the note in eslint.config.mjs."
                     }
                 ]
             }],

@@ -1,5 +1,5 @@
 import { assertProcessingProfileConfig } from './processing-profile.js';
-import { httpsUrl } from '@antiphony/shared/types/url';
+import { httpsUrl } from '@phonicfactory/antiphony-shared/types/url';
 import { looksLikePrivateKeyHex, looksLikePublicKeyMultibase } from './service-key.js';
 
 /**

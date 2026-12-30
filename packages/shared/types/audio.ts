@@ -334,7 +334,7 @@ export type AssessmentEnrichmentRecord = z.infer<typeof AssessmentEnrichmentReco
  *
  * Lexicon-only: the core never stores, serves, or CRUDs this record — the
  * caller BFF is the sole authority for profile data. The schema stays in
- * `@antiphony/shared` so a federating/exporting deployment has a well-known
+ * `@phonicfactory/antiphony-shared` so a federating/exporting deployment has a well-known
  * shape to project a BFF-owned profile into (see specs/core-bff-boundary.md,
  * "actor.profile lexicon", resolved 2026-07-03).
  */

@@ -12,7 +12,7 @@ Report them privately through GitHub's private vulnerability reporting:
 Include what you can of:
 
 - the affected component (`apps/core-api`, `apps/audio-rendition`,
-  `@antiphony/shared`, `@antiphony/capture-kit`, the lexicons, …) and version or
+  `@phonicfactory/antiphony-shared`, `@phonicfactory/antiphony-capture-kit`, the lexicons, …) and version or
   commit;
 - a description of the issue and its impact;
 - steps to reproduce, or a proof of concept;
@@ -39,8 +39,8 @@ Antiphony is pre-1.0. Only the latest release line receives security fixes:
 
 | Component | Supported |
 | :--- | :--- |
-| `@antiphony/shared` — latest `0.x` release | Yes |
-| `@antiphony/capture-kit` — latest `0.x` release | Yes |
+| `@phonicfactory/antiphony-shared` — latest `0.x` release | Yes |
+| `@phonicfactory/antiphony-capture-kit` — latest `0.x` release | Yes |
 | The API contract — latest `0.x` revision, as deployed at `api.antiphony.dev` | Yes |
 | Older `0.x` releases | No — upgrade to the latest |
 

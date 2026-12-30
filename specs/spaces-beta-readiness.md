@@ -39,7 +39,7 @@ records are unaffected. Both DIDs must be DIDs, never handles, and only those tw
 valid. The alpha SDKs read the old form leniently and write only the new one. **At the beta the
 old form stops parsing.**
 
-**What Antiphony did (contract `0.11.0`, `@antiphony/shared` `0.16.0`).** It switched outright,
+**What Antiphony did (contract `0.11.0`, `@phonicfactory/antiphony-shared` `0.16.0`).** It switched outright,
 as decided on 2026-11-14 (before any kept recording), with no period of accepting both on input:
 
 - **Emits only `at:space/`.** Post URIs (`buildRecordUri`, through `SpaceRef#recordUri`), space
@@ -73,7 +73,7 @@ declares no space type with collections (`anySpace` lists none), and doesn't use
 typed record helpers or `records()`.
 
 **Deploy order (tenants).** A tenant that validates Antiphony's responses with
-`@antiphony/shared` `0.15.x` refuses an `at:space/` URI in `SpaceView.uri`, `RemoteSpaceUriSchema`
+`@phonicfactory/antiphony-shared` `0.15.x` refuses an `at:space/` URI in `SpaceView.uri`, `RemoteSpaceUriSchema`
 or a StrongRef. Tenants move to `0.16.0` first; then core-api deploys and migration 0012 runs.
 
 ## Names: October 29 alpha → November 12 alpha

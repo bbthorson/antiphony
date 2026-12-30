@@ -107,7 +107,7 @@ A stage the deployment cannot run is absent.
 - **Contract.** `ProcessingClassSchema` and `ProcessingClassesSchema` in
   `packages/shared/types/processing.ts`; `classes` on `ProcessingRequestSchema` and the persisted
   `ResolvedProcessingSchema`; `#processingClasses` in `lexicons/dev/antiphony/audio/defs.json`;
-  `processing` on `describeServer`. Contract 0.12.8, `@antiphony/shared` 0.20.2. Additive, so a
+  `processing` on `describeServer`. Contract 0.12.8, `@phonicfactory/antiphony-shared` 0.20.2. Additive, so a
   patch.
 - **Ports.** Each stage's input in `@antiphony/core/ports` gains `processingClass?`. A billing
   class is not a vendor concept, so the provider policy holds. `AudioProcessingService` passes the

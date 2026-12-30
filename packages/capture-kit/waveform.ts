@@ -8,7 +8,7 @@
  * visualization without waiting on server processing.
  *
  * **The one React-free module in this package**, and deliberately so: it is
- * published at the `@antiphony/capture-kit/waveform` subpath so a consumer
+ * published at the `@phonicfactory/antiphony-capture-kit/waveform` subpath so a consumer
  * that only needs peaks — a Svelte client, a Node script backfilling old
  * posts — can import it without pulling React into the graph.
  */

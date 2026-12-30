@@ -12,13 +12,13 @@ Standard [AT Protocol inter-service authentication](https://atproto.com/specs/xr
 
 | Claim / Header | Rule |
 | :--- | :--- |
-| `alg` | `ES256` (P-256) or `ES256K` (secp256k1). All other algorithms are refused. Signatures must use canonical low-S (`@antiphony/client` normalizes WebCrypto ES256 signatures automatically). |
+| `alg` | `ES256` (P-256) or `ES256K` (secp256k1). All other algorithms are refused. Signatures must use canonical low-S (`@phonicfactory/antiphony-client` normalizes WebCrypto ES256 signatures automatically). |
 | `typ` | OAuth/DPoP token types (`at+jwt`, `refresh+jwt`, `dpop+jwt`) are refused to prevent token-type confusion. |
 | `iss` | The calling application's AT Protocol DID (`did:web:...` or `did:plc:...`). Becomes `originAppId` for registered tenants. |
 | `aud` | This Antiphony deployment's own service DID (`serviceDid()`, defaulting to `did:web:<host of ANTIPHONY_PUBLIC_BASE_URL>`). |
 | `lxm` | The exact XRPC method NSID being called (e.g. `dev.antiphony.audio.createPost`). |
-| `iat` / `exp` | Short-lived; max lifetime **600 seconds** (10 minutes), **30 seconds** clock skew tolerated. `@antiphony/client` defaults to 60s. |
-| `jti` | Unique replay identifier. `@antiphony/client` `0.6.3`+ emits 16 random bytes (base64url) by default (`jti: false`/`null` omits it). Tokens carrying `jti` are single-use via `PostgresReplayGuard` (`seen_tokens`); tokens without `jti` remain accepted while callers upgrade (`requireJti` is `false`). |
+| `iat` / `exp` | Short-lived; max lifetime **600 seconds** (10 minutes), **30 seconds** clock skew tolerated. `@phonicfactory/antiphony-client` defaults to 60s. |
+| `jti` | Unique replay identifier. `@phonicfactory/antiphony-client` `0.6.3`+ emits 16 random bytes (base64url) by default (`jti: false`/`null` omits it). Tokens carrying `jti` are single-use via `PostgresReplayGuard` (`seen_tokens`); tokens without `jti` remain accepted while callers upgrade (`requireJti` is `false`). |
 
 `apps/core-api/src/lib/atproto-service-auth.ts` delegates verification to `@phonicfactory/atproto-cf-auth/service-auth`:
 
@@ -30,7 +30,7 @@ Standard [AT Protocol inter-service authentication](https://atproto.com/specs/xr
 6. Check `aud`, `lxm`, `exp`, `iat`, and max lifetime.
 7. Claim `${iss} ${jti}` atomically in `PostgresReplayGuard` (`seen_tokens`, `migrations/0016_seen_tokens.sql`, swept hourly by `antiphony_sweep_expired()`) after signature and temporal validation, so invalid or expired tokens cannot poison the replay table.
 
-Use [`@antiphony/client/service-auth`](../packages/client/service-auth.ts) (`createServiceAuthSigner` + `importPrivateKeyPkcs8` / `importPrivateKeyJwk`) to mint canonical low-S tokens with default random `jti` using standard WebCrypto (`crypto.subtle`) with zero dependencies.
+Use [`@phonicfactory/antiphony-client/service-auth`](../packages/client/service-auth.ts) (`createServiceAuthSigner` + `importPrivateKeyPkcs8` / `importPrivateKeyJwk`) to mint canonical low-S tokens with default random `jti` using standard WebCrypto (`crypto.subtle`) with zero dependencies.
 
 ## Request headers
 

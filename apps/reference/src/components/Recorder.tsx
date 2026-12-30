@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useAudioRecorder, type Recording, type RecorderInterruption } from '@antiphony/capture-kit';
+import { useAudioRecorder, type Recording, type RecorderInterruption } from '@phonicfactory/antiphony-capture-kit';
 
 /**
  * Why a take stopped on its own, in this app's words. The kit classifies

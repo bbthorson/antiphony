@@ -1,14 +1,14 @@
-import { AntiphonyClientError, createAntiphonyClient } from '@antiphony/client';
-import type { CreateAudioPostRequest } from '@antiphony/shared/api-codecs';
-import type { AudioPostView } from '@antiphony/shared/types/audio';
-import type { BlobRef } from '@antiphony/shared/types/blob';
+import { AntiphonyClientError, createAntiphonyClient } from '@phonicfactory/antiphony-client';
+import type { CreateAudioPostRequest } from '@phonicfactory/antiphony-shared/api-codecs';
+import type { AudioPostView } from '@phonicfactory/antiphony-shared/types/audio';
+import type { BlobRef } from '@phonicfactory/antiphony-shared/types/blob';
 
 /**
  * Typed client for the Antiphony core-api `/xrpc/*` surface.
  *
  * This is the whole point of the reference app: a NEUTRAL client that drives
- * the published contract end to end using `@antiphony/client` and
- * `@antiphony/shared` types — no product-specific code.
+ * the published contract end to end using `@phonicfactory/antiphony-client` and
+ * `@phonicfactory/antiphony-shared` types — no product-specific code.
  *
  * ## No credential lives here
  *

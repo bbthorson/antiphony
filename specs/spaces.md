@@ -105,7 +105,7 @@ break silently.
 
 | Phase | What the libraries cover | What stays Antiphony's |
 | :--- | :--- | :--- |
-| 1 — data model and URIs | Building, parsing and validating space URIs (`AtUri.makeSpace`, `SpaceRef.parse`). The hand-written builder and parser below become thin wrappers over them, with the flat shape unchanged. | Placement on the post row, the tenant check in the parser, the `@antiphony/shared` schema. |
+| 1 — data model and URIs | Building, parsing and validating space URIs (`AtUri.makeSpace`, `SpaceRef.parse`). The hand-written builder and parser below become thin wrappers over them, with the flat shape unchanged. | Placement on the post row, the tenant check in the parser, the `@phonicfactory/antiphony-shared` schema. |
 | 2 — tenant API and enforcement | Nothing. | All of it: the spaces API, prompts in a space, replies inheriting, and **signed playback** (below). |
 | 3 — protocol surface | Most of it: issuing and verifying credentials, verifying request signatures, the space repo commit and its sync format. | Routing, storage, `checkUserAccess` calls, and holding the space signing key (open question 1). |
 
@@ -240,7 +240,7 @@ Each phase ships on its own and leaves the service working.
 - **Validation:** `spaceType` as an NSID, `skey` as atproto record-key syntax.
   Check `skey` against the live lexicon before shipping.
 - **Zod:** `AudioPostRecordSchema` gains the optional placement in
-  `@antiphony/shared`. That is a contract change: a minor version bump, and Vox
+  `@phonicfactory/antiphony-shared`. That is a contract change: a minor version bump, and Vox
   Pop's exact pin stays on the old version until it chooses to move.
 - **Tests:** a flat round trip is unchanged; a spaced round trip; a reply to a
   spaced parent lands in the same space; a request naming a different space is
@@ -260,7 +260,7 @@ What landed, and where it differs from the plan above:
   (a placed post's space must exist in the same tenant; a space holding posts can't be
   deleted) and a partial index for listing a space's posts.
 - **Placement is one object on the record**: `space: { type, skey, authorSegment }`
-  (`SpacePlacementSchema` in `@antiphony/shared`, now **0.8.0**), storage-layer and out of the
+  (`SpacePlacementSchema` in `@phonicfactory/antiphony-shared`, now **0.8.0**), storage-layer and out of the
   CID. One object rather than three optional fields makes all-or-none structural in Zod too.
   Shared keeps light syntax checks so it stays dependency-free; core validates every part with
   `@atproto/syntax` before minting a URI.
@@ -290,7 +290,7 @@ What landed, and where it differs from the plan above:
   a DID as `skey`, cross-tenant and malformed URIs, placement through create, reply
   inheritance and its refusals, hydration), `apps/core-api/src/adapters/outbound/postgres/spaces.test.ts`
   (placement round trip, the generated columns, the foreign key, the all-or-none check, policy
-  values, deletion), and `SpacePlacementSchema` cases in `@antiphony/shared`.
+  values, deletion), and `SpacePlacementSchema` cases in `@phonicfactory/antiphony-shared`.
 
 ### Phase 2 — the tenant API and enforcement (Antiphony)
 

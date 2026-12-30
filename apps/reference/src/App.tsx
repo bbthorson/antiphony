@@ -12,7 +12,7 @@ const CORE_API_LABEL = import.meta.env.VITE_CORE_API_LABEL ?? 'http://localhost:
  * Drives the full loop against core-api: record → upload → create
  * `dev.antiphony.audio.post` → fetch hydrated `AudioPostView` → render.
  * Deliberately unbranded: it proves the PROTOCOL is usable by a neutral
- * client built only on `@antiphony/shared` + the public REST surface.
+ * client built only on `@phonicfactory/antiphony-shared` + the public REST surface.
  *
  * Requests go to `/xrpc/*` on this origin; the dev BFF
  * (`server/dev-bff.ts`) holds the service token and forwards them.

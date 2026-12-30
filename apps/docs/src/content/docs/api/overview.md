@@ -5,7 +5,7 @@ description: The /xrpc/* endpoints and audio playback proxy exposed by Antiphony
 
 The canonical contract is the **[lexicons](/lexicons/overview/)** — the `dev.antiphony.*` records, queries, and procedures every endpoint speaks. Browse every method's exact parameters, input/output shapes, and declared errors in the **[Lexicon reference](/lexicons/reference/)**, generated directly from `lexicons/dev/antiphony/**/*.json`.
 
-Use **[`@antiphony/client`](https://github.com/phonicfactory/antiphony/tree/master/packages/client)** for a zero-dependency typed XRPC client with built-in WebCrypto ES256 service-auth signing.
+Use **[`@phonicfactory/antiphony-client`](https://github.com/phonicfactory/antiphony/tree/master/packages/client)** for a zero-dependency typed XRPC client with built-in WebCrypto ES256 service-auth signing.
 
 This page covers the high-level shape of the surface, authentication, spaces, remote posts, and limits.
 
@@ -54,7 +54,7 @@ JWT claims:
 - `iss`: Your application's DID (`did:web:...` or `did:plc:...`) — this becomes your tenancy key (`originAppId`).
 - `aud`: This deployment's service DID (e.g. `did:web:api.antiphony.dev`).
 - `lxm`: The exact XRPC method NSID being called (e.g. `dev.antiphony.audio.createPost`).
-- `iat` / `exp`: Short-lived (max `600s` lifetime, `30s` clock skew tolerated; `@antiphony/client` defaults to `60s`).
+- `iat` / `exp`: Short-lived (max `600s` lifetime, `30s` clock skew tolerated; `@phonicfactory/antiphony-client` defaults to `60s`).
 
 **Onboarding & registration:** Your app's DID must be listed in the deployment's `ANTIPHONY_ALLOWED_APP_DIDS`, and your app must call `POST /xrpc/dev.antiphony.tenant.register` once before calling data methods (idempotent; also sets optional `displayName` and `webhookUrl`). Full contract: [`specs/service-auth.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/service-auth.md) and [`specs/tenant-onboarding.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/tenant-onboarding.md).
 
@@ -143,4 +143,4 @@ The `X-Request-ID` response header is echoed on every request — propagate it f
 
 ## Source of truth
 
-Every method's schema lives in [`lexicons/dev/antiphony/`](https://github.com/phonicfactory/antiphony/tree/master/lexicons/dev/antiphony) and is validated in CI against `@atproto/lex-document` and against `@antiphony/shared`'s Zod schemas. See the **[Lexicon reference](/lexicons/reference/)** for the full generated method list.
+Every method's schema lives in [`lexicons/dev/antiphony/`](https://github.com/phonicfactory/antiphony/tree/master/lexicons/dev/antiphony) and is validated in CI against `@atproto/lex-document` and against `@phonicfactory/antiphony-shared`'s Zod schemas. See the **[Lexicon reference](/lexicons/reference/)** for the full generated method list.

@@ -1,15 +1,15 @@
-import { XRPC_NSID } from '@antiphony/shared/nsid';
-import type { AudioPostView, PostListView, PostsView } from '@antiphony/shared/types/audio';
+import { XRPC_NSID } from '@phonicfactory/antiphony-shared/nsid';
+import type { AudioPostView, PostListView, PostsView } from '@phonicfactory/antiphony-shared/types/audio';
 import type {
     DeletePostRequest,
     DeletePostResult,
     DeleteSpaceResult,
     EraseAuthorResult,
-} from '@antiphony/shared/types/deletion';
-import type { ScopedSpaceKey, SpaceView } from '@antiphony/shared/types/spaces';
-import type { RemotePostView, RemoteThreadPage } from '@antiphony/shared/types/remote-posts';
-import type { TenantStats } from '@antiphony/shared/types/stats';
-import type { TenantDidView } from '@antiphony/shared/types/dids';
+} from '@phonicfactory/antiphony-shared/types/deletion';
+import type { ScopedSpaceKey, SpaceView } from '@phonicfactory/antiphony-shared/types/spaces';
+import type { RemotePostView, RemoteThreadPage } from '@phonicfactory/antiphony-shared/types/remote-posts';
+import type { TenantStats } from '@phonicfactory/antiphony-shared/types/stats';
+import type { TenantDidView } from '@phonicfactory/antiphony-shared/types/dids';
 import type {
     CreateAudioPostRequest,
     DeleteSpaceXrpcRequest,
@@ -19,7 +19,7 @@ import type {
     RegisterDidXrpcRequest,
     TenantDidListView,
     UnregisterDidXrpcRequest,
-} from '@antiphony/shared/api-codecs';
+} from '@phonicfactory/antiphony-shared/api-codecs';
 import {
     AntiphonyClientError,
     createAudioClient,
@@ -46,7 +46,7 @@ export {
  * Full typed, framework-free XRPC client for Antiphony.
  *
  * Extends the Layer 1 flat audio-atom client (`AntiphonyAudioClient`, also
- * exported from `@antiphony/client/audio`) with the Layer 2 call-and-response
+ * exported from `@phonicfactory/antiphony-client/audio`) with the Layer 2 call-and-response
  * AppView and legacy hosted-post, Space, custodial-DID, and tenant-stats methods.
  */
 

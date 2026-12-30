@@ -54,9 +54,9 @@ A self-hoster targeting a different database or storage backend implements the `
 1. **No vendor SDK imports.** ESLint enforces. If a port pulls these in, the port isn't complete.
 2. **No framework imports (Next.js, Hono, etc.).** This package is runtime-agnostic and builds standalone for arbitrary JavaScript/TypeScript environments (Node, Workers, Edge).
 3. **Services stay independent.** Each takes its own dependency port via the constructor — no service imports another service's concrete class. Genuinely shared *pure* helpers (e.g. `buildPostUri`) are imported directly as functions, not reached through a service.
-4. **Shared types stay in [`@antiphony/shared`](../shared/).** Don't duplicate them here.
+4. **Shared types stay in [`@phonicfactory/antiphony-shared`](../shared/).** Don't duplicate them here.
 
 ## Publishing
 
-`@antiphony/core` is currently `private` — no npm release yet. The companion [`@antiphony/shared`](../shared/) (types + Zod schemas) **is** published. The MIT `LICENSE` in the repository root applies.
+`@antiphony/core` is currently `private` — no npm release yet. The companion [`@phonicfactory/antiphony-shared`](../shared/) (types + Zod schemas) **is** published. The MIT `LICENSE` in the repository root applies.
 
