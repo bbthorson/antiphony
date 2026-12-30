@@ -35,7 +35,7 @@ That claim has now been paid for. The reference deployment moved its entire back
 
 ## The layers
 
-- **Auth middleware** (`apps/core-api/src/middleware/auth.ts`, `lib/atproto-service-auth.ts`) verifies each caller's short-lived **ES256/ES256K ATProto inter-service JWT** against the `#atproto` key in its DID document. The verified `iss` DID is the tenancy; the acting end user arrives as a per-request assertion alongside it. See [API overview § Authentication](/api/overview/#authentication) and [`specs/service-auth.md`](https://github.com/bbthorson/antiphony/blob/master/specs/service-auth.md).
+- **Auth middleware** (`apps/core-api/src/middleware/auth.ts`, `lib/atproto-service-auth.ts`) verifies each caller's short-lived **ES256/ES256K ATProto inter-service JWT** against the `#atproto` key in its DID document. The verified `iss` DID is the tenancy; the acting end user arrives as a per-request assertion alongside it. See [API overview § Authentication](/api/overview/#authentication) and [`specs/service-auth.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/service-auth.md).
 - **Inbound adapters** (`apps/core-api/src/adapters/inbound/xrpc/` + the `GET /api/v1/audio` playback proxy) own HTTP. Each handler validates with Zod, authenticates via the service-auth middleware, and delegates. Routes mount in `apps/core-api/src/app.ts`. See [API overview](/api/overview/#whats-covered).
 - **Services** (`packages/core/services/`) hold domain logic. They depend on small `*Dependencies` interfaces (a data port, a clock, an ID generator), **never on a vendor SDK directly** — lint-enforced. This is the package you reuse or test in isolation. (`apps/core-api/src/use-cases/` is a reserved layer for cross-service orchestration — currently empty; most routes call a service directly.)
 - **Outbound adapters** (`apps/core-api/src/adapters/outbound/`) implement those `*Dependencies` interfaces against concrete infrastructure — `postgres/` (records, transcripts, processing state, idempotency), `r2/` (audio blobs and their derived renditions), `durable-objects/` (rate-limit buckets), `dispatch/` (the processing queue), `elevenlabs/` (denoise + transcribe), and `rendition/` (the ffmpeg stages, over HTTP).
@@ -72,7 +72,7 @@ Two things about that table are worth more than the table itself:
 
 ### The one service that is not a Worker
 
-`trim` and `waveform` shell out to ffmpeg, and no Workers runtime can spawn a subprocess. Those two stages — and on-demand mp3 renditions for the audio proxy — run in [`apps/audio-rendition`](https://github.com/bbthorson/antiphony/tree/master/apps/audio-rendition), a small container on Cloud Run that reads and writes the same R2 bucket. The core reaches it over HTTP with a system token, so from the ports' point of view it is just another adapter, and a deployment without one resolves both stages unavailable rather than failing posts.
+`trim` and `waveform` shell out to ffmpeg, and no Workers runtime can spawn a subprocess. Those two stages — and on-demand mp3 renditions for the audio proxy — run in [`apps/audio-rendition`](https://github.com/phonicfactory/antiphony/tree/master/apps/audio-rendition), a small container on Cloud Run that reads and writes the same R2 bucket. The core reaches it over HTTP with a system token, so from the ports' point of view it is just another adapter, and a deployment without one resolves both stages unavailable rather than failing posts.
 
 ## Multi-tenancy
 
@@ -84,7 +84,7 @@ Each tenant also carries a pinned **app DID** — the `at://` authority its reco
 
 ## Where the AT Protocol fits
 
-Identity interop and the record shapes are the heart of the open core. The lexicons live as JSON under [`lexicons/dev/antiphony/`](https://github.com/bbthorson/antiphony/tree/master/lexicons/dev/antiphony) and are mirrored by the Zod schemas in `packages/shared`. The record→lexicon transform is pure and lives in `packages/core/services/`; PDS I/O and the OAuth client (the publishing side) live in the hosted layer. See [The Antiphony lexicons](/lexicons/overview/) for the contract itself.
+Identity interop and the record shapes are the heart of the open core. The lexicons live as JSON under [`lexicons/dev/antiphony/`](https://github.com/phonicfactory/antiphony/tree/master/lexicons/dev/antiphony) and are mirrored by the Zod schemas in `packages/shared`. The record→lexicon transform is pure and lives in `packages/core/services/`; PDS I/O and the OAuth client (the publishing side) live in the hosted layer. See [The Antiphony lexicons](/lexicons/overview/) for the contract itself.
 
 ## Where next?
 

@@ -247,7 +247,7 @@ Collected from the 2026-10-11 design review, beyond XRPC:
    Bardcast as repo host, or Antiphony generalized beyond `dev.antiphony.*`.
 3. **Holding keys:** how Antiphony stores each authority's `#atproto_space` key and the org DIDs'
    operational keys on Workers, and how rotation works.
-4. ~~**`did:web` drift detection** ([#117](https://github.com/bbthorson/antiphony/issues/117)) is a
+4. ~~**`did:web` drift detection** ([#117](https://github.com/phonicfactory/antiphony/issues/117)) is a
    requirement with no implementation.~~ Built (#211): each tenant's DID document is hashed
    against an acknowledged baseline (`ANTIPHONY_APP_DID_DOC_HASHES`), checked at deploy and hourly.
 5. **NSID roots and their DNS:** `game.bardcast` is still a placeholder and is sealed into every

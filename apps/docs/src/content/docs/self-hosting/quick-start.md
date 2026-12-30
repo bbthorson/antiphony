@@ -22,7 +22,7 @@ Antiphony used to ship a Firestore-backed composition root and a Firebase-emulat
 ## 1. Clone and install
 
 ```bash
-git clone https://github.com/bbthorson/antiphony.git
+git clone https://github.com/phonicfactory/antiphony.git
 cd antiphony
 npm install
 ```
@@ -112,7 +112,7 @@ curl http://localhost:8787/health
 
 ## 5. Register your tenant and call XRPC
 
-Use [`@antiphony/client`](https://github.com/bbthorson/antiphony/tree/master/packages/client) to sign ES256 ATProto inter-service JWTs and call `/xrpc/*`:
+Use [`@antiphony/client`](https://github.com/phonicfactory/antiphony/tree/master/packages/client) to sign ES256 ATProto inter-service JWTs and call `/xrpc/*`:
 
 ```ts
 import { createAntiphonyClient, createServiceAuthSigner, importPrivateKeyPkcs8 } from '@antiphony/client';

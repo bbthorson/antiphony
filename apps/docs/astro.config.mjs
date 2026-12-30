@@ -24,7 +24,7 @@ export default defineConfig({
 			title: 'Antiphony',
 			description: 'Open infrastructure and an AT Protocol lexicon for audio call-and-response.',
 			social: [
-				{ icon: 'github', label: 'GitHub', href: 'https://github.com/bbthorson/antiphony' },
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/phonicfactory/antiphony' },
 			],
 			components: {
 				Header: './src/components/Header.astro',

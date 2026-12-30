@@ -5,7 +5,7 @@ Adopted into Antiphony as `apps/audio-rendition` (ffmpeg container on Cloud Run)
 talking directly to R2, wired to `apps/core-api` outbound rendition adapters
 (`src/adapters/outbound/rendition/`) and served on demand via
 `GET /api/v1/audio?url=blobs/...&format=mp3`. Also backs `trim` and `waveform` stages.
-Originates from `specs/future/cloudflare-migration.md` § 9 in `bbthorson/vox-pop`.
+Originates from `specs/future/cloudflare-migration.md` § 9 in `phonicfactory/vox-pop`.
 
 ## Why this exists
 

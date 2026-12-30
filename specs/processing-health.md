@@ -1,7 +1,7 @@
 # Processing health — `dev.antiphony.tenant.getProcessingHealth` and `redriveProcessing`
 
 **Status:** Implemented 2026-12-09, contract 0.12.1, `@antiphony/shared` 0.18.0. Asked for by
-Vox Pop's operator console (`specs/admin-dashboard.md` in `bbthorson/vox-pop`), which had no way
+Vox Pop's operator console (`specs/admin-dashboard.md` in `phonicfactory/vox-pop`), which had no way
 to see whether the enrichment pipeline ([`enrichment-pipeline.md`](./enrichment-pipeline.md))
 was working.
 

@@ -7,7 +7,7 @@ proposal, § 12 says so.
 **Why now.** Vox Pop has promised listeners and creators that their recordings
 can be erased, and Antiphony has no delete operation of any kind: no route
 removes a post, a blob, a rendition or a transcript. Vox Pop's partner-readiness
-plan (step 2.3, `bbthorson/vox-pop` `specs/drafts/partner-readiness.md`) waits on
+plan (step 2.3, `phonicfactory/vox-pop` `specs/drafts/partner-readiness.md`) waits on
 this spec to decide what deletion means here. Its two recorded decisions shape
 the design:
 
