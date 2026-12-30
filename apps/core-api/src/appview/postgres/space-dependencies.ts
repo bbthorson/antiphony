@@ -1,8 +1,8 @@
 import { SpaceRecordSchema, type ScopedSpaceKey, type SpaceRecord } from 'shared/types/spaces';
-import type { SpaceDependencies } from '@antiphony/core/ports/space-dependencies';
-import type { SqlClient } from '../../../ports/sql-client.js';
-import { getAppDid as resolveAppDid } from '../../../lib/app-did.js';
-import { logger } from '../../../lib/logger.js';
+import type { SpaceDependencies } from '@antiphony/core/appview/ports/space-dependencies';
+import type { SqlClient } from '../../ports/sql-client.js';
+import { getAppDid as resolveAppDid } from '../../lib/app-did.js';
+import { logger } from '../../lib/logger.js';
 import { writableAuthorityCheck } from './writable-authority.js';
 
 /**

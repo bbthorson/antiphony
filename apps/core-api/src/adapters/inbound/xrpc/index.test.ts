@@ -619,7 +619,11 @@ describe('dev.antiphony.audio.getPlaybackUrl', () => {
 
     it('signs the url for audio stored in a space', async () => {
         const identity = await configureServiceIdentity();
-        getBlobSpace.mockResolvedValueOnce({ space: { type: 'game.bardcast.space.campaign', skey: 'thornwood' } });
+        storage.stat.mockResolvedValueOnce({
+            size: 100,
+            mimeType: 'audio/mp4',
+            metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' },
+        });
         try {
             const res = await app().request('/xrpc/dev.antiphony.audio.getPlaybackUrl?cid=bafyaudio', {
                 headers: anonHeaders(),
@@ -634,7 +638,11 @@ describe('dev.antiphony.audio.getPlaybackUrl', () => {
     });
 
     it('refuses private audio rather than handing out an unsigned url, when it cannot sign', async () => {
-        getBlobSpace.mockResolvedValueOnce({ space: { type: 'game.bardcast.space.campaign', skey: 'thornwood' } });
+        storage.stat.mockResolvedValueOnce({
+            size: 100,
+            mimeType: 'audio/mp4',
+            metadata: { 'antiphony-space': 'game.bardcast.space.campaign/thornwood' },
+        });
 
         const res = await app().request('/xrpc/dev.antiphony.audio.getPlaybackUrl?cid=bafyaudio', {
             headers: anonHeaders(),
@@ -1092,7 +1100,7 @@ describe('dev.antiphony.audio.createPost — declared errors', () => {
     it('answers only errors the lexicon declares', async () => {
         const { readFileSync } = await import('node:fs');
         const { ForbiddenError, NotFoundError, ValidationError, ServiceError } = await import('shared/errors');
-        const { REPLY_CID_MISMATCH } = await import('@antiphony/core/services/audio-posts');
+        const { REPLY_CID_MISMATCH } = await import('@antiphony/core/appview/services/audio-posts');
         const lexicon = JSON.parse(
             readFileSync(new URL('../../../../../../lexicons/dev/antiphony/audio/createPost.json', import.meta.url), 'utf8'),
         ) as { defs: { main: { errors: { name: string }[] } } };

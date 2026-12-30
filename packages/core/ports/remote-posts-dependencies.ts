@@ -93,13 +93,6 @@ export interface RemotePostDependencies {
      */
     deleteRemotePost(originAppId: string, uri: string, reason: 'tenant' | 'gone'): Promise<boolean>;
 
-    /** Registered replies whose `reply.root` is `rootUri`, oldest first, paged by URI. Optionally restricted to one space. */
-    listThread(
-        originAppId: string,
-        rootUri: string,
-        page: { limit: number; cursor?: string; space?: RemoteSpace },
-    ): Promise<{ items: RemotePostRow[]; nextCursor: string | null }>;
-
     /**
      * This tenant's registered posts matching `filter`, newest first by
      * `(createdAt, uri)`, strictly after `page.after` when given. `next` is

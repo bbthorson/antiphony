@@ -47,6 +47,7 @@ const dispatchRemoteProcessing = vi.fn(async () => undefined);
 vi.mock('../../../composition.js', () => ({
     servicesFor: () => ({
         remotePostService,
+        remoteThreadService: { thread: remotePostService.thread },
         rateLimitStore: { hit: async () => 'under' as const },
     }),
 }));

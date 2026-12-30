@@ -1,13 +1,13 @@
 import type { AudioPostRecord, TranscriptEnrichmentRecord } from 'shared/types/audio';
 import type { ScopedSpaceKey, SpaceRecord } from 'shared/types/spaces';
-import { authorityNotRegistered } from '../services/did-registry';
+import { authorityNotRegistered } from '../appview/services/did-registry';
 import { normalizeAtUri } from '../services/space-uri';
 import type {
     AudioPostDependencies,
     AudioPostQueryOptions,
     AudioPostThreadOptions,
     RemoteParentPost,
-} from '../ports/audio-posts-dependencies';
+} from '../appview/ports/audio-posts-dependencies';
 
 /**
  * An in-memory `AudioPostDependencies` that behaves like the Postgres binding

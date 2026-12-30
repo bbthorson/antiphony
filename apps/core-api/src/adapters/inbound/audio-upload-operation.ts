@@ -1,21 +1,22 @@
 import { ScopedSpaceKeySchema, type ScopedSpaceKey } from 'shared/types/spaces';
 import type { RemoteSpace } from 'shared/types/remote-posts';
 import type { UploadAudioResult } from 'shared/api-codecs';
-import { NotFoundError, ServiceError } from 'shared/errors';
+import { ServiceError } from 'shared/errors';
 import { parseRemoteSpaceUri } from '@antiphony/core/services/remote-posts';
-import type { servicesFor } from '../../composition.js';
+import type { StorageService } from '@antiphony/core/services/storage';
 import { cidForBytes } from '../../lib/cid.js';
 import { blobObjectPath } from '../../lib/blob-path.js';
 import { blobSpaceMetadata, blobSpaceOf } from '../../lib/blob-space.js';
-import { getAppDid } from '../../lib/app-did.js';
 
 /**
- * Shared audio-upload operation called by both REST (`POST /api/v1/audio/upload`,
- * multipart) and XRPC (`POST /xrpc/dev.antiphony.audio.uploadAudio`, raw body).
+ * Shared audio-upload operation called by XRPC (`POST /xrpc/dev.antiphony.audio.uploadAudio`).
  *
  * Validation and domain refusals throw `ServiceError` so each inbound adapter's
- * error handler renders them in its own dialect (REST envelope vs. XRPC
- * `{ error, message }`).
+ * error handler renders them in its own dialect.
+ *
+ * Layer 1 stays agnostic of hosted Spaces and custodial DID registries; Layer 2
+ * may supply optional `isHostedAuthority` and `resolveHostedSpace` hooks when
+ * legacy hosted-space uploads are supported.
  */
 
 const ALLOWED_AUDIO_UPLOAD_TYPES = new Set([
@@ -36,6 +37,13 @@ export function normalizeAudioMimeType(raw: string | undefined): string {
     return raw.split(';', 1)[0].trim().toLowerCase();
 }
 
+export interface HostedSpaceUploadHooks {
+    /** Whether `did` is the tenant's app DID or a DID it registered in Layer 2. */
+    isHostedAuthority?: (originAppId: string, did: string) => Promise<boolean>;
+    /** Validate a hosted space key in Layer 2 and return the normalized space key to store in blob metadata. */
+    resolveHostedSpace?: (originAppId: string, key: ScopedSpaceKey) => Promise<ScopedSpaceKey>;
+}
+
 export interface StoreUploadedAudioInput {
     originAppId: string;
     bytes: Buffer;
@@ -44,27 +52,12 @@ export interface StoreUploadedAudioInput {
     skey?: string | null;
     spaceAuthority?: string | null;
     remoteSpace?: string | null;
-    services: ReturnType<typeof servicesFor>;
-}
-
-/** Whether `did` is the tenant's app DID or a DID it registered: its spaces are hosted here. */
-async function isHostedAuthority(
-    originAppId: string,
-    did: string,
-    services: ReturnType<typeof servicesFor>,
-): Promise<boolean> {
-    if (did === getAppDid(originAppId)) return true;
-    try {
-        await services.didRegistryService.get(originAppId, did);
-        return true;
-    } catch (err) {
-        if (err instanceof NotFoundError) return false;
-        throw err;
-    }
+    services: { storage: Pick<StorageService, 'stat' | 'uploadFile'> };
+    hostedSpaceHooks?: HostedSpaceUploadHooks;
 }
 
 export async function storeUploadedAudio(input: StoreUploadedAudioInput): Promise<UploadAudioResult> {
-    const { originAppId, bytes, services } = input;
+    const { originAppId, bytes, services, hostedSpaceHooks } = input;
     const spaceType = input.spaceType ?? null;
     const skey = input.skey ?? null;
     const spaceAuthority = input.spaceAuthority ?? null;
@@ -91,7 +84,7 @@ export async function storeUploadedAudio(input: StoreUploadedAudioInput): Promis
             throw new ServiceError('Send "remoteSpace" or "spaceType" + "skey", not both', 400);
         }
         const space: RemoteSpace = parseRemoteSpaceUri(remoteSpace);
-        if (await isHostedAuthority(originAppId, space.authority, services)) {
+        if (hostedSpaceHooks?.isHostedAuthority && (await hostedSpaceHooks.isHostedAuthority(originAppId, space.authority))) {
             throw new ServiceError(
                 'That space is under a DID this tenant hosts here; upload with "spaceType", "skey" and "spaceAuthority"',
                 400,
@@ -112,11 +105,10 @@ export async function storeUploadedAudio(input: StoreUploadedAudioInput): Promis
                 { issues: parsed.error.issues },
             );
         }
-        // Throws 404 for a space this tenant doesn't have under that authority.
-        await services.spaceService.getSpace(originAppId, parsed.data);
-        // Recorded as the services store it: no authority for the app DID.
-        const { authority, ...key } = parsed.data;
-        requested = authority !== undefined && authority !== getAppDid(originAppId) ? { ...key, authority } : key;
+        if (!hostedSpaceHooks?.resolveHostedSpace) {
+            throw new ServiceError('Hosted spaces are not enabled on this deployment', 400);
+        }
+        requested = await hostedSpaceHooks.resolveHostedSpace(originAppId, parsed.data);
     }
 
     const cid = await cidForBytes(bytes);

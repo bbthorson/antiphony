@@ -1,9 +1,9 @@
 import { TenantDidRecordSchema, type TenantDidRecord } from 'shared/types/dids';
-import type { CustodyProof, DidRegistryDependencies } from '@antiphony/core/ports/did-registry-dependencies';
-import type { SqlClient } from '../../../ports/sql-client.js';
-import { getAppDid as resolveAppDid, validateAppDid, type ValidateAppDidOptions } from '../../../lib/app-did.js';
-import { isAllowedAppDid } from '../../../lib/allowed-apps.js';
-import { logger } from '../../../lib/logger.js';
+import type { CustodyProof, DidRegistryDependencies } from '@antiphony/core/appview/ports/did-registry-dependencies';
+import type { SqlClient } from '../../ports/sql-client.js';
+import { getAppDid as resolveAppDid, validateAppDid, type ValidateAppDidOptions } from '../../lib/app-did.js';
+import { isAllowedAppDid } from '../../lib/allowed-apps.js';
+import { logger } from '../../lib/logger.js';
 
 /**
  * Postgres `DidRegistryDependencies` over `tenant_dids`

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import type { AudioPostRecord } from 'shared/types/audio';
 import type { SpaceKey } from 'shared/types/spaces';
-import type { AudioPostDependencies } from '../ports/audio-posts-dependencies';
+import type { AudioPostDependencies } from '../appview/ports/audio-posts-dependencies';
 
 /**
  * The storage half of the `AudioPostDependencies` port, as one suite every

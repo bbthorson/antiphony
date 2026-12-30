@@ -7,8 +7,8 @@ import {
     STUCK_AFTER_MS,
 } from '@antiphony/core/services/processing-health';
 import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
-import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
-import { postgresAudioProcessingDependencies } from './audio-processing-dependencies.js';
+import { postgresAudioPostDependencies } from '../../../appview/postgres/audio-posts-dependencies.js';
+import { postgresAudioProcessingDependencies } from '../../../appview/postgres/audio-processing-dependencies.js';
 import { postgresProcessingHealthDependencies } from './processing-health-dependencies.js';
 
 vi.mock('../../../lib/app-did.js', () => ({

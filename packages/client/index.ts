@@ -1,4 +1,8 @@
 export {
+    createAudioClient,
+    type AntiphonyAudioClient,
+} from './audio';
+export {
     createAntiphonyClient,
     AntiphonyClientError,
     type AntiphonyClient,

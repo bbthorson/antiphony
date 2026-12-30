@@ -1,6 +1,6 @@
 import type { PostStats, StatCounts } from 'shared/types/stats';
-import type { TenantStatsDependencies } from '@antiphony/core/ports/tenant-stats-dependencies';
-import type { SqlClient } from '../../../ports/sql-client.js';
+import type { TenantStatsDependencies } from '@antiphony/core/appview/ports/tenant-stats-dependencies';
+import type { SqlClient } from '../../ports/sql-client.js';
 
 /**
  * Postgres `TenantStatsDependencies` over `posts` and `remote_posts`.

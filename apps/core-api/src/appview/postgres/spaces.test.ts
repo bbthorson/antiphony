@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
+import { createTestDatabase, type TestDatabase } from '../../adapters/outbound/postgres/testing/pglite.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import { postgresSpaceDependencies } from './space-dependencies.js';
 import type { AudioPostRecord } from 'shared/types/audio';
-import { configureServiceIdentity } from '../../../lib/testing/service-identity.js';
-import { generateServiceKey } from '../../../lib/service-key.js';
+import { configureServiceIdentity } from '../../lib/testing/service-identity.js';
+import { generateServiceKey } from '../../lib/service-key.js';
 
-vi.mock('../../../lib/app-did.js', () => ({
+vi.mock('../../lib/app-did.js', () => ({
     getAppDid: () => 'did:web:bardcast.example',
 }));
 

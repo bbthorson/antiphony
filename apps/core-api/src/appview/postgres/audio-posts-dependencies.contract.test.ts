@@ -1,11 +1,11 @@
 import { vi } from 'vitest';
 import { audioPostDependenciesContract } from '@antiphony/core/testing/audio-post-dependencies.contract';
-import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
+import { createTestDatabase, type TestDatabase } from '../../adapters/outbound/postgres/testing/pglite.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import { postgresSpaceDependencies } from './space-dependencies.js';
 
 // `getAppDid` reads the boot-validated pin snapshot, which is not under test.
-vi.mock('../../../lib/app-did.js', () => ({
+vi.mock('../../lib/app-did.js', () => ({
     getAppDid: () => 'did:web:vox-pop.example',
 }));
 

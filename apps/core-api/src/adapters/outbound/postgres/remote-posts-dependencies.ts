@@ -42,7 +42,7 @@ import type { SqlClient } from '../../../ports/sql-client.js';
  * space marking. The bytes, path and CID are the same.
  */
 
-interface RemoteRow {
+export interface RemoteRow {
     origin_app_id: string;
     uri: string;
     cid: string;
@@ -65,8 +65,9 @@ interface RemoteRow {
     unreachable_since: Date | string | null;
 }
 
-const COLS = `origin_app_id, uri, cid, repo_did, collection, rkey, space, verified, record, blob_cid, mime_type, size, blob_private,
+export const REMOTE_POST_COLS = `origin_app_id, uri, cid, repo_did, collection, rkey, space, verified, record, blob_cid, mime_type, size, blob_private,
               processing, lease_until, created_at, registered_at, checked_at, gone_at, unreachable_since`;
+const COLS = REMOTE_POST_COLS;
 
 const date = (v: Date | string): Date => (v instanceof Date ? v : new Date(v));
 const maybeDate = (v: Date | string | null): Date | null => (v === null ? null : date(v));
@@ -82,7 +83,7 @@ const toSweepRow = (r: SweepCols): RemoteSweepRow => ({
     unreachableSince: maybeDate(r.unreachable_since),
 });
 
-function toRow(r: RemoteRow): RemotePostRow | null {
+export function toRemotePostRow(r: RemoteRow): RemotePostRow | null {
     const record = RemoteAudioPostRecordSchema.safeParse(r.record);
     if (!record.success) {
         logger.error({ uri: r.uri, issues: record.error.issues }, '[postgres] stored remote record failed validation; skipping');
@@ -146,7 +147,7 @@ export function postgresRemotePostDependencies(
                 `select ${COLS} from remote_posts where origin_app_id = $1 and uri = $2`,
                 [originAppId, uri],
             );
-            return row ? toRow(row) : null;
+            return row ? toRemotePostRow(row) : null;
         },
 
         async saveRemotePost(w) {
@@ -251,40 +252,6 @@ export function postgresRemotePostDependencies(
             return rows.length > 0;
         },
 
-        async listThread(originAppId, rootUri, { limit, cursor, space }) {
-            // Oldest first, keyed on (created_at, uri). The cursor is the last
-            // URI of the previous page; one that isn't this tenant's starts from
-            // the top, as the other listings do.
-            const rows = await sql.query<RemoteRow>(
-                `
-                with cursor as (
-                    select created_at, uri from remote_posts where origin_app_id = $1 and uri = $3
-                )
-                select ${COLS} from remote_posts
-                 where origin_app_id = $1 and reply_root_uri = $2
-                   and ($4::text is null
-                        or (space is not null
-                            and space ->> 'authority' = $4 and space ->> 'type' = $5 and space ->> 'skey' = $6))
-                   and ($3::text is null
-                        or not exists (select 1 from cursor)
-                        or (created_at, uri) > (select created_at, uri from cursor))
-                 order by created_at, uri
-                 limit $7
-                `,
-                [
-                    originAppId,
-                    rootUri,
-                    cursor ?? null,
-                    space?.authority ?? null,
-                    space?.type ?? null,
-                    space?.skey ?? null,
-                    limit + 1,
-                ],
-            );
-            const items = rows.slice(0, limit).map(toRow).filter((r): r is RemotePostRow => r !== null);
-            return { items, nextCursor: rows.length > limit ? (rows[limit - 1]?.uri ?? null) : null };
-        },
-
         async listRemotePosts(originAppId, filter, { limit, after }) {
             // Newest first on (created_at, uri), which migration 0010 indexes
             // for the whole tenant and per repo. A null filter matches all.
@@ -317,7 +284,7 @@ export function postgresRemotePostDependencies(
             // that fails validation is skipped, and the page must still advance.
             const last = rows.length > limit ? rows[limit - 1] : undefined;
             return {
-                items: rows.slice(0, limit).map(toRow).filter((r): r is RemotePostRow => r !== null),
+                items: rows.slice(0, limit).map(toRemotePostRow).filter((r): r is RemotePostRow => r !== null),
                 next: last ? { createdAt: date(last.created_at), uri: last.uri } : null,
             };
         },
@@ -328,7 +295,7 @@ export function postgresRemotePostDependencies(
                 `select ${COLS} from remote_posts where origin_app_id = $1 and uri = any($2::text[])`,
                 [originAppId, uris],
             );
-            return rows.map(toRow).filter((r): r is RemotePostRow => r !== null);
+            return rows.map(toRemotePostRow).filter((r): r is RemotePostRow => r !== null);
         },
 
         async mergeProcessing(originAppId, uri, resolved) {

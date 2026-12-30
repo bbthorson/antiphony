@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { TenantDidRecord } from 'shared/types/dids';
-import type { CustodyProof } from '@antiphony/core/ports/did-registry-dependencies';
+import type { CustodyProof } from '@antiphony/core/appview/ports/did-registry-dependencies';
 import { XRPC_NSID } from 'shared/nsid';
 
 /**
@@ -9,7 +9,7 @@ import { XRPC_NSID } from 'shared/nsid';
  * one-tenant-per-DID, and no-rewrite rules are the service's own.
  */
 
-const { DidRegistryService } = await import('@antiphony/core/services/did-registry');
+const { DidRegistryService } = await import('@antiphony/core/appview/services/did-registry');
 const rows = new Map<string, TenantDidRecord>();
 let custody: CustodyProof = { ok: true };
 const didRegistryService = new DidRegistryService({

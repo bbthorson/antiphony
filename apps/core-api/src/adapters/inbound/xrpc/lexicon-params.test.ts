@@ -17,9 +17,9 @@ import { ScopedSpaceKeySchema } from 'shared/types/spaces';
 import {
     GetRemotePostQuerySchema,
     GetRemotePostsQuerySchema,
-    GetRemoteThreadQuerySchema,
     ListRemotePostsQuerySchema,
 } from '../remote-post-operations.js';
+import { GetRemoteThreadQuerySchema } from '../../../appview/remote-thread-operations.js';
 
 /**
  * Each XRPC query's `parameters`, as its lexicon declares them, against the

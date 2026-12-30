@@ -1,22 +1,15 @@
-import type {
-    AssessmentEnrichmentRecord,
-    TranscriptEnrichmentRecord,
-} from 'shared/types/audio';
 import type { ProcessingState } from 'shared/types/processing';
-import { cidForBytes } from '../../../lib/cid.js';
-import { blobObjectPath } from '../../../lib/blob-path.js';
-import { blobSpaceMetadata } from '../../../lib/blob-space.js';
-import { getAppDid as resolveAppDid } from '../../../lib/app-did.js';
-import { newTid } from '../../../lib/tid.js';
-import type { SqlClient } from '../../../ports/sql-client.js';
+import { getAppDid as resolveAppDid } from '../../lib/app-did.js';
+import type { SqlClient } from '../../ports/sql-client.js';
+import { createAudioStorageHelpers } from '../../adapters/outbound/postgres/audio-storage-helpers.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
 import type { AudioProcessingDependencies } from '@antiphony/core/ports/audio-processing-dependencies';
-import { parsePostUri, postUriOf } from '@antiphony/core/services/audio-posts';
+import { parsePostUri, postUriOf } from '@antiphony/core/appview/services/audio-posts';
 import { normalizeAtUri } from '@antiphony/core/services/space-uri';
 import type { StorageService } from '@antiphony/core/services/storage';
 
 /**
- * Postgres-backed `AudioProcessingDependencies`.
+ * Postgres-backed `AudioProcessingDependencies` for Layer 2 hosted `posts`.
  *
  * The lease is the whole story here. Claim and release are each logically a
  * read of the current lease followed by a conditional write, and the port's own
@@ -40,61 +33,25 @@ export function postgresAudioProcessingDependencies(
     StorageService: StorageService,
 ): AudioProcessingDependencies {
     const posts = postgresAudioPostDependencies(sql, StorageService);
-    const now = (): Date => new Date();
+    const shared = createAudioStorageHelpers(sql, StorageService);
+    const now = shared.now;
 
     return {
+        subjectOf: (post) => ({
+            uri: postUriOf(post, resolveAppDid),
+            postId: post.id,
+        }),
+
         getPostById: (originAppId, postId) => posts.getPostById(originAppId, postId),
 
         getAppDid(originAppId: string): string {
             return resolveAppDid(originAppId);
         },
 
-        async readBlobBytes(originAppId, blobCid) {
-            const path = blobObjectPath(originAppId, blobCid);
-            if (!path) return null;
-            return StorageService.download(path);
-        },
-
-        async writeDerivedBlob(originAppId, bytes, mimeType, space) {
-            const buf = Buffer.from(bytes);
-            const cid = await cidForBytes(buf);
-            const path = blobObjectPath(originAppId, cid);
-            if (!path) throw new Error('derived blob path could not be derived');
-            // Derived from audio in a space ⇒ private to the same space, so it plays
-            // signed too. First write wins, as for uploads (lib/blob-space.ts): an
-            // identical derivation already stored keeps the visibility it has.
-            if (await StorageService.stat(path)) return cid;
-            await StorageService.uploadFile(buf, path, mimeType, space ? { metadata: blobSpaceMetadata(space) } : undefined);
-            return cid;
-        },
-
-        async saveTranscript(originAppId: string, record: TranscriptEnrichmentRecord): Promise<void> {
-            // Last-write-wins by tenant and subject uri, as the port documents,
-            // enforced by the unique index on (origin_app_id, subject_uri)
-            // (migration 0006): a second transcript for a post REPLACES the
-            // first instead of quietly coexisting with it.
-            await sql.query(
-                `
-                insert into audio_transcripts (id, origin_app_id, record, created_at)
-                values ($1, $4, $2::jsonb, $3)
-                on conflict (origin_app_id, subject_uri) do update
-                    set id         = excluded.id,
-                        record     = excluded.record,
-                        created_at = excluded.created_at
-                `,
-                [record.id, JSON.stringify(record), record.createdAt, originAppId],
-            );
-        },
-
-        async getTranscriptBySubjectUri(
-            originAppId: string,
-            subjectUri: string,
-        ): Promise<TranscriptEnrichmentRecord | null> {
-            const map = await posts.getTranscriptsBySubjectUris([
-                { originAppId, uri: subjectUri },
-            ]);
-            return map.get(subjectUri) ?? null;
-        },
+        readBlobBytes: shared.readBlobBytes,
+        writeDerivedBlob: shared.writeDerivedBlob,
+        saveTranscript: shared.saveTranscript,
+        getTranscriptBySubjectUri: shared.getTranscriptBySubjectUri,
 
         async getParentContextByUri(
             originAppId: string,
@@ -132,25 +89,8 @@ export function postgresAudioProcessingDependencies(
             };
         },
 
-        async saveAssessment(originAppId: string, record: AssessmentEnrichmentRecord): Promise<void> {
-            // Last-write-wins by tenant and subject uri (migration 0011),
-            // mirroring saveTranscript.
-            await sql.query(
-                `
-                insert into audio_assessments (id, origin_app_id, record, created_at)
-                values ($1, $4, $2::jsonb, $3)
-                on conflict (origin_app_id, subject_uri) do update
-                    set id         = excluded.id,
-                        record     = excluded.record,
-                        created_at = excluded.created_at
-                `,
-                [record.id, JSON.stringify(record), record.createdAt, originAppId],
-            );
-        },
-
-        newAssessmentId(): string {
-            return newTid();
-        },
+        saveAssessment: shared.saveAssessment,
+        newAssessmentId: shared.newAssessmentId,
 
         async patchProcessingState(
             originAppId: string,
@@ -258,11 +198,7 @@ export function postgresAudioProcessingDependencies(
             );
         },
 
-        // A TID: time-sortable, and the same key format every other record
-        // here uses.
-        newTranscriptId(): string {
-            return newTid();
-        },
+        newTranscriptId: shared.newTranscriptId,
 
         now,
     };

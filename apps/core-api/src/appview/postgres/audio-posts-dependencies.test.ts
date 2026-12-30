@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { createTestDatabase, type TestDatabase } from './testing/pglite.js';
+import { createTestDatabase, type TestDatabase } from '../../adapters/outbound/postgres/testing/pglite.js';
 import { postgresAudioPostDependencies } from './audio-posts-dependencies.js';
-import { cidForRecord } from '../../../lib/cid.js';
+import { cidForRecord } from '../../lib/cid.js';
 import type { AudioPostRecord } from 'shared/types/audio';
 
 // `getAppDid` reads the boot-validated pin snapshot, which is not under test.
-vi.mock('../../../lib/app-did.js', () => ({
+vi.mock('../../lib/app-did.js', () => ({
     getAppDid: () => 'did:web:example.com',
 }));
 
@@ -437,7 +437,7 @@ describe('postgresAudioPostDependencies', () => {
         it('stores hosted reply-space replies to a remote prompt and serves queryByRootAuthor, queryReplies, and Turn 2', async () => {
             await insertRemote({ uri: PROMPT_URI, cid: 'bafyprompt', rkey: '3kremoteprompt1' });
             const { postgresSpaceDependencies } = await import('./space-dependencies.js');
-            const { AudioPostService, buildPostUri } = await import('@antiphony/core/services/audio-posts');
+            const { AudioPostService, buildPostUri } = await import('@antiphony/core/appview/services/audio-posts');
 
             const space = { type: 'audio.voxpop.space.replies', skey: '3kremoteprompt1' };
             await postgresSpaceDependencies(db).putSpace({

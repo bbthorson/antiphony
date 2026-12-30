@@ -63,4 +63,44 @@ export default [
             ],
         },
     },
+    {
+        files: [
+            "src/adapters/inbound/audio-*.ts",
+            "src/adapters/inbound/remote-post-operations.ts",
+            "src/adapters/inbound/rest/**/*.ts",
+            "src/adapters/inbound/xrpc/audio-core.ts",
+            "src/adapters/inbound/xrpc/helpers.ts",
+            "src/adapters/inbound/xrpc/errors.ts",
+            "src/adapters/outbound/**/*.ts",
+            "src/lib/**/*.ts",
+            "src/middleware/**/*.ts",
+            "src/ports/**/*.ts",
+        ],
+        ignores: ["**/*.test.ts", "**/testing/**/*.ts"],
+        rules: {
+            "no-restricted-imports": ["error", {
+                patterns: [
+                    {
+                        group: [
+                            "@/*",
+                            "apps/web/*",
+                            "apps/mobile/*",
+                            "../../apps/web/**",
+                            "../../apps/mobile/**",
+                        ],
+                        message: "core-api must not import from apps/web or apps/mobile. Dependency arrow: clients → core ← hosted.",
+                    },
+                    {
+                        group: [
+                            "**/appview",
+                            "**/appview/**",
+                            "@antiphony/core/appview",
+                            "@antiphony/core/appview/**",
+                        ],
+                        message: "Layer 1 (flat core audio) must not import from Layer 2 (appview/). Dependency arrow: appview -> Layer 1.",
+                    },
+                ],
+            }],
+        },
+    },
 ];

@@ -6,7 +6,7 @@ import { logger } from './lib/logger.js';
 import { dataPresence, isAudioBlackout, type R2ListLike } from './lib/data-presence.js';
 import { servicesFor } from './composition.js';
 import { sweepExpired } from './adapters/outbound/postgres/sweep.js';
-import { sweepRegisteredDids } from './adapters/outbound/postgres/registered-dids-sweep.js';
+import { sweepRegisteredDids } from './appview/postgres/registered-dids-sweep.js';
 import { dispatchRemoteProcessing, installDurableDispatcher } from './lib/audio-processing.js';
 import { queueResolver } from './adapters/outbound/dispatch/queue.js';
 import { bindWorkersAi } from './adapters/outbound/workers-ai/binding.js';

@@ -26,6 +26,16 @@
         "default": "./dist/cjs/index.cjs"
       }
     },
+    "./audio": {
+      "import": {
+        "types": "./dist/esm/audio.d.ts",
+        "default": "./dist/esm/audio.js"
+      },
+      "require": {
+        "types": "./dist/cjs/audio.d.cts",
+        "default": "./dist/cjs/audio.cjs"
+      }
+    },
     "./service-auth": {
       "import": {
         "types": "./dist/esm/service-auth.d.ts",

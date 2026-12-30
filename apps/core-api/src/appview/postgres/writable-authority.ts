@@ -1,9 +1,9 @@
-import { authorityCustodyUnproven, authorityNotRegistered } from '@antiphony/core/services/did-registry';
-import type { AudioPostDependencies } from '@antiphony/core/ports/audio-posts-dependencies';
-import type { SqlClient } from '../../../ports/sql-client.js';
-import { APP_CONFIG } from '../../../lib/app-config.js';
-import { ensureDidCustody, type EnsurePinOptions } from '../../../lib/app-did.js';
-import { logger } from '../../../lib/logger.js';
+import { authorityCustodyUnproven, authorityNotRegistered } from '@antiphony/core/appview/services/did-registry';
+import type { AudioPostDependencies } from '@antiphony/core/appview/ports/audio-posts-dependencies';
+import type { SqlClient } from '../../ports/sql-client.js';
+import { APP_CONFIG } from '../../lib/app-config.js';
+import { ensureDidCustody, type EnsurePinOptions } from '../../lib/app-did.js';
+import { logger } from '../../lib/logger.js';
 
 /**
  * `assertWritableAuthority` for the Postgres bindings: may this tenant write

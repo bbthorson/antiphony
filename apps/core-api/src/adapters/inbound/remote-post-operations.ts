@@ -12,7 +12,6 @@ import {
     type RecheckRemoteSpaceResult,
     type RegisterRemotePostRequest,
     type RemotePostView,
-    type RemoteThreadView,
 } from 'shared/types/remote-posts';
 import { parseRemoteSpaceUri, type RegisterResult } from '@antiphony/core/services/remote-posts';
 import { servicesFor } from '../../composition.js';
@@ -41,18 +40,6 @@ import { dispatchRemoteProcessing, resolveInitialProcessing } from '../../lib/au
 /** `getRemotePost` parameters. */
 export const GetRemotePostQuerySchema = z.object({
     uri: RemotePostUriSchema,
-});
-
-/**
- * `getRemoteThread` parameters. The REST route keeps its own schema, with no
- * default on `limit`, because that schema is what its OpenAPI document is
- * generated from; both default to 50 in `getRemoteThread` below.
- */
-export const GetRemoteThreadQuerySchema = z.object({
-    root: RemotePostUriSchema,
-    space: RemoteSpaceUriSchema.optional(),
-    limit: z.coerce.number().int().min(1).max(100).default(50),
-    cursor: z.string().min(1).max(512).optional(),
 });
 
 /** `listRemotePosts` parameters, as a query string carries them. */
@@ -112,29 +99,6 @@ export async function getRemotePost(env: Env, originAppId: string, uri: string):
     const service = servicesFor(env).remotePostService;
     const [view] = await service.hydrate(originAppId, [await service.get(originAppId, uri)]);
     return view;
-}
-
-/**
- * One page of the registered replies under `root`, with the root itself on
- * the first page when it is registered. Answered in the REST shape (nulls);
- * the XRPC handler leaves the null fields out, as atproto lists do.
- */
-export async function getRemoteThread(
-    env: Env,
-    originAppId: string,
-    query: { root: string; space?: string; limit?: number; cursor?: string },
-): Promise<RemoteThreadView> {
-    const service = servicesFor(env).remotePostService;
-    const page = await service.thread(originAppId, query.root, {
-        limit: query.limit ?? 50,
-        ...(query.space ? { space: parseRemoteSpaceUri(query.space) } : {}),
-        ...(query.cursor ? { cursor: query.cursor } : {}),
-    });
-    const [root, replies] = await Promise.all([
-        page.root ? service.hydrate(originAppId, [page.root]).then(([v]) => v) : Promise.resolve(null),
-        service.hydrate(originAppId, page.replies),
-    ]);
-    return { root, replies, nextCursor: page.nextCursor };
 }
 
 /** One page of the tenant's registered posts, hydrated. */

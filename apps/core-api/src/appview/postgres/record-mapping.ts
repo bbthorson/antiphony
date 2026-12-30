@@ -2,7 +2,7 @@ import {
     AudioPostRecordSchema,
     type AudioPostRecord,
 } from 'shared/types/audio';
-import { logger } from '../../../lib/logger.js';
+import { logger } from '../../lib/logger.js';
 
 /**
  * The `AudioPostRecord` ↔ row mapping, shared by the post and processing

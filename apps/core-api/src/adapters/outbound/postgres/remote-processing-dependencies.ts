@@ -3,7 +3,7 @@ import type { ProcessingState } from 'shared/types/processing';
 import type { AudioProcessingDependencies } from '@antiphony/core/ports/audio-processing-dependencies';
 import type { StorageService } from '@antiphony/core/services/storage';
 import type { SqlClient } from '../../../ports/sql-client.js';
-import { postgresAudioProcessingDependencies } from './audio-processing-dependencies.js';
+import { createAudioStorageHelpers } from './audio-storage-helpers.js';
 import { postgresRemotePostDependencies } from './remote-posts-dependencies.js';
 
 /**
@@ -17,15 +17,14 @@ import { postgresRemotePostDependencies } from './remote-posts-dependencies.js';
  * transcript's subject and every webhook name the record by the URI it was
  * registered under, never one built here.
  *
- * Blob reads, derived writes and transcripts are the hosted binding's: blobs
- * live at the same paths, and a transcript is keyed by tenant and subject URI
- * whichever table its post is in (migration 0006).
+ * Blob reads, derived writes, transcripts and assessments come from the Layer 1
+ * audio storage helpers (no dependency on hosted `posts`).
  */
 export function postgresRemoteProcessingDependencies(
     sql: SqlClient,
     storage: StorageService,
 ): AudioProcessingDependencies {
-    const shared = postgresAudioProcessingDependencies(sql, storage);
+    const shared = createAudioStorageHelpers(sql, storage);
     const remote = postgresRemotePostDependencies(sql, storage);
 
     return {

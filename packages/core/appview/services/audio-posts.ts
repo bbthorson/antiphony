@@ -25,7 +25,7 @@ import type {
 } from '../ports/audio-posts-dependencies';
 import { NSID } from 'shared/nsid';
 import { AtUri, SPACE_URI_PREFIX, SpaceRef, isValidDid, isValidNsid, isValidRecordKey } from '@atproto/syntax';
-import { normalizeAtUri } from './space-uri';
+import { normalizeAtUri } from '../../services/space-uri';
 
 /**
  * AudioPostService — CRUD + batched hydration for the Antiphony canonical

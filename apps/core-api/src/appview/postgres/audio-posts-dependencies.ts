@@ -6,24 +6,24 @@ import {
     type TranscriptEnrichmentRecord,
 } from 'shared/types/audio';
 import type { ProcessingState } from 'shared/types/processing';
-import { logger } from '../../../lib/logger.js';
-import { cidForRecord } from '../../../lib/cid.js';
-import { getAppDid as resolveAppDid } from '../../../lib/app-did.js';
+import { logger } from '../../lib/logger.js';
+import { cidForRecord } from '../../lib/cid.js';
+import { getAppDid as resolveAppDid } from '../../lib/app-did.js';
 import type { StorageService } from '@antiphony/core/services/storage';
 import { normalizeAtUri } from '@antiphony/core/services/space-uri';
-import { audioPlaybackUrl, signedAudioPlaybackUrl } from '../../../lib/audio-url.js';
-import { blobObjectPath } from '../../../lib/blob-path.js';
-import { blobSpaceOf } from '../../../lib/blob-space.js';
+import { audioPlaybackUrl, signedAudioPlaybackUrl } from '../../lib/audio-url.js';
+import { blobObjectPath } from '../../lib/blob-path.js';
+import { blobSpaceOf } from '../../lib/blob-space.js';
 import { postgresSpaceDependencies } from './space-dependencies.js';
-import { newTid } from '../../../lib/tid.js';
-import type { SqlClient } from '../../../ports/sql-client.js';
+import { newTid } from '../../lib/tid.js';
+import type { SqlClient } from '../../ports/sql-client.js';
 import { hydrateRows, splitRecord, type PostRow } from './record-mapping.js';
 import type {
     AudioPostDependencies,
     AudioPostQueryOptions,
     AudioPostThreadOptions,
     RemoteParentPost,
-} from '@antiphony/core/ports/audio-posts-dependencies';
+} from '@antiphony/core/appview/ports/audio-posts-dependencies';
 
 /**
  * Postgres-backed `AudioPostDependencies`.
