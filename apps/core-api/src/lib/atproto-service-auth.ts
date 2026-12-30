@@ -9,13 +9,13 @@ import {
     type ServiceAuthClaims,
     type ServiceAuthFailure,
     type VerifyServiceAuthOptions,
-} from '@bbthorson/atproto-cf-auth/service-auth';
+} from '@phonicfactory/atproto-cf-auth/service-auth';
 import type { SqlClient } from '../ports/sql-client.js';
 import type { PinCacheKV } from './app-did.js';
 import { logger } from './logger.js';
 
 /**
- * Thin Antiphony adapter over `@bbthorson/atproto-cf-auth/service-auth`.
+ * Thin Antiphony adapter over `@phonicfactory/atproto-cf-auth/service-auth`.
  *
  * Imports strictly from the `/service-auth` subpath (never `/server`) so OAuth
  * dependencies stay out of the Worker bundle and `PIN_CACHE` keeps its
@@ -80,7 +80,7 @@ export function createPostgresReplayGuard(sql: SqlClient): ReplayGuard {
 
 /**
  * Verify an AT Protocol inter-service authentication JWT using
- * `@bbthorson/atproto-cf-auth/service-auth`.
+ * `@phonicfactory/atproto-cf-auth/service-auth`.
  */
 export async function verifyAtprotoServiceAuth(
     token: string,

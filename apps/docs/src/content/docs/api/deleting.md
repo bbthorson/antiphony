@@ -5,7 +5,7 @@ description: Hard deletes of posts, their audio and their replies, and erasing e
 
 Antiphony deletes for real. Deleting a post removes its record, its transcript, and every blob and rendition of its audio that no other post of yours still uses. What's left is a ledger row holding only the post's URI and when it was deleted, with no text, audio, CID or author.
 
-That is how AT Protocol works too. A repo keeps no stub for a deleted record: it is simply gone, and only the fact that it was deleted is recorded. The design and its reasoning are in [`specs/deletion.md`](https://github.com/bbthorson/antiphony/blob/master/specs/deletion.md).
+That is how AT Protocol works too. A repo keeps no stub for a deleted record: it is simply gone, and only the fact that it was deleted is recorded. The design and its reasoning are in [`specs/deletion.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/deletion.md).
 
 ## Delete one post
 

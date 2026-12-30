@@ -6,10 +6,10 @@
   "homepage": "https://docs.antiphony.dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bbthorson/antiphony.git",
+    "url": "git+https://github.com/phonicfactory/antiphony.git",
     "directory": "packages/shared"
   },
-  "bugs": "https://github.com/bbthorson/antiphony/issues",
+  "bugs": "https://github.com/phonicfactory/antiphony/issues",
   "keywords": [
     "antiphony",
     "atproto",

@@ -20,7 +20,7 @@ Standard [AT Protocol inter-service authentication](https://atproto.com/specs/xr
 | `iat` / `exp` | Short-lived; max lifetime **600 seconds** (10 minutes), **30 seconds** clock skew tolerated. `@antiphony/client` defaults to 60s. |
 | `jti` | Unique replay identifier. `@antiphony/client` `0.6.3`+ emits 16 random bytes (base64url) by default (`jti: false`/`null` omits it). Tokens carrying `jti` are single-use via `PostgresReplayGuard` (`seen_tokens`); tokens without `jti` remain accepted while callers upgrade (`requireJti` is `false`). |
 
-`apps/core-api/src/lib/atproto-service-auth.ts` delegates verification to `@bbthorson/atproto-cf-auth/service-auth`:
+`apps/core-api/src/lib/atproto-service-auth.ts` delegates verification to `@phonicfactory/atproto-cf-auth/service-auth`:
 
 1. Structure, `alg` (`ES256` / `ES256K`), and `typ` check (rejecting `at+jwt`, `refresh+jwt`, and `dpop+jwt`).
 2. Claims shape (`iss` is a valid `did:plc:` or `did:web:`, `aud`, `exp`, optional `iat`/`lxm`/`jti`).

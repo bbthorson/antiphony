@@ -17,7 +17,7 @@ API for storing and retrieving audio posts, and audio enrichment (transcripts).
 ### Setup
 
 ```bash
-git clone https://github.com/bbthorson/antiphony.git
+git clone https://github.com/phonicfactory/antiphony.git
 cd antiphony
 npm install
 
@@ -101,7 +101,7 @@ lexicons/dev/antiphony/ — AT Protocol lexicon definitions (source of truth)
 
 ## Reporting Issues
 
-Use [GitHub Issues](https://github.com/bbthorson/antiphony/issues) for bugs and
+Use [GitHub Issues](https://github.com/phonicfactory/antiphony/issues) for bugs and
 feature requests. **Do not open a public issue for a security vulnerability** —
 see [SECURITY.md](SECURITY.md) for private reporting.
 

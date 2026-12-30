@@ -7,7 +7,7 @@ description: Environment variables and deploy targets for Antiphony's core.
 
 The distinction matters more than it looks:
 
-- **Bindings** — the database, the R2 bucket, the queue, the KV namespace, the rate-limit Durable Object — are declared in [`apps/core-api/wrangler.jsonc`](https://github.com/bbthorson/antiphony/blob/master/apps/core-api/wrangler.jsonc) and authorised *by being bound*. There is no R2 key or service-account credential anywhere in that file, and a binding a deployment doesn't attach is a missing capability rather than a broken credential.
+- **Bindings** — the database, the R2 bucket, the queue, the KV namespace, the rate-limit Durable Object — are declared in [`apps/core-api/wrangler.jsonc`](https://github.com/phonicfactory/antiphony/blob/master/apps/core-api/wrangler.jsonc) and authorised *by being bound*. There is no R2 key or service-account credential anywhere in that file, and a binding a deployment doesn't attach is a missing capability rather than a broken credential.
 - **Values** are either non-secret `vars` in the same file, or **Worker secrets** set out of band with `wrangler secret put`. Everything below marked "store as a secret" is the second kind. Locally, both live in `apps/core-api/.dev.vars` (gitignored) — see the [quick start](/self-hosting/quick-start/#4-configure-and-start-core-api).
 
 Workers is the only supported host: there is no Node entry point. The values are plain strings, though, so nothing here is Workers-only syntax.
@@ -42,7 +42,7 @@ Tenancy now comes exclusively from the caller's service credential. The deployme
 
 Applications (BFFs, workers) are the callers of the `/xrpc/*` surface. Each application authenticates with a short-lived **AT Protocol inter-service JWT** (`ES256` or `ES256K`) signed by the `#atproto` key published in its DID document (`did:web` or `did:plc`), and asserts the acting end user via `X-Antiphony-Acting-Actor` (+ optional `X-Antiphony-Acting-Actor-Did`). Its verified `iss` DID is its tenancy key (`originAppId`) — there are no shared app API tokens to provision or rotate.
 
-Full contract: [`specs/service-auth.md`](https://github.com/bbthorson/antiphony/blob/master/specs/service-auth.md) and [`specs/tenant-onboarding.md`](https://github.com/bbthorson/antiphony/blob/master/specs/tenant-onboarding.md).
+Full contract: [`specs/service-auth.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/service-auth.md) and [`specs/tenant-onboarding.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/tenant-onboarding.md).
 
 | Variable | Purpose |
 |---|---|
@@ -66,7 +66,7 @@ Opt-in processing runs five stages over a post's audio: **transcribe** (Whisper 
 | `WORKERS_AI_ASSESS_MODEL` | Optional. Overrides the Clef model id used by `assess` (default `@cf/cloudflare/clef-flash`). |
 | `ELEVENLABS_API_KEY` | Enables the ElevenLabs providers — Scribe (transcription) and Voice Isolator (denoise). **Presence alone selects them**; there is no separate enable flag. Absent → `transcribe` falls to Workers AI if bound and `denoise` to RNNoise if a transcode backend is configured; otherwise each settles `skipped`. Store as a secret. |
 | `ELEVENLABS_STT_MODEL` | Optional. Overrides the default Scribe model id used for transcription. Not validated against a list of known ids — a typo reaches the provider and fails the stage — so the resolved value is logged on first use. |
-| `AUDIO_RENDITION` binding | On a Cloudflare Worker, the `containers` block and `AUDIO_RENDITION` Durable Object binding in `wrangler.jsonc` run the transcode backend ([`apps/audio-rendition`](https://github.com/bbthorson/antiphony/tree/master/apps/audio-rendition)) as a Cloudflare Container deployed with the Worker. `wrangler deploy` builds its image, so it needs Docker. It is used once `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `SYSTEM_AUTH_TOKEN` are set; until then `ANTIPHONY_RENDITION_SERVICE_URL` (below) is used. `/health` reports which in `rendition.backend`. |
+| `AUDIO_RENDITION` binding | On a Cloudflare Worker, the `containers` block and `AUDIO_RENDITION` Durable Object binding in `wrangler.jsonc` run the transcode backend ([`apps/audio-rendition`](https://github.com/phonicfactory/antiphony/tree/master/apps/audio-rendition)) as a Cloudflare Container deployed with the Worker. `wrangler deploy` builds its image, so it needs Docker. It is used once `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `SYSTEM_AUTH_TOKEN` are set; until then `ANTIPHONY_RENDITION_SERVICE_URL` (below) is used. `/health` reports which in `rendition.backend`. |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 S3 API credentials the container uses to write mp3 renditions. Passed into the container at start; the Worker itself still uses its `BLOBS` binding. Store the keys as secrets. |
 | `ANTIPHONY_RENDITION_SERVICE_URL` | Base URL of the transcode backend when it runs somewhere other than the container binding (any host that runs the image). Enables `trim`, `waveform` and the `rnnoise` denoiser, and lets `GET /api/v1/audio?format=mp3` build a rendition on a miss instead of 404ing. Absent (with no container binding) is a **supported state**: these stages resolve unavailable and settle `skipped`, and the audio proxy serves only renditions that already exist. Requires `SYSTEM_AUTH_TOKEN` — the service is system-authed, so a URL without a token is the same failure wearing a 401. |
 
@@ -169,7 +169,7 @@ With no queue binding and no `ANTIPHONY_PROCESSING_INLINE`, dispatch is a no-op 
 
 ## Deployment
 
-The hosted reference deploy at `api.antiphony.dev` runs on **Cloudflare Workers** against **Neon** and **R2**, configured by [`apps/core-api/wrangler.jsonc`](https://github.com/bbthorson/antiphony/blob/master/apps/core-api/wrangler.jsonc) and shipped by [`.github/workflows/deploy.yml`](https://github.com/bbthorson/antiphony/blob/master/.github/workflows/deploy.yml). See [`deploy/README.md`](https://github.com/bbthorson/antiphony/blob/master/deploy/README.md) for the one-time setup: the KV namespace and queues to create, the four Worker secrets, and the schema to apply.
+The hosted reference deploy at `api.antiphony.dev` runs on **Cloudflare Workers** against **Neon** and **R2**, configured by [`apps/core-api/wrangler.jsonc`](https://github.com/phonicfactory/antiphony/blob/master/apps/core-api/wrangler.jsonc) and shipped by [`.github/workflows/deploy.yml`](https://github.com/phonicfactory/antiphony/blob/master/.github/workflows/deploy.yml). See [`deploy/README.md`](https://github.com/phonicfactory/antiphony/blob/master/deploy/README.md) for the one-time setup: the KV namespace and queues to create, the four Worker secrets, and the schema to apply.
 
 The service layer is portable by construction — `packages/core` has zero backend imports and every backend touch goes through a port — so the reference deploy's choice of runtime is not a constraint on yours. What each target has to supply is a Postgres and a blob store behind the existing ports:
 

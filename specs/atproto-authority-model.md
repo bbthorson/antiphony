@@ -30,7 +30,7 @@ commits to keeping, and impossible to change after.
    and never re-resolves it on the request path. Any change to that document is a re-keying
    event: its canonical hash is committed next to the pin (`ANTIPHONY_APP_DID_DOC_HASHES`), the
    deploy gate fails until a changed hash is acknowledged in review, and the hourly cron reports
-   a change without failing closed ([#117](https://github.com/bbthorson/antiphony/issues/117)).
+   a change without failing closed ([#117](https://github.com/phonicfactory/antiphony/issues/117)).
 3. **Attribution stays out of the CID.** `authorId` (the app's opaque id for a person) and
    `authorDid` are stamped on a post outside its canonical record, so they can be filled in,
    corrected or severed later without rewriting anything.
@@ -102,7 +102,7 @@ only act was replying to a text.
 
 The app holds the mapping from its opaque ids to people. Vox Pop's `users` table holds the
 phone number and linked DID against a random uid, and only the uid ever reaches Antiphony.
-This is option 2 of [#121](https://github.com/bbthorson/antiphony/issues/121): "the app can
+This is option 2 of [#121](https://github.com/phonicfactory/antiphony/issues/121): "the app can
 leave with its corpus", no more. An export doesn't attribute itself, and an org that leaves Vox
 Pop takes its replies with opaque ids unless Vox Pop also hands over the map.
 
@@ -180,7 +180,7 @@ the tenants still on it. In Phase 3 Antiphony serves the space protocol's own sy
    is their character, in their own repo; a Vox Pop creator's is their authorship facet.
 2. **`did:web` fragility.** A lapsed domain or rebrand orphans the identity, and document drift
    is indistinguishable from a hijack. Drift detection turns that into a change a person must
-   acknowledge ([#117](https://github.com/bbthorson/antiphony/issues/117)), but it cannot tell a
+   acknowledge ([#117](https://github.com/phonicfactory/antiphony/issues/117)), but it cannot tell a
    hijack from a rotation — the acknowledging reviewer has to. Minted `did:plc` doesn't have the
    problem: its signed operation log says which key made a change.
 3. **Corpus concentration.** One DID can hold a whole corpus, so takedown or legal pressure

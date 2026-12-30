@@ -1,6 +1,6 @@
 # @antiphony/shared
 
-Shared types, Zod schemas, and request/response codecs for [Antiphony](https://github.com/bbthorson/antiphony) — open infrastructure and an AT Protocol lexicon for audio call-and-response.
+Shared types, Zod schemas, and request/response codecs for [Antiphony](https://github.com/phonicfactory/antiphony) — open infrastructure and an AT Protocol lexicon for audio call-and-response.
 
 This is the contract package: the same Zod schemas that validate the wire format in `apps/core-api`, mirror the `dev.antiphony.*` lexicons, and type any client built on the public API. If you're building against Antiphony, this is what you import.
 
@@ -43,7 +43,7 @@ The root re-exports everything below: every `types/*` module, the codecs, NSIDs,
 - **`dev.antiphony.audio.transcript`** — platform-enrichment transcript, lifted into the embed view at read time.
 - **`dev.antiphony.actor.profile`** — the portable actor-profile shape. Lexicon-only: the core never stores it; the calling app owns profile data.
 
-A stored post may also carry a **space placement** (`SpacePlacementSchema` in `types/spaces`: space type, space key and author segment), when it lives in an atproto space rather than flat. It is storage-layer, like `originAppId`: not in the lexicon, not in the record CID, and visible only through the post's `at://` URI. See [`specs/spaces.md`](https://github.com/bbthorson/antiphony/blob/master/specs/spaces.md).
+A stored post may also carry a **space placement** (`SpacePlacementSchema` in `types/spaces`: space type, space key and author segment), when it lives in an atproto space rather than flat. It is storage-layer, like `originAppId`: not in the lexicon, not in the record CID, and visible only through the post's `at://` URI. See [`specs/spaces.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/spaces.md).
 
 It also models what the API returns around those records: remote posts (`types/remote-posts`, audio whose record lives in another repo), tenant stats (`types/stats`), deletion (`types/deletion`), and the webhook events with `verifyWebhookSignature` for receivers (`types/webhooks`, [receiver guide](https://docs.antiphony.dev/build-your-own/overview/#verify-the-signature)).
 

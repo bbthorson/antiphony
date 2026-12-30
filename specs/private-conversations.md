@@ -1,6 +1,6 @@
 # Private conversations: two people carrying on from an answer
 
-**Status:** proposal, 2026-12-25 (updated 2026-12-29 with § 8 standing 1:1 voice spaces). Change A (§ 3.1, `space` filter on `dev.antiphony.audio.getRemoteThread`) is built in contract `0.12.10` (`@antiphony/client` `0.6.4`; legacy REST `/api/v1/remote-posts/thread` was already retired in favor of XRPC). Live Bluesky mainnet Spaces verification passed in PR #328, and Kinship's broker/watch generalization landed in `bbthorson/kinship` PR #8. Changes B–D are not built. Builds on [`spaces.md`](spaces.md),
+**Status:** proposal, 2026-12-25 (updated 2026-12-29 with § 8 standing 1:1 voice spaces). Change A (§ 3.1, `space` filter on `dev.antiphony.audio.getRemoteThread`) is built in contract `0.12.10` (`@antiphony/client` `0.6.4`; legacy REST `/api/v1/remote-posts/thread` was already retired in favor of XRPC). Live Bluesky mainnet Spaces verification passed in PR #328, and Kinship's broker/watch generalization landed in `phonicfactory/kinship` PR #8. Changes B–D are not built. Builds on [`spaces.md`](spaces.md),
 [`cross-repo-design.md`](cross-repo-design.md) § 3.2 and § 3.3, and
 [`audio-service-mode.md`](audio-service-mode.md).
 
@@ -185,7 +185,7 @@ at:space/{ownerDid}/{spaceType}/{skey}
 Either policy works on live Bluesky PDSes:
 
 - **`com.atproto.memberspace.policy`:** Direct member list of the pair on the owner's PDS (proven live on Bluesky mainnet in PR #328, 8/8 passing).
-- **`com.atproto.managedspace.policy`:** Point `managingApp` at Kinship's broker and register a `pair` policy (`app.kinship.broker.putSpacePolicy` with `{ kind: 'pair', spaceRef, peerDid, allowWrite }`), evaluated via `com.atproto.managedspace.checkAccess` (`bbthorson/kinship` PR #8, verified live on Bluesky mainnet for `checkAccess` in `kinship` PR #7).
+- **`com.atproto.managedspace.policy`:** Point `managingApp` at Kinship's broker and register a `pair` policy (`app.kinship.broker.putSpacePolicy` with `{ kind: 'pair', spaceRef, peerDid, allowWrite }`), evaluated via `com.atproto.managedspace.checkAccess` (`phonicfactory/kinship` PR #8, verified live on Bluesky mainnet for `checkAccess` in `kinship` PR #7).
 
 ### 8.3 Write, read, and zero-content vitality path (audio-service mode, Phase C)
 

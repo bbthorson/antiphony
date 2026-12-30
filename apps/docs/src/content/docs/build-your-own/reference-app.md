@@ -5,7 +5,7 @@ description: A read of apps/reference — a real, buildable consumer of Antiphon
 
 `apps/reference` (`@antiphony/reference`) is a small Vite + React SPA that drives the **entire** Antiphony loop against `apps/core-api` using `@antiphony/client`, `@antiphony/capture-kit`, and `@antiphony/shared`. It is deliberately **unbranded** — the point is to prove the *protocol* is usable by a client that carries no product's design language.
 
-The source is in [`apps/reference/`](https://github.com/bbthorson/antiphony/tree/master/apps/reference); this page walks the parts that matter.
+The source is in [`apps/reference/`](https://github.com/phonicfactory/antiphony/tree/master/apps/reference); this page walks the parts that matter.
 
 ## The whole loop in three XRPC calls
 

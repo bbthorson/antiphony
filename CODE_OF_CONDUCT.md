@@ -62,7 +62,7 @@ Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement — in this
 project, the maintainer, [@bbthorson](https://github.com/bbthorson). Report
 privately through the repository's private reporting form at
-<https://github.com/bbthorson/antiphony/security/advisories/new> (state in the
+<https://github.com/phonicfactory/antiphony/security/advisories/new> (state in the
 title that it is a Code of Conduct report), or by contacting
 [@bbthorson](https://github.com/bbthorson) directly on GitHub.
 

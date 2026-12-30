@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const GITHUB_LEXICON_BASE = 'https://github.com/bbthorson/antiphony/blob/master/lexicons';
+const GITHUB_LEXICON_BASE = 'https://github.com/phonicfactory/antiphony/blob/master/lexicons';
 
 export type LexiconKind = 'record' | 'query' | 'procedure' | 'embed' | 'defs';
 

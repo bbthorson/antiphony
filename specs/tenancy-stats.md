@@ -6,7 +6,7 @@ query that answers corpus-level questions about the calling tenancy's own posts,
 `dev.antiphony.tenant.getStats` is the contract, `GET /xrpc/dev.antiphony.tenant.getStats` is the
 primary surface, and `GET /api/v1/stats` is a REST twin over the same service method. Originates
 from a Vox Pop proposal written against the deployed surface (`specs/admin-dashboard.md`
-§ 6.5–6.6 in `bbthorson/vox-pop`); this document is the Antiphony-side decision, and it
+§ 6.5–6.6 in `phonicfactory/vox-pop`); this document is the Antiphony-side decision, and it
 **diverges from that proposal in four places**, listed in § 9. The proposal and the first
 version of this spec were written for Firestore; § 4 describes what was built on Postgres, and
 § 9 records the one addition made on the way (`remotePosts`).

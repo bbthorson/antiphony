@@ -7,7 +7,7 @@ discussions, or pull requests.**
 
 Report them privately through GitHub's private vulnerability reporting:
 
-**<https://github.com/bbthorson/antiphony/security/advisories/new>**
+**<https://github.com/phonicfactory/antiphony/security/advisories/new>**
 
 Include what you can of:
 

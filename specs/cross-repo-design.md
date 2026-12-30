@@ -47,7 +47,7 @@ second, as long as the first still works.
 | Audio posts, blobs, enrichment, URIs, signed playback | Antiphony | Headless. Never sees a phone number, a session, an org or a campaign. |
 | Space protocol plumbing: URIs, policies, credentials, sync | Antiphony | Built on `@atproto/space` and `@atproto/syntax` (`spaces.md`). |
 | Who may hear what | Each app | Through the `managing-app` policy. Antiphony asks; it never decides. |
-| End-user sign-in (AT Proto OAuth, SMS OTP) | Each app | `@bbthorson/atproto-cf-auth`, Vox Pop's phone layer. Antiphony stays headless. |
+| End-user sign-in (AT Proto OAuth, SMS OTP) | Each app | `@phonicfactory/atproto-cf-auth`, Vox Pop's phone layer. Antiphony stays headless. |
 | App records (Vox Pop CRM and orgs; Bardcast seats, actions, chapters) | Each app | Bardcast's character records go in the player's own repo (`atproto-authority-model.md` D6). |
 
 This matches the existing specs. The changes below are about the seams between the rows.
@@ -323,7 +323,7 @@ extras (invites, spaces as members, `read_self`).
 | **Tenant DID tooling** | Vox Pop: `scripts/generate-app-did-key.mjs`, `check-app-did-key.mjs`, `infra/did-web/`. Bardcast needs the same before it's a tenant in production. | A CLI or template in this repo, beside `tenant-onboarding.md`, that also writes the `#atproto_space` key (§4.3 step 2). |
 | ~~**`@antiphony/shared` 0.9.0**~~ | Published 2026-10-11, with the space schemas. Bardcast can drop its copies. | Done. |
 
-**Stays in the apps:** AT Proto OAuth (`@bbthorson/atproto-cf-auth`), SMS verification and the
+**Stays in the apps:** AT Proto OAuth (`@phonicfactory/atproto-cf-auth`), SMS verification and the
 phone ↔ user mapping, orgs and campaigns, the decision inside `checkAccess`, and app data
 (CRM, sentiment, seats). `@antiphony/capture-kit` is already shared by both apps.
 
