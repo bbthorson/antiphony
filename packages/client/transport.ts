@@ -51,7 +51,9 @@ export function buildUrl(
     nsid: string,
     params?: Record<string, string | number | string[] | undefined>,
 ): string {
-    const root = baseUrl.replace(/\/+$/, '');
+    let end = baseUrl.length;
+    while (end > 0 && baseUrl.charCodeAt(end - 1) === 47 /* '/' */) end--;
+    const root = baseUrl.slice(0, end);
     const url = new URL(`${root}/xrpc/${nsid}`);
     if (params) {
         for (const [key, value] of Object.entries(params)) {
