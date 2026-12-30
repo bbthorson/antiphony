@@ -1,3 +1,7 @@
+// Loaded first on purpose: since hono 5.0.6 `hono/secure-headers` augments
+// `ContextVariableMap` in another module, and TypeScript only merges ours with it
+// when that augmentation is seen before the `declare module 'hono'` below.
+import type {} from 'hono/secure-headers';
 import type { MiddlewareHandler } from 'hono';
 import { correlationId } from '../lib/logger.js';
 
