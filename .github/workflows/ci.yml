@@ -79,27 +79,22 @@ jobs:
       # That is load-bearing for the typecheck below, not incidental: every
       # export of @phonicfactory/antiphony-shared resolves into its dist/, and apps/reference
       # imports those subpaths directly, so a tree without dist/ cannot be
-      # typechecked. Don't drop `prepare` without reordering these steps.
+      # typechecked. Don't drop `prepare` without reordering `verify`.
       - run: npm ci
 
-      - run: npm run typecheck
-
-      - run: npm run lint
-
-      # Dead code, unused exports, unlisted binaries and undeclared
-      # dependencies. This was a periodic sweep rather than a gate until now,
-      # and `knip.jsonc` carried the reasoning for that — but on master it had
-      # been exiting 1 with nothing watching, which is a check in the worst of
-      # both states: red, and load-bearing on nobody noticing. The findings it
-      # was sitting on were real; among them `apps/core-api`'s knip entry still
-      # naming `src/native.ts`, deleted with Firebase in 1b023cd, and the
-      # `npx wrangler deploy` in deploy-docs.yml running on a binary no
-      # manifest at the repo root declared.
+      # Every core check, in the order package.json's `verify` lists them. Add or
+      # change a check THERE, never here: the same command runs on a laptop and
+      # on any other CI. (phonicfactory/.github, FACTORY.md § 2)
       #
-      # It goes after `lint` because it is the same family of check — static,
-      # needs no secrets and no network — and because it needs the install
-      # above: every `@phonicfactory/antiphony-shared` export resolves into dist/, which the
-      # package's `prepare` script builds during `npm ci`.
+      # What is easy to undo by accident:
+      #   - `knip` is a gate, not a periodic sweep. While it was a sweep, master
+      #     exited 1 with nobody noticing, and its findings were real.
+      #   - `check:worker-bundle` fails if a Node-only dependency reaches the
+      #     Worker. tsc, the tests and `wrangler deploy` all accept one, and the
+      #     Worker then dies on its first request; firebase-admin did that here.
+      #     It is a `--dry-run`, so it needs no Cloudflare credentials.
+      #   - The docs build gates `deploy-docs.yml`. All three deploy workflows
+      #     chain off this one, so a failure here stops every one of them.
       #
       # ⚠️ THE JOB `name:` ABOVE IS THE REQUIRED STATUS CHECK ON MASTER
       # (ruleset 22653844), AND GITHUB MATCHES REQUIRED CHECKS BY NAME. A
@@ -108,30 +103,13 @@ jobs:
       # the top of this file describes. So renaming this job is a TWO-PART
       # change: edit `name:` here and update the ruleset's
       # `required_status_checks` context in the same operation, or the repo
-      # locks itself. That is how `knip` got into the name — it was added to
-      # the steps first, with the name deliberately left alone, and the rename
-      # was done separately once the ruleset could move with it.
+      # locks itself.
       #
       # Note what does NOT follow the job name: all three deploy workflows
       # trigger on `workflow_run: workflows: [CI]`, which is the WORKFLOW name
       # at the top of this file, not this job's. Renaming the job leaves them
       # alone; renaming the workflow would break all three.
-      - run: npm run knip
-
-      - run: npm run test
-
-      # Builds @phonicfactory/antiphony-shared, @phonicfactory/antiphony-client, @phonicfactory/antiphony-capture-kit,
-      # @antiphony/core, @antiphony/audio-rendition, and @antiphony/reference.
-      - run: npm run build
-
-      # Bundles the Workers entry and fails if a Node-only dependency is in it.
-      # Nothing above catches that: `tsc` is happy, the tests are happy, and
-      # `wrangler deploy` bundles a CommonJS SDK with native transitive deps
-      # without complaint, then ships a Worker that dies on its first request.
-      # That is not hypothetical — it is what firebase-admin did here, and the
-      # denylist in the script still names it. Needs no Cloudflare credentials —
-      # it is `--dry-run` — which is what makes it safe to run on a PR.
-      - run: npm run check:worker-bundle -w @antiphony/core-api
+      - run: npm run verify
 
       # audio-rendition is the one deployable that is a container, and the image
       # is where its real preconditions live — none of which anything above
@@ -158,17 +136,8 @@ jobs:
           cache-from: type=gha,scope=audio-rendition
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=audio-rendition' || '' }}
 
-      # The docs site ships from `deploy-docs.yml`, which CHAINS off this
-      # workflow rather than running in Cloudflare's dashboard — so this step is
-      # the gate on it, not merely an early warning.
-      #
-      # All three deploy workflows are downstream of this one. A failure here
-      # stops every one of them, which is the property the `workflow_run`
-      # trigger buys and `push` did not.
-      - run: npm run build -w @antiphony/docs
-
   # Bookkeeping kept OUT of the `verify` job on purpose: that job's name is the
-  # required status check (see the note above `knip`), and this check is push-only
+  # required status check (see the note above `npm run verify`), and this check is push-only
   # on master rather than a PR merge gate.
   contract:
     name: contract version · release tags
