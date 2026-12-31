@@ -41,6 +41,10 @@ updates:
       schedule:
           interval: weekly
           day: monday
+      # Wait a week, so a broken or hijacked release is usually caught first.
+      # Security fixes don't wait.
+      cooldown:
+          default-days: 7
       # One PR for all of them: five workflow files share the same four
       # actions, so per-action PRs would each touch most of
       # `.github/workflows/` and conflict with each other on rebase.
@@ -73,10 +77,18 @@ updates:
       schedule:
           interval: weekly
           day: monday
+      # Wait a week, so a broken or hijacked release is usually caught first.
+      # Security fixes don't wait.
+      cooldown:
+          default-days: 7
       # A solo repo cannot read 30 dependency PRs a week. Grouping by intent
       # keeps it near three: the routine patch sweep, dev tooling, and anything
       # major that wants reading on its own.
       groups:
+          security:
+              applies-to: security-updates
+              patterns:
+                  - '*'
           atproto:
               applies-to: version-updates
               patterns:
@@ -114,6 +126,10 @@ updates:
           - dependency-name: '@types/node'
             update-types:
                 - version-update:semver-major
+          # Raised across every repo together, once Astro's checker supports 7.
+          - dependency-name: 'typescript'
+            update-types:
+                - version-update:semver-major
 
     # ── Docker (audio-rendition base image) ──────────────────────────────────
     - package-ecosystem: docker
@@ -121,6 +137,10 @@ updates:
       schedule:
           interval: weekly
           day: monday
+      # Wait a week, so a broken or hijacked release is usually caught first.
+      # Security fixes don't wait.
+      cooldown:
+          default-days: 7
       commit-message:
           prefix: 'ci'
       labels:
