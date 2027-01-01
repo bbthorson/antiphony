@@ -70,7 +70,9 @@ export function useAudioPlayer(options: UseAudioPlayerOptions) {
             // buffered; keep the caller's hint in that case rather than
             // rendering "Infinity:NaN".
             if (Number.isFinite(audio.duration)) setDurationMs(Math.round(audio.duration * 1000));
-            setStatus('paused');
+            // `play()` can be called before the metadata arrives, and then it's
+            // already playing.
+            setStatus(audio.paused ? 'paused' : 'playing');
         };
         const onTimeUpdate = () => setCurrentTimeMs(Math.round(audio.currentTime * 1000));
         const onPlay = () => setStatus('playing');

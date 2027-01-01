@@ -71,13 +71,26 @@ export const AudioEmbedSchema = z.object({
 });
 export type AudioEmbed = z.infer<typeof AudioEmbedSchema>;
 
+/** One time-coded word inside a transcript segment. */
+export const TranscriptWordSchema = z.object({
+    startMs: z.number().int().min(0),
+    endMs: z.number().int().min(0),
+    text: z.string(),
+}).refine((w) => w.endMs >= w.startMs, {
+    message: 'endMs must be >= startMs',
+    path: ['endMs'],
+});
+export type TranscriptWord = z.infer<typeof TranscriptWordSchema>;
+
 /**
  * One time-coded transcript segment (the audio analogue of a WebVTT cue).
+ * `words` is present only when the provider timed each word.
  */
 export const TranscriptSegmentSchema = z.object({
     startMs: z.number().int().min(0),
     endMs: z.number().int().min(0),
     text: z.string(),
+    words: z.array(TranscriptWordSchema).optional(),
 }).refine((s) => s.endMs >= s.startMs, {
     message: 'endMs must be >= startMs',
     path: ['endMs'],

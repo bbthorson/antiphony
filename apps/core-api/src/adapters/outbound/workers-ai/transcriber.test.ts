@@ -146,6 +146,33 @@ describe('toSegments', () => {
             { startMs: 0, endMs: 0, text: 'bad numbers' },
         ]);
     });
+
+    it('carries word timings, leaving out words without one', () => {
+        expect(
+            toSegments([
+                {
+                    start: 0,
+                    end: 1,
+                    text: ' Hello there.',
+                    words: [
+                        { word: ' Hello', start: 0, end: 0.42 },
+                        { word: ' um' },
+                        { word: ' there.', start: 0.6, end: 1 },
+                    ],
+                },
+            ]),
+        ).toEqual([
+            {
+                startMs: 0,
+                endMs: 1000,
+                text: 'Hello there.',
+                words: [
+                    { startMs: 0, endMs: 420, text: 'Hello' },
+                    { startMs: 600, endMs: 1000, text: 'there.' },
+                ],
+            },
+        ]);
+    });
 });
 
 describe('bytesToBase64', () => {
