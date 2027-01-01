@@ -188,6 +188,24 @@ export interface UseAudioRecorderOptions {
      * it again when the page is visible and the take is still running.
      */
     wakeLock?: boolean;
+    /**
+     * Called with each piece of encoded audio as MediaRecorder hands it over
+     * (every `timesliceMs`), with its position in the take, from 0.
+     *
+     * For saving a take as it is recorded, so a crashed tab or a dead battery
+     * costs at most one chunk. Joined in order, the chunks are the same bytes
+     * as `recording.blob`; only the first holds the container's header, so one
+     * of the others alone can't be played. The last chunk arrives before
+     * `status` becomes `recorded`. The hook doesn't wait for a save, and an
+     * exception thrown here is ignored: a full disk must not end the take.
+     */
+    onChunk?: (chunk: Blob, index: number) => void;
+    /**
+     * Target bitrate, passed to MediaRecorder. Omit for the browser's default,
+     * which differs a lot between browsers and decides how long a take fits
+     * under an upload limit. A target, not a guarantee.
+     */
+    audioBitsPerSecond?: number;
 }
 
 export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
@@ -198,6 +216,8 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         analyser: wantAnalyser = false,
         fftSize = 256,
         wakeLock: wantWakeLock = true,
+        onChunk,
+        audioBitsPerSecond,
     } = options;
 
     const [status, setStatus] = useState<RecorderStatus>('idle');
@@ -247,6 +267,12 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
     useEffect(() => {
         maxDurationRef.current = maxDurationMs;
     }, [maxDurationMs]);
+
+    /** Read per chunk, for the same reason as the cap: callers pass inline functions. */
+    const onChunkRef = useRef(onChunk);
+    useEffect(() => {
+        onChunkRef.current = onChunk;
+    }, [onChunk]);
 
     const releaseWakeLock = useCallback(() => {
         const sentinel = wakeLockRef.current;
@@ -382,7 +408,10 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
             }
             streamRef.current = stream;
             const mimeType = pickMimeType();
-            const recorder = new MediaRecorder(stream, { mimeType });
+            const recorder = new MediaRecorder(stream, {
+                mimeType,
+                ...(audioBitsPerSecond !== undefined ? { audioBitsPerSecond } : {}),
+            });
             chunksRef.current = [];
             interruptionRef.current = null;
             endedAtRef.current = null;
@@ -403,7 +432,14 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
             }
 
             recorder.ondataavailable = (e) => {
-                if (e.data.size > 0) chunksRef.current.push(e.data);
+                if (e.data.size > 0) {
+                    const index = chunksRef.current.push(e.data) - 1;
+                    try {
+                        onChunkRef.current?.(e.data, index);
+                    } catch {
+                        // The caller's problem; the chunk is still in the take.
+                    }
+                }
                 // A chunk arrives every `timesliceMs` even in a hidden tab,
                 // where the interval above may be asleep.
                 if (recorderRef.current === recorder) checkCap();
@@ -511,7 +547,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
             setErrorKind(classifyError(e));
             setStatus('error');
         }
-    }, [stopTracks, finish, checkCap, acquireWakeLock, wantAnalyser, fftSize, timesliceMs]);
+    }, [stopTracks, finish, checkCap, acquireWakeLock, wantAnalyser, fftSize, timesliceMs, audioBitsPerSecond]);
 
     const reset = useCallback(() => {
         if (recording) URL.revokeObjectURL(recording.previewUrl);

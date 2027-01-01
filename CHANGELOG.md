@@ -8,6 +8,18 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.12] — 2027-01-01
+
+### Added
+
+- **Word timings in transcripts.** A `dev.antiphony.audio.transcript#segment` may carry `words`, an
+  array of `{ startMs, endMs, text }` (`#word`), wherever a transcript is served. Both transcribers
+  fill it in: Whisper on Workers AI and ElevenLabs Scribe already reported words, and the adapters
+  dropped them. It is absent when a provider gives no word timings, and on transcripts made before
+  this version until the post is reprocessed. `text` stays each segment's canonical text.
+
+Additive, so patch. Carried by `@phonicfactory/antiphony-shared` `0.20.4`.
+
 ## [0.12.11] — 2026-12-29
 
 ### Added

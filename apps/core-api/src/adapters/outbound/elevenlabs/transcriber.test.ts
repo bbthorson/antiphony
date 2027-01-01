@@ -18,7 +18,12 @@ const spacing = (start: number, end: number) => ({ text: ' ', start, end, type: 
 describe('groupIntoSegments', () => {
     it('converts seconds to integer milliseconds', () => {
         const [seg] = groupIntoSegments([word('Hi.', 1.25, 1.8)]);
-        expect(seg).toEqual({ startMs: 1250, endMs: 1800, text: 'Hi.' });
+        expect(seg).toEqual({
+            startMs: 1250,
+            endMs: 1800,
+            text: 'Hi.',
+            words: [{ startMs: 1250, endMs: 1800, text: 'Hi.' }],
+        });
     });
 
     it('groups words into one segment per sentence', () => {
@@ -30,9 +35,31 @@ describe('groupIntoSegments', () => {
             word('Bye.', 1.1, 1.5),
         ]);
         expect(segments).toEqual([
-            { startMs: 0, endMs: 1000, text: 'Hello there.' },
-            { startMs: 1100, endMs: 1500, text: 'Bye.' },
+            {
+                startMs: 0,
+                endMs: 1000,
+                text: 'Hello there.',
+                words: [
+                    { startMs: 0, endMs: 500, text: 'Hello' },
+                    { startMs: 600, endMs: 1000, text: 'there.' },
+                ],
+            },
+            {
+                startMs: 1100,
+                endMs: 1500,
+                text: 'Bye.',
+                words: [{ startMs: 1100, endMs: 1500, text: 'Bye.' }],
+            },
         ]);
+    });
+
+    it('keeps audio events in the text but not among the words', () => {
+        const [seg] = groupIntoSegments([
+            word('Ha.', 0, 0.4),
+            { text: '(laughs)', start: 0.5, end: 1, type: 'audio_event' },
+        ].reverse());
+        expect(seg?.text).toBe('(laughs)Ha.');
+        expect(seg?.words).toEqual([{ startMs: 0, endMs: 400, text: 'Ha.' }]);
     });
 
     it('does not start a segment on a spacing entry', () => {

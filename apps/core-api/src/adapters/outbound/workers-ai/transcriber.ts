@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { TranscriberPort, TranscriptionInput, TranscriptionResult } from '@antiphony/core/ports/transcription';
-import type { TranscriptSegment } from 'shared/types/audio';
+import type { TranscriptSegment, TranscriptWord } from 'shared/types/audio';
 import { logger } from '../../../lib/logger.js';
 import { normalizeLang } from '../elevenlabs/transcriber.js';
 import { workersAi } from './binding.js';
@@ -25,6 +25,12 @@ const DEFAULT_MODEL = '@cf/openai/whisper-large-v3-turbo';
 /** `<VENDOR>_<CAPABILITY>_MODEL`, per `specs/provider-selection.md`. */
 const MODEL_VAR = 'WORKERS_AI_STT_MODEL';
 
+const WhisperWordSchema = z.object({
+    word: z.string().optional(),
+    start: z.number().optional(),
+    end: z.number().optional(),
+});
+
 /**
  * Only the fields we read. Everything optional and non-strict: a model that
  * drops `segments` should still yield its `text`, and one that adds fields
@@ -38,6 +44,7 @@ const WhisperOutputSchema = z.object({
                 start: z.number().optional(),
                 end: z.number().optional(),
                 text: z.string().optional(),
+                words: z.array(WhisperWordSchema).optional(),
             }),
         )
         .optional(),
@@ -143,16 +150,39 @@ export function buildInitialPrompt(hints: readonly string[] | undefined): string
 
 /** Exported for tests. Whisper reports seconds; the schema is integer ms. */
 export function toSegments(
-    raw: ReadonlyArray<{ start?: number; end?: number; text?: string }>,
+    raw: ReadonlyArray<{
+        start?: number;
+        end?: number;
+        text?: string;
+        words?: ReadonlyArray<z.infer<typeof WhisperWordSchema>>;
+    }>,
 ): TranscriptSegment[] {
     const segments: TranscriptSegment[] = [];
     for (const seg of raw) {
         const text = seg.text?.trim();
         if (!text) continue;
         const startMs = toMs(seg.start);
-        segments.push({ startMs, endMs: Math.max(toMs(seg.end), startMs), text });
+        const words = toWords(seg.words ?? []);
+        segments.push({
+            startMs,
+            endMs: Math.max(toMs(seg.end), startMs),
+            text,
+            ...(words.length > 0 ? { words } : {}),
+        });
     }
     return segments;
+}
+
+/** Whisper's timed words. One with no timing is left out rather than put at 0 ms. */
+function toWords(raw: ReadonlyArray<z.infer<typeof WhisperWordSchema>>): TranscriptWord[] {
+    const words: TranscriptWord[] = [];
+    for (const word of raw) {
+        const text = word.word?.trim();
+        if (!text || word.start === undefined || word.end === undefined) continue;
+        const startMs = toMs(word.start);
+        words.push({ startMs, endMs: Math.max(toMs(word.end), startMs), text });
+    }
+    return words;
 }
 
 function toMs(seconds: number | undefined): number {

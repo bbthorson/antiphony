@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { TranscriberPort, TranscriptionInput, TranscriptionResult } from '@antiphony/core/ports/transcription';
-import type { TranscriptSegment } from 'shared/types/audio';
+import type { TranscriptSegment, TranscriptWord } from 'shared/types/audio';
 import { audioFile, postForm, resolveModel } from './client.js';
 
 /**
@@ -119,6 +119,18 @@ export function elevenLabsTranscriber(modelOverride?: string): TranscriberPort {
 }
 
 /**
+ * One timed word, or null for an entry that is not speech (`audio_event`, like
+ * "(laughs)") or has no usable timing: a word at 0 ms because its start was
+ * missing would be a wrong timing, not an absent one.
+ */
+function toWord(word: ScribeWord): TranscriptWord | null {
+    const text = word.text?.trim();
+    if (!text || word.type === 'audio_event' || word.start === undefined || word.end === undefined) return null;
+    const startMs = toMs(word.start);
+    return { startMs, endMs: Math.max(toMs(word.end), startMs), text };
+}
+
+/**
  * Group Scribe's word list into sentence-shaped segments.
  *
  * Exported for tests — this is the part of the adapter with real logic, and it
@@ -126,7 +138,7 @@ export function elevenLabsTranscriber(modelOverride?: string): TranscriberPort {
  */
 export function groupIntoSegments(words: ScribeWord[]): TranscriptSegment[] {
     const segments: TranscriptSegment[] = [];
-    let current: { startMs: number; endMs: number; parts: string[] } | null = null;
+    let current: { startMs: number; endMs: number; parts: string[]; words: TranscriptWord[] } | null = null;
 
     const flush = () => {
         if (!current) return;
@@ -139,6 +151,7 @@ export function groupIntoSegments(words: ScribeWord[]): TranscriptSegment[] {
                 startMs: current.startMs,
                 endMs: Math.max(current.endMs, current.startMs),
                 text,
+                ...(current.words.length > 0 ? { words: current.words } : {}),
             });
         }
         current = null;
@@ -154,13 +167,15 @@ export function groupIntoSegments(words: ScribeWord[]): TranscriptSegment[] {
 
         if (!current) {
             if (isSpacing) continue;
-            current = { startMs: toMs(word.start), endMs: toMs(word.end), parts: [raw] };
+            current = { startMs: toMs(word.start), endMs: toMs(word.end), parts: [raw], words: [] };
         } else {
             current.parts.push(raw);
             current.endMs = Math.max(current.endMs, toMs(word.end));
         }
 
         if (isSpacing) continue;
+        const timed = toWord(word);
+        if (timed) current.words.push(timed);
         const overlong = current.endMs - current.startMs >= MAX_SEGMENT_MS;
         if (SENTENCE_END.test(raw.trim()) || overlong) flush();
     }

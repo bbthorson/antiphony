@@ -436,6 +436,58 @@ describe('useAudioRecorder — chunking', () => {
         // Two timeslice chunks plus the flush on stop, five bytes each.
         expect(result.current.recording?.blob.size).toBe(15);
     });
+
+    it('hands over every chunk in order, the last one before the take is recorded', async () => {
+        stubMediaStack();
+        const seen: [number, number, string][] = [];
+        const { result } = renderHook(() => {
+            const recorderState = useAudioRecorder({
+                onChunk: (chunk, index) => seen.push([index, chunk.size, recorderState.status]),
+            });
+            return recorderState;
+        });
+
+        await act(async () => {
+            await result.current.start();
+        });
+        act(() => recorder().chunk());
+        act(() => result.current.stop());
+
+        await waitFor(() => expect(result.current.status).toBe('recorded'));
+        expect(seen).toEqual([
+            [0, 5, 'recording'],
+            [1, 5, 'recording'],
+        ]);
+    });
+
+    it('keeps the take when onChunk throws', async () => {
+        stubMediaStack();
+        const { result } = renderHook(() =>
+            useAudioRecorder({
+                onChunk: () => {
+                    throw new Error('disk full');
+                },
+            }),
+        );
+
+        await act(async () => {
+            await result.current.start();
+        });
+        act(() => recorder().chunk());
+        act(() => result.current.stop());
+
+        await waitFor(() => expect(result.current.status).toBe('recorded'));
+        expect(result.current.recording?.blob.size).toBe(10);
+    });
+
+    it('passes a target bitrate to MediaRecorder only when asked', async () => {
+        stubMediaStack();
+        const { result } = renderHook(() => useAudioRecorder({ audioBitsPerSecond: 64_000 }));
+        await act(async () => {
+            await result.current.start();
+        });
+        expect(recorder().options).toEqual({ mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 64_000 });
+    });
 });
 
 describe('useAudioRecorder — maxDurationMs without timers', () => {

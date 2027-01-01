@@ -70,6 +70,20 @@ function Recorder({ onDone }: { onDone: (blob: Blob) => void }) {
 
 `mimeType` is the *clean* type (`audio/webm`, not `audio/webm;codecs=opus`), which is what the upload allowlist matches on.
 
+### Saving a take as it happens
+
+Until you stop, a take exists only in memory. Pass `onChunk` to keep it somewhere safer, such as IndexedDB, as it's recorded:
+
+```tsx
+useAudioRecorder({
+  onChunk: (chunk, index) => void saveChunk(takeId, index, chunk),
+});
+```
+
+You get a chunk every `timesliceMs` (default 1000) and a last one on stop, before `status` becomes `recorded`. Joined in order they're the same bytes as `recording.blob`, so after a crash you can rebuild the take with `new Blob(chunks, { type })`. Only the first chunk holds the container's header, so the others can't be played alone. The hook doesn't wait for your save, and an exception in `onChunk` doesn't end the take.
+
+Browsers choose very different bitrates. Pass `audioBitsPerSecond` if you need a long take to fit under an upload limit.
+
 ### When the page loses focus
 
 Takes get interrupted more often than a demo suggests. A phone auto-locks partway through a reply, a tab gets switched, a call comes in, a headset drops. The hook handles each of these itself.

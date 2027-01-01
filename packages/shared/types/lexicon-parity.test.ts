@@ -20,6 +20,7 @@ import {
     TimedTranscriptSchema,
     TranscriptEnrichmentRecordSchema,
     TranscriptSegmentSchema,
+    TranscriptWordSchema,
     ViewerStateSchema,
 } from './audio';
 import { ProcessingClassesSchema, ProcessingRequestSchema, ProcessingViewSchema } from './processing';
@@ -381,6 +382,7 @@ const CASES: ParityCase[] = [
     },
     { lexicon: 'dev.antiphony.audio.transcript#timedTranscript', schema: TimedTranscriptSchema },
     { lexicon: 'dev.antiphony.audio.transcript#segment', schema: TranscriptSegmentSchema },
+    { lexicon: 'dev.antiphony.audio.transcript#word', schema: TranscriptWordSchema },
     {
         lexicon: 'dev.antiphony.audio.assessment#main',
         schema: AssessmentEnrichmentRecordSchema,

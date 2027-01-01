@@ -64,7 +64,22 @@
             "properties": {
                 "startMs": { "type": "integer", "minimum": 0, "description": "Segment start offset, milliseconds." },
                 "endMs": { "type": "integer", "minimum": 0, "description": "Segment end offset, milliseconds." },
-                "text": { "type": "string", "description": "Transcribed text for this segment." }
+                "text": { "type": "string", "description": "Transcribed text for this segment." },
+                "words": {
+                    "type": "array",
+                    "items": { "type": "ref", "ref": "#word" },
+                    "description": "Time-ordered words of this segment. Present only when the provider timed each word; `text` stays the segment's canonical text."
+                }
+            }
+        },
+        "word": {
+            "type": "object",
+            "description": "One time-coded word, with any punctuation attached to it.",
+            "required": ["startMs", "endMs", "text"],
+            "properties": {
+                "startMs": { "type": "integer", "minimum": 0, "description": "Word start offset, milliseconds." },
+                "endMs": { "type": "integer", "minimum": 0, "description": "Word end offset, milliseconds." },
+                "text": { "type": "string", "description": "The word as transcribed." }
             }
         }
     }
