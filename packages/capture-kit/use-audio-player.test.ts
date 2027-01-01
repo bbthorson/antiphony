@@ -115,6 +115,15 @@ describe('useAudioPlayer', () => {
         expect(result.current.status).toBe('paused');
     });
 
+    it('stays playing when metadata arrives after play was called', async () => {
+        const { result } = renderHook(() => useAudioPlayer({ url: 'a.webm' }));
+        await act(async () => {
+            await result.current.play();
+        });
+        act(() => audio.emit('loadedmetadata'));
+        expect(result.current.status).toBe('playing');
+    });
+
     it('surfaces a blocked autoplay as an error instead of an unhandled rejection', async () => {
         audio.play = vi.fn().mockRejectedValue(new Error('NotAllowedError'));
         const { result } = renderHook(() => useAudioPlayer({ url: 'https://cdn.test/a.webm' }));
