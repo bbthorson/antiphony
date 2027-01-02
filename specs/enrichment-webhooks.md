@@ -121,6 +121,8 @@ Outbound delivery uses `redirect: 'manual'` so signed payloads are never reposte
 
 ## Receiving
 
+**Receivers should call `receiveWebhook`** (`packages/shared/utils/receive-webhook.ts`, 2027-01-02) rather than put the pieces below together themselves. It fetches and caches the key for a configured Antiphony DID, verifies, checks `originAppId` and the age of `occurredAt`, tells an unknown event type from a malformed one, and returns the HTTP status to answer with. What an app does with an event stays in the app.
+
 The payload shapes and the signature check are published in `@phonicfactory/antiphony-shared`, so a receiver does not re-derive them from this page:
 
 - `WebhookEventSchema` (and one schema per event type) in `packages/shared/types/webhooks.ts` is the body exactly as the notifier sends it, discriminated on `type`. The schemas ignore unknown keys, so a field added later does not break a receiver, and a receiver should acknowledge an unknown `type` rather than fail on it: new event types are additive. `WEBHOOK_EVENT_TYPES` lists the types a given release knows.

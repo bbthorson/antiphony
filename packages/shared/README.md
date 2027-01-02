@@ -32,7 +32,7 @@ The root re-exports everything below: every `types/*` module, the codecs, NSIDs,
 | `@phonicfactory/antiphony-shared/api-codecs` | Request/response Zod codecs for the REST surface. |
 | `@phonicfactory/antiphony-shared/nsid` | The `dev.antiphony.*` NSID constants. |
 | `@phonicfactory/antiphony-shared/errors` | Shared error types and helpers. |
-| `@phonicfactory/antiphony-shared/utils` | Pure shared utilities (projection/date/sanitization helpers) and `verifyWebhookSignature`. |
+| `@phonicfactory/antiphony-shared/utils` | Pure shared utilities (projection/date/sanitization helpers), and `receiveWebhook` and `verifyWebhookSignature` for webhook receivers. |
 | `@phonicfactory/antiphony-shared/observability` | Logging/error-reporting helpers (`./observability/report-error` for just the reporter). |
 | `@phonicfactory/antiphony-shared/types/*` | Individual type modules: `audio`, `blob`, `deletion`, `dids`, `processing`, `records`, `remote-posts`, `spaces`, `stats`, `url`, `webhooks`. |
 
@@ -45,7 +45,7 @@ The root re-exports everything below: every `types/*` module, the codecs, NSIDs,
 
 A stored post may also carry a **space placement** (`SpacePlacementSchema` in `types/spaces`: space type, space key and author segment), when it lives in an atproto space rather than flat. It is storage-layer, like `originAppId`: not in the lexicon, not in the record CID, and visible only through the post's `at://` URI. See [`specs/spaces.md`](https://github.com/phonicfactory/antiphony/blob/master/specs/spaces.md).
 
-It also models what the API returns around those records: remote posts (`types/remote-posts`, audio whose record lives in another repo), tenant stats (`types/stats`), deletion (`types/deletion`), and the webhook events with `verifyWebhookSignature` for receivers (`types/webhooks`, [receiver guide](https://docs.antiphony.dev/build-your-own/overview/#verify-the-signature)).
+It also models what the API returns around those records: remote posts (`types/remote-posts`, audio whose record lives in another repo), tenant stats (`types/stats`), deletion (`types/deletion`), and the webhook events with `receiveWebhook` for receivers (`types/webhooks`, [receiver guide](https://docs.antiphony.dev/build-your-own/overview/#verify-the-signature)).
 
 See the [lexicon reference](https://docs.antiphony.dev/lexicons/overview/) for the full contract.
 
