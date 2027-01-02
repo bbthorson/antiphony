@@ -128,6 +128,8 @@ The payload shapes and the signature check are published in `@phonicfactory/anti
 
 The sender builds each body as a `WebhookEvent` from the same module and takes its header names from it, so changing a payload field without changing the schema is a compile error in `notifier.ts`. `notifier.contract.test.ts` checks, for each of the five types, that what is sent parses with its schema and verifies with the published verifier. The receiver guide in `apps/docs` shows the handler.
 
+**Receivers should call `receiveWebhook`** (`packages/shared/utils/receive-webhook.ts`, 2027-01-02) rather than put those pieces together themselves. It fetches and caches the key for a configured Antiphony DID, verifies, checks `originAppId` and the age of `occurredAt`, tells an unknown event type from a malformed one, and returns the HTTP status to answer with. What an app does with an event stays in the app.
+
 No bearer token: unlike the inbound `/system/*` routes (which core authenticates), here core is the *client*, and a shared bearer sent outbound would be a static secret on the wire with no per-message integrity. HMAC binds the secret to the exact bytes, `occurredAt` included.
 
 ## Config — per tenant

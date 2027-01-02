@@ -8,7 +8,7 @@ import {
     WEBHOOK_TIMESTAMP_HEADER,
     WebhookEventSchema,
 } from 'shared/types/webhooks';
-import { verifyWebhookSignature } from 'shared/utils';
+import { receiveWebhook, verifyWebhookSignature } from 'shared/utils';
 import { generateServiceKey } from '../../../lib/service-key.js';
 import { webhookNotifier } from './notifier.js';
 
@@ -97,6 +97,19 @@ describe('webhookNotifier ↔ @phonicfactory/antiphony-shared ES256 contract', (
             });
             expect(valid).toBe(true);
             expect(() => WebhookEventSchema.parse(JSON.parse(d.body))).not.toThrow();
+
+            // And the one-call receiver accepts exactly what the sender sent.
+            const did = 'did:web:api.antiphony.dev';
+            const received = await receiveWebhook({
+                rawBody: d.body,
+                headers: new Headers(d.headers),
+                appDid: TENANT_DID,
+                antiphonyDid: did,
+                fetch: async () =>
+                    Response.json({ id: did, verificationMethod: [{ id: `${did}#atproto`, publicKeyMultibase }] }),
+                now: () => Date.parse(now),
+            });
+            expect(received).toEqual({ kind: 'event', status: 204, event: JSON.parse(d.body) });
         }
     });
 });

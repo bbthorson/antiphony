@@ -78,58 +78,49 @@ One POST per stage that settles, `Content-Type: application/json`:
 
 ### Verify the signature
 
-Every request carries `X-Antiphony-Signature: es256=<base64url>`, an ECDSA P-256 signature over the **raw request body** made with Antiphony's `#atproto` key (published at `https://<your-antiphony-host>/.well-known/did.json`). `@phonicfactory/antiphony-shared` ships `extractAtprotoMultikey`, `verifyWebhookSignature`, and `WebhookEventSchema` using pure WebCrypto (runs identically on Workers, Node 22+, and browsers):
+Every request carries `X-Antiphony-Signature: es256=<base64url>`, an ECDSA P-256 signature over the **raw request body** made with Antiphony's `#atproto` key (published at `https://<your-antiphony-host>/.well-known/did.json`). `receiveWebhook` in `@phonicfactory/antiphony-shared` makes every check a receiver needs, using pure WebCrypto (runs identically on Workers and Node 22+):
 
 ```ts
 import { Hono } from 'hono';
-import {
-  verifyWebhookSignature,
-  WebhookEventSchema,
-  WEBHOOK_EVENT_TYPES,
-  WEBHOOK_SIGNATURE_HEADER,
-} from '@phonicfactory/antiphony-shared';
+import { receiveWebhook } from '@phonicfactory/antiphony-shared';
 
-// Multibase Multikey (`zDna…`) from `https://api.antiphony.dev/.well-known/did.json`
-const app = new Hono<{ Bindings: { ANTIPHONY_SERVICE_PUBLIC_KEY: string } }>();
+const app = new Hono();
 
 app.post('/hooks/antiphony', async (c) => {
-  // Read the body once, as bytes, and verify BEFORE parsing anything.
-  const rawBody = await c.req.arrayBuffer();
-  const ok = await verifyWebhookSignature({
-    publicKey: c.env.ANTIPHONY_SERVICE_PUBLIC_KEY,
-    rawBody,
-    signatureHeader: c.req.header(WEBHOOK_SIGNATURE_HEADER),
+  const received = await receiveWebhook({
+    // The body once, as bytes, BEFORE parsing anything.
+    rawBody: await c.req.arrayBuffer(),
+    headers: c.req.raw.headers,
+    appDid: 'did:web:your-app.example',
+    antiphonyDid: 'did:web:api.antiphony.dev',
   });
-  if (!ok) return c.body(null, 401);
 
-  let json: unknown;
-  try {
-    json = JSON.parse(new TextDecoder().decode(rawBody));
-  } catch {
-    return c.body(null, 400);
+  if (received.kind === 'event') {
+    const { event } = received;
+    if (event.type === 'stage.settled') {
+      // Latest wins for (event.uri, event.stage), ordered by event.occurredAt.
+    }
+    // ...and handle post.deleted, remote.gone, remote.changed and
+    // remote.recheck_requested the same way, narrowing on event.type.
   }
-
-  // A type this version of the schemas doesn't know is a newer event, not an
-  // error: acknowledge it so it isn't retried or logged as a rejection.
-  const type = (json as { type?: unknown } | null)?.type;
-  if (typeof type !== 'string' || !(WEBHOOK_EVENT_TYPES as readonly string[]).includes(type)) {
-    return c.body(null, 202);
-  }
-
-  const parsed = WebhookEventSchema.safeParse(json);
-  if (!parsed.success) return c.body(null, 400);
-  const event = parsed.data;
-
-  if (event.type === 'stage.settled') {
-    // Latest wins for (event.uri, event.stage), ordered by event.occurredAt.
-  }
-  // ...and handle post.deleted, remote.gone, remote.changed and
-  // remote.recheck_requested the same way, narrowing on event.type.
-  return c.body(null, 204);
+  return c.body(null, received.status);
 });
 ```
 
-Verify over the **raw body**, before any JSON parse and re-serialize — a reparsed body's bytes (key order, whitespace) won't match, which is why the handler reads `arrayBuffer()` once and parses from those same bytes. The schemas ignore keys they don't know, so a field added later won't break you. Staleness checks use `occurredAt` from the signed body, not the unsigned `X-Antiphony-Timestamp` header; reject a request whose `occurredAt` is far from now to blunt replay.
+It returns one of three results, each with the `status` to answer with:
+
+| `kind` | Meaning |
+| --- | --- |
+| `event` | Genuine, for your app, and typed. Handle it. |
+| `ignored` | Genuine, but a type newer than your release of the package. Acknowledge it so it isn't logged as a rejection. |
+| `rejected` | `reason` says why: `bad-signature`, `wrong-app`, `stale`, `malformed`, or `key-unavailable` (Antiphony's DID document couldn't be read; the 503 asks for a retry). |
+
+- It fetches Antiphony's public key from the DID you configure, never from the request, and caches it. A changed key is picked up on the next event.
+- It checks that `originAppId` is your app: a valid signature proves that Antiphony sent the event, not that it was meant for you.
+- It reads the event's age from the signed body, not the unsigned `X-Antiphony-Timestamp` header, and refuses anything more than 30 minutes from now (`maxAgeMs`).
+- Keys it doesn't know in a body are dropped, so a field added later won't break you.
+
+To do the steps yourself, the same package exports `extractAtprotoMultikey`, `verifyWebhookSignature` and `WebhookEventSchema`. Verify over the raw body, before any JSON parse: a reparsed body's bytes won't match.
 
 Answer any 2xx once you've accepted an event. The core makes up to three attempts, 3 seconds each, 200 ms apart, and retries only on a network error, a timeout, a 5xx, a 429 or a 408. Any other non-2xx, a redirect included, is logged and not retried.
 
