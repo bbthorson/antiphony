@@ -7,7 +7,7 @@ Companion to [`service-auth.md`](./service-auth.md) — that is the BFF→core a
 this is the core→BFF direction.
 
 Landed in `packages/core/ports/processing-notifier.ts`, wired into
-`AudioProcessingService`, with the outbound HTTP HMAC adapter in
+`AudioProcessingService`, with the outbound HTTP adapter (ES256-signed) in
 `apps/core-api/src/adapters/outbound/webhook/notifier.ts`.
 
 ## The problem
@@ -97,10 +97,11 @@ for each space that's due and holds a record Antiphony read on a delegation. The
 with `POST /api/v1/remote-posts/recheck`. Each request has its own event id, so an unanswered
 space is asked again on the next sweep rather than deduplicated away.
 
-## Auth — HMAC over the raw body
+## Auth — ES256 over the raw body, signed with the service DID key
 
 Each request carries:
-- `X-Antiphony-Signature: sha256=<hex>` — an HMAC-SHA256 of the raw request body keyed by the tenant's webhook secret.
+- `X-Antiphony-Signature: es256=<base64url>` — an ECDSA P-256 / SHA-256 signature of the raw request body, made with Antiphony's own `#atproto` key (`ANTIPHONY_SERVICE_SIGNING_KEY`). The public half is in Antiphony's DID document at `/.well-known/did.json`, so there is no secret to share with a tenant.
+- `X-Antiphony-Issuer: <did>` — Antiphony's service DID, sent when one is configured. **Not signed:** a receiver compares it with the Antiphony DID it already trusts, and never uses it to choose whose key to fetch.
 - `X-Antiphony-Timestamp: <ISO 8601>` — the event's `occurredAt`, repeated as a header. **Not signed.**
 - `X-Antiphony-Event-Id` — the form depends on the event type, as `notifier.ts` builds it. **Not signed, and not unique per delivery:** a recompute re-fires the same `{postId}:{stage}:ready` (see § Delivery below).
 
@@ -112,9 +113,9 @@ Each request carries:
   | `remote.changed` | `{uri}:remote.changed:{cid}`, or `{uri}:remote.changed` if the event carries no `cid` |
   | `remote.recheck_requested` | `{uri}:remote.recheck_requested:{occurredAt}` — `uri` is the space's URI, and `occurredAt` makes each request its own id |
 
-The receiver recomputes the HMAC over the raw body and constant-time-compares. Only the body is authenticated, so staleness checks use `occurredAt` from the body, never the header. Dedupe is latest-wins on `(uri, stage)` by `occurredAt` (`uri` rather than `postId`, which a remote post lacks), not "seen this event id before".
+The receiver verifies the signature over the raw body with the `#atproto` public key. Only the body is authenticated, so staleness checks use `occurredAt` from the body, never the header. Dedupe is latest-wins on `(uri, stage)` by `occurredAt` (`uri` rather than `postId`, which a remote post lacks), not "seen this event id before".
 
-(Corrected 2026-10-28. This section previously described a `${timestamp}.${body}` signature, a Unix-seconds timestamp and a UUID event id. The adapter has never sent those, and the receiver guide in `apps/docs` has always described the raw-body signature.)
+(Corrected 2027-01-02. This section described an HMAC-SHA256 signature keyed by a per-tenant shared secret, which the service DID key replaced. Before 2026-10-28 it described a signature over `${timestamp}.${body}`, which was never sent.)
 
 Outbound delivery uses `redirect: 'manual'` so signed payloads are never reposted across redirects.
 
@@ -123,34 +124,24 @@ Outbound delivery uses `redirect: 'manual'` so signed payloads are never reposte
 The payload shapes and the signature check are published in `@phonicfactory/antiphony-shared`, so a receiver does not re-derive them from this page:
 
 - `WebhookEventSchema` (and one schema per event type) in `packages/shared/types/webhooks.ts` is the body exactly as the notifier sends it, discriminated on `type`. The schemas ignore unknown keys, so a field added later does not break a receiver, and a receiver should acknowledge an unknown `type` rather than fail on it: new event types are additive. `WEBHOOK_EVENT_TYPES` lists the types a given release knows.
-- `WEBHOOK_SIGNATURE_HEADER`, `WEBHOOK_TIMESTAMP_HEADER` and `WEBHOOK_EVENT_ID_HEADER` name the three headers.
-- `verifyWebhookSignature({ secret, rawBody, signatureHeader })` in `packages/shared/utils/webhook-signature.ts` checks the signature over the raw bytes with WebCrypto, in constant time, and returns `false` rather than throwing for any malformed header.
+- `WEBHOOK_SIGNATURE_HEADER`, `WEBHOOK_ISSUER_HEADER`, `WEBHOOK_TIMESTAMP_HEADER` and `WEBHOOK_EVENT_ID_HEADER` name the four headers.
+- `extractAtprotoMultikey(didDocument)` takes the public key out of Antiphony's DID document, and `verifyWebhookSignature({ publicKey, rawBody, signatureHeader })` in `packages/shared/utils/webhook-signature.ts` checks the signature over the raw bytes with WebCrypto and returns `false` rather than throwing for any malformed header.
 
 The sender builds each body as a `WebhookEvent` from the same module and takes its header names from it, so changing a payload field without changing the schema is a compile error in `notifier.ts`. `notifier.contract.test.ts` checks, for each of the five types, that what is sent parses with its schema and verifies with the published verifier. The receiver guide in `apps/docs` shows the handler.
 
-No bearer token: unlike the inbound `/system/*` routes (which core authenticates), here core is the *client*, and a shared bearer sent outbound would be a static secret on the wire with no per-message integrity. HMAC binds the secret to the exact bytes, `occurredAt` included.
+No bearer token: unlike the inbound `/system/*` routes (which core authenticates), here core is the *client*, and a shared bearer sent outbound would be a static secret on the wire with no per-message integrity. The signature covers the exact bytes, `occurredAt` included, and only Antiphony can make one.
 
 ## Config — per tenant
 
-Keyed on `originAppId`, following the existing `ANTIPHONY_APP_TOKENS` / `ANTIPHONY_APP_DIDS`
-shape: each tenant maps to a `{ url, secret }`. A tenant with no webhook configured simply
-gets no webhooks (the pull paths still work) — exactly parallel to how a deployment with no
-queue config falls back to noop dispatch. Absence is a valid, silent opt-out; **partial**
-config (a url with no secret, or vice versa) is a misconfiguration and logs at `error`,
-same discipline as the Cloud Tasks vars.
+A tenant has one `webhook_url`, on its `tenants` row, set through
+`dev.antiphony.tenant.register`. A tenant with none gets no webhooks and the pull paths still
+work: absence is a valid, silent opt-out. There is no per-tenant secret.
 
-Each half is also validated on its own, and a failing entry drops for that tenant alone:
-
-- **The secret must be ≥32 chars**, the same floor `ANTIPHONY_APP_TOKENS` and
-  `SYSTEM_AUTH_TOKEN` hold. Recomputing the HMAC is the receiver's *entire* basis for
-  trusting an event, and a short key is brute-forceable offline from one captured
-  delivery — which makes the signature decorative rather than load-bearing.
-- **The url must be https off loopback.** The signature travels in a header beside the
-  payload it authenticates, so a plaintext hop exposes both to read and to strip.
-  `localhost` / `127.0.0.1` / `::1` stay http-friendly so a receiver can be built locally.
-
-Both refuse rather than downgrade: a tenant whose config can't carry a trustworthy
-signature gets no webhooks, and the pull paths continue to carry the result.
+- **The url must be https off loopback.** The signature proves who sent a payload, not that
+  nobody read it. `localhost` / `127.0.0.1` / `::1` stay http-friendly so a receiver can be
+  built locally.
+- **Without `ANTIPHONY_SERVICE_SIGNING_KEY` nothing is sent.** The notifier logs at `error` and
+  refuses rather than send an unsigned event.
 
 ## Delivery — best-effort, decoupled from the pass
 
@@ -190,7 +181,7 @@ stage settles, so every dispatcher (inline, Cloud Tasks, future Cloudflare) inhe
 the hazard-and-signal belongs to `process()`, not to a transport, exactly as the lease
 does. It is a new **outbound port** (`ProcessingNotifierPort`, Firebase-free in
 `packages/core`), injected like `TranscriberPort` / `ProcessingDispatchPort`; the HTTP +
-HMAC adapter lives in `apps/core-api/src/adapters/outbound/`. A deployment with no notifier
+ES256 adapter lives in `apps/core-api/src/adapters/outbound/`. A deployment with no notifier
 wired passes a noop, and nothing changes.
 
 ## What this is NOT
@@ -214,20 +205,3 @@ wired passes a noop, and nothing changes.
   cheap stages. Additive; not v1.
 - **Delivery observability.** A per-tenant success/failure counter (and last-error) would
   make a silently-misconfigured receiver visible without reading logs. Nice-to-have.
-
-## Implementation sketch (for the follow-up PR)
-
-1. **`ProcessingNotifierPort`** in `packages/core/ports/` — `notify(event: StageSettledEvent): Promise<void>`,
-   where `StageSettledEvent = { originAppId, postId, stage, status, occurredAt }`. Firebase-free.
-2. **Wire into `process()`** — call `notify(...)` immediately after each terminal
-   `patchProcessingState`, inside a try/catch that logs and swallows. One call site per
-   settle path (the stage loop, the recompute path, the skip path).
-3. **HTTP adapter** in `apps/core-api/src/adapters/outbound/webhook/` — resolves the
-   tenant's `{url, secret}`, signs the body (HMAC-SHA256), POSTs with a bounded timeout and
-   small retry, logs failures. A noop notifier when no tenant is configured.
-4. **Config** — per-tenant `{url, secret}` parsed like `ANTIPHONY_APP_TOKENS`; partial
-   config is an `error`, none is a silent opt-out. Document in `configuration.md`.
-5. **Tests** — mutation-checked: a settled stage fires exactly one event with the right
-   `{postId, stage, status}`; a failed POST does not fail the pass or throw; recompute
-   fires a second `ready`; a missing tenant config fires nothing. No live HTTP in `npm test`.
-6. **Versions** — none. Internal outbound integration; no contract or exported-type change.
