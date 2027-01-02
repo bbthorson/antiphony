@@ -120,6 +120,8 @@ Outbound delivery uses `redirect: 'manual'` so signed payloads are never reposte
 
 ## Receiving
 
+**Receivers should call `receiveWebhook`** (`packages/shared/utils/receive-webhook.ts`, 2027-01-02) rather than put the pieces below together themselves. It fetches and caches the key for a configured Antiphony DID, verifies, checks `originAppId` and the age of `occurredAt`, tells an unknown event type from a malformed one, and returns the HTTP status to answer with. What an app does with an event stays in the app.
+
 The payload shapes and the signature check are published in `@phonicfactory/antiphony-shared`, so a receiver does not re-derive them from this page:
 
 - `WebhookEventSchema` (and one schema per event type) in `packages/shared/types/webhooks.ts` is the body exactly as the notifier sends it, discriminated on `type`. The schemas ignore unknown keys, so a field added later does not break a receiver, and a receiver should acknowledge an unknown `type` rather than fail on it: new event types are additive. `WEBHOOK_EVENT_TYPES` lists the types a given release knows.
@@ -127,8 +129,6 @@ The payload shapes and the signature check are published in `@phonicfactory/anti
 - `verifyWebhookSignature({ secret, rawBody, signatureHeader })` in `packages/shared/utils/webhook-signature.ts` checks the signature over the raw bytes with WebCrypto, in constant time, and returns `false` rather than throwing for any malformed header.
 
 The sender builds each body as a `WebhookEvent` from the same module and takes its header names from it, so changing a payload field without changing the schema is a compile error in `notifier.ts`. `notifier.contract.test.ts` checks, for each of the five types, that what is sent parses with its schema and verifies with the published verifier. The receiver guide in `apps/docs` shows the handler.
-
-**Receivers should call `receiveWebhook`** (`packages/shared/utils/receive-webhook.ts`, 2027-01-02) rather than put those pieces together themselves. It fetches and caches the key for a configured Antiphony DID, verifies, checks `originAppId` and the age of `occurredAt`, tells an unknown event type from a malformed one, and returns the HTTP status to answer with. What an app does with an event stays in the app.
 
 No bearer token: unlike the inbound `/system/*` routes (which core authenticates), here core is the *client*, and a shared bearer sent outbound would be a static secret on the wire with no per-message integrity. HMAC binds the secret to the exact bytes, `occurredAt` included.
 
