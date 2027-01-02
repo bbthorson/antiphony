@@ -321,6 +321,11 @@
 		// POST /xrpc/dev.antiphony.tenant.register and authenticate with
 		// AT Protocol inter-service JWTs signed by their #atproto key.
 		"ANTIPHONY_ALLOWED_APP_DIDS": "did:web:did.voxpop.audio,did:web:did.bardcast.app,did:web:bardcast.app,did:web:takes.phonicfactory.com",
+		// Which providers and question sets each tenant gets, keyed by DID
+		// (specs/processing-profiles.md § 2.2). Kept here rather than in the
+		// dashboard, where the next deploy would remove it. A tenant not listed
+		// keeps the built-in defaults. Takes asks only the `intent` questions.
+		"ANTIPHONY_PROCESSING_PROFILES": "{\"tenants\":{\"did:web:takes.phonicfactory.com\":{\"assess\":{\"params\":{\"sets\":[\"intent\"]}}}}}",
 		"NODE_ENV": "production",
 		"LOG_LEVEL": "info",
 

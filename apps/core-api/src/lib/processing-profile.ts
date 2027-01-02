@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ASSESS_QUESTION_SETS, isQuestionSetName } from '@antiphony/core/assess/question-sets';
 import { TranscribeHintsSchema } from 'shared/types/processing';
 import { logger } from './logger.js';
 import { legacyProfileSources, readLegacyProfile } from './tenant-provider-config.js';
@@ -81,8 +82,19 @@ const AssessStageSchema = z.strictObject({
     model: ModelSchema.optional(),
     params: z
         .strictObject({
-            /** Named question sets (`quality`, `relevance`), replacing `ANTIPHONY_APP_ASSESS_SETS`. */
-            sets: z.array(z.string().trim().toLowerCase().min(1).max(32)).min(1).max(8),
+            /**
+             * Named question sets (`quality`, `relevance`, `intent`), replacing
+             * `ANTIPHONY_APP_ASSESS_SETS`. An unknown name is refused: ignoring
+             * it would quietly run `quality` instead of what was asked for.
+             */
+            sets: z
+                .array(
+                    z.string().trim().toLowerCase().refine(isQuestionSetName, {
+                        message: `question sets are ${Object.keys(ASSESS_QUESTION_SETS).join(', ')}`,
+                    }),
+                )
+                .min(1)
+                .max(8),
         })
         .optional(),
 });

@@ -1,6 +1,6 @@
 # The `assess` stage — typed judgements about a post
 
-**Status:** 🚧 Phase 1 built (2026-11-23); Phase 2 (`clef-omni` audio mode) deferred. Adds a fifth enrichment
+**Status:** 🚧 Phase 1 built (2026-11-23), and its answer parsing fixed 2027-01-02, before which the boolean and score questions always failed. Phase 2 (`clef-omni` audio mode) designed, not built (§ 7). Adds a fifth enrichment
 stage to the pipeline in [`enrichment-pipeline.md`](./enrichment-pipeline.md),
 selected through the seam in [`provider-selection.md`](./provider-selection.md),
 and reported through [`enrichment-webhooks.md`](./enrichment-webhooks.md).
@@ -39,8 +39,7 @@ and the shape enough to make it worth doing:
 - **Cost.** Clef-flash is $0.038 per million input tokens and output is free. A
   one-minute voice reply transcribes to roughly 150–200 words, so a pass is on
   the order of 500 tokens with the questions: about **$0.00002 per post**.
-  Clef-omni is $0.15 per million, with audio tokenized at a rate we have not
-  measured (Phase 2 measures it).
+  Clef-omni is $0.15 per million, at about 780 tokens per audio minute (§ 7.1).
 - **Latency.** Text decisions return in the low hundreds of milliseconds
   (Clef median 152 ms at ~800 tokens). Irrelevant inside the queue consumer, but
   it means the stage adds nothing noticeable to time-to-`ready`.
@@ -75,6 +74,18 @@ pair is our data model. Its state is the reply's transcript plus the **parent**
 post's `text` and, when it has one, the parent's transcript. A tenant pinned to
 `relevance` gets `quality` too; on a non-reply post `relevance` questions are
 omitted from the call, not answered `no`.
+
+### 2.1a `intent` (added 2027-01-02)
+
+Any post. For an app that offers next steps after a recording and wants the likeliest first.
+
+| Question id | Type | Asks |
+| :--- | :--- | :--- |
+| `intent.todo` | boolean | does something still need to be done, by the speaker or someone else |
+| `intent.addressed` | boolean | is the speaker talking directly to a particular person or group, not making a note |
+
+Two questions rather than one choice, because "Sam, can you book the room?" is both. `intent` does
+not pull in `quality`.
 
 ### 2.2 Why these and not moderation
 
@@ -220,6 +231,10 @@ able to rely on the same keys being present.
 
 ## 5. Provider selection and config
 
+> The `ANTIPHONY_APP_*` variables below were replaced by `ANTIPHONY_PROCESSING_PROFILES`
+> ([`processing-profiles.md`](./processing-profiles.md)): a tenant's sets are
+> `tenants[did].assess.params.sets`, and an unknown set name stops the deployment.
+
 One registry entry list, per the established shape in
 `apps/core-api/src/lib/provider-registry.ts`:
 
@@ -306,33 +321,79 @@ Choices, each with a reason:
 
 ## 7. Phase 2 — Clef-omni reads the audio
 
-What it adds: judgements a transcript cannot carry — background noise, tone,
-music, a second speaker, a clipped recording — and **no transcript
-dependency**, so a tenant can assess without paying for transcription.
+**Status:** design, updated 2027-01-02. Nothing here is built, and no tenant moves to it before the
+comparison in § 7.5.
 
-What it costs, and why it is a separate phase:
+What it adds: judgements a transcript cannot carry (background noise, tone, music, a second
+speaker, a clipped recording), and **no transcript dependency**, so a tenant can assess sooner, or
+without paying for transcription.
 
-- **Codec.** Clef-omni accepts WAV or MP3. Uploads are webm/opus. The working
-  bytes are MP3 only when ElevenLabs denoise ran in the chain. Otherwise the
-  stage has to obtain an MP3 rendition from `apps/audio-rendition` — the same
-  Cloud Run service that backs trim and waveform — which is one more network
-  hop and a dependency on a GCP service from a stage that was meant to be
-  Cloudflare-only.
-- **Limits.** Clips are capped at 8 MiB and 300 seconds each, embedded (no URLs).
-  Our upload cap is 25 MB, so long posts exceed it. Options: assess the first
-  300 s, split into up to 4 clips (16 MiB total), or settle `failed`. Decide
-  with real duration data from Vox Pop before building.
-- **Unmeasured cost.** Audio is billed as input tokens at a rate the docs do not
-  state per second. Measure it on a sample before choosing a default.
+### 7.1 The two original objections, checked
 
-Shape: `AssessInput.audio` is already on the port (§ 4). The adapter sends audio
-when its model is Clef-omni and the bytes are WAV/MP3, and sends the transcript
-as `state` too when one exists. The `assess` capability check becomes "this
-tenant's assessor can run on what this post will have", so a Clef-omni tenant
-no longer resolves `assess` to `skipped` without a transcript.
+- **Cost: no longer an objection.** Cloudflare documents
+  [about 780 tokens per audio minute](https://developers.cloudflare.com/workers-ai/models/clef-omni/)
+  at $0.15 per million. Generated tones of 60 and 290 seconds measured 1,016 and 4,006 tokens with
+  two questions, which is 780 a minute plus about 236. That is about **$0.00015 for one minute and
+  $0.0006 for five**. Clef-flash on a transcript stays several times cheaper, and both are small.
+- **Codec: a smaller objection, not gone.** Clef-omni is documented for WAV and MP3, and uploads
+  are often WebM/Opus or MP4. The ffmpeg service now runs on Cloudflare Containers
+  ([`rendition-on-containers.md`](./rendition-on-containers.md)), so converting no longer leaves
+  Cloudflare. It still costs a container call, and a cold start after ten idle minutes. One
+  WebM/Opus file was accepted in a test, but that is undocumented, so nothing relies on it.
 
-Phase 2 also adds an `audio` question set (`audio.background_noise`,
-`audio.multiple_speakers`, `audio.music`, `audio.clipped`).
+Measured response time over REST on tones was 0.3 to 1.0 s. That excludes conversion and container
+start-up, and the comparison measures the whole path.
+
+### 7.2 Getting the audio
+
+A new bytes-in, bytes-out route on `apps/audio-rendition`, shaped like `/trim`: the first 300
+seconds as mono 64 kbps MP3, plus the source's real duration. Not `/render`, which writes a
+permanent object to R2 that deletion would then have to cover. Five minutes at 64 kbps is about
+2.3 MB, so the 8 MiB limit stops mattering. The returned duration decides § 7.3, because
+`embed.durationMs` is client-reported and optional.
+
+### 7.3 Long recordings, and waiting for the transcript
+
+| Recording | What Clef-omni gets | Waits for the transcript? |
+| :--- | :--- | :--- |
+| Up to 300 s | The audio alone | No |
+| Over 300 s | The first 300 s, plus the full transcript as `state` | Yes |
+| Over 300 s, no transcript requested, or transcribe failed | The first 300 s alone | No |
+
+Sending only the first five minutes would miss a to-do mentioned at minute eight, and the
+transcript covers the rest. The rule depends on the recording's length, never on whether a
+transcript happens to exist, so running a post again asks the model the same thing.
+
+Stages run one after another, so not waiting only helps if `assess` runs **before** `transcribe`
+for short audio. In audio mode § 3.2's rule (a new transcript invalidates the assessment) applies
+only to recordings over 300 s, and § 3.3's `skipped` without a transcript does not apply.
+
+### 7.4 Choosing per tenant
+
+`assess.params.input` in the processing profile: `"transcript"` (default) or `"audio"`. It selects
+the model: Clef-flash or Clef-omni. A `model` that cannot hear audio is refused at startup when
+`input` is `"audio"`. One setting, so the input and the model cannot disagree. It stays ops config,
+never a request field (§ 8).
+
+Phase 2 also adds an `audio` question set (`audio.background_noise`, `audio.multiple_speakers`,
+`audio.music`, `audio.clipped`).
+
+### 7.5 The comparison that gates it
+
+About 30 recordings, labelled by the operator and used with the speakers' agreement, asked the
+`intent` questions three ways:
+
+1. Clef-flash on the production transcript (today's path).
+2. Clef-omni on the audio.
+3. Clef-omni on the transcript, which separates the effect of the model from that of the audio.
+
+Report accuracy per question, cost per recording, and time from upload to answer. Aim for at least
+10 yes and 10 no per question, or accuracy mostly measures the more common answer. Thirty
+recordings can show a large difference, not a small one: a close result means staying on
+transcripts.
+
+**This repo is public.** Recordings, transcripts, labels and per-recording results stay out of it;
+only the totals are written here.
 
 ## 8. Decisions worth stating
 
@@ -392,7 +453,7 @@ Additive throughout, so a **patch** bump from the current contract version, per
 - **Billing.** The second billable stage after `waveform`, so it adds weight to
   the deferred billing seam in `enrichment-pipeline.md` § Open. Still deferred
   for the same reason: one operator.
-- **Phase 2 long-audio policy** (§ 7): truncate, split, or fail.
+- **Phase 2**: whether it is worth building at all, which § 7.5 decides.
 - **Calibration.** Clef's probabilities are reported as calibrated on its
   benchmarks, not on voice replies. Before a consumer thresholds on them, score
   a hand-labelled sample of Vox Pop replies and publish the numbers in the docs.

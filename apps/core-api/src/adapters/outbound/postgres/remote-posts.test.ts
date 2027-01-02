@@ -1,7 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, onTestFinished } from 'vitest';
 import { PostDeletionService } from '@antiphony/core/appview/services/post-deletion';
 import { RemotePostService, REMOTE_GONE_CONFIRM_MS } from '@antiphony/core/services/remote-posts';
 import { AudioProcessingService } from '@antiphony/core/services/audio-processing';
+import { resolveQuestionSets } from '@antiphony/core/assess/question-sets';
+import type { AssessInput } from '@antiphony/core/ports/assessor';
+import type { StageSettledEvent } from '@antiphony/core/ports/processing-notifier';
 import { makeStorageService } from '@antiphony/core/services/storage';
 import type { PublicRepoPort, RepoResult, FetchedRecord } from '@antiphony/core/ports/public-repo';
 import type { SpaceRepoPort } from '@antiphony/core/ports/space-repo';
@@ -368,6 +371,70 @@ describe('remote posts (migration 0006)', () => {
             expect(await marking(MP4)).toEqual(blobSpaceMetadata(SPACE));
             // The hourly sweep reads repo records only.
             expect(await deps().listForSweep(10)).toEqual([]);
+        });
+
+        it('assesses a post read on a delegation with `intent` alone, and deletes the assessment with the post', async () => {
+            // Audio in a space plays on signed URLs; without a key the view has no embed.
+            const identity = await configureServiceIdentity();
+            onTestFinished(() => identity.restore());
+            const cid = await publishInSpace(SPACE_URI, MP4);
+            await spaced().register(TENANT, {
+                uri: SPACE_URI,
+                cid,
+                delegationToken: TOKEN,
+                processing: { transcribe: 'pending', assess: 'pending' },
+            });
+            // Processing reads the stored copy: the delegation is long gone by then.
+            spaceRecords.clear();
+            blobs.clear();
+
+            const asked: AssessInput[] = [];
+            const events: StageSettledEvent[] = [];
+            await new AudioProcessingService(
+                postgresRemoteProcessingDependencies(db, storage()),
+                {
+                    transcriber: {
+                        transcribe: async () => ({ transcript: { segments: [], text: 'Sam, book the room' }, model: 'stub' }),
+                    },
+                    assessor: {
+                        assess: async (input) => {
+                            asked.push(input);
+                            return {
+                                model: 'stub',
+                                answers: Object.fromEntries(
+                                    input.questions.map((q) => [q.id, { top: 'true', distribution: { true: 0.9, false: 0.1 } }]),
+                                ),
+                            };
+                        },
+                    },
+                    assessSets: resolveQuestionSets(['intent']),
+                },
+                undefined,
+                { notify: async (e) => void events.push(e) },
+            ).process(TENANT, SPACE_URI);
+
+            expect(asked).toHaveLength(1);
+            expect(asked[0]!.text).toBe('Sam, book the room');
+            expect(asked[0]!.questions.map((q) => q.id)).toEqual(['intent.todo', 'intent.addressed']);
+            expect(events).toContainEqual(
+                expect.objectContaining({ originAppId: TENANT, uri: SPACE_URI, stage: 'assess', status: 'ready' }),
+            );
+
+            const [view] = await spaced().hydrate(TENANT, [await spaced().get(TENANT, SPACE_URI)]);
+            const distribution = [{ value: 'true', probability: 900 }, { value: 'false', probability: 100 }];
+            expect(view!.embed?.assessment).toEqual({
+                sets: [{ name: 'intent', version: 1 }],
+                answers: [
+                    { id: 'intent.todo', top: 'true', distribution },
+                    { id: 'intent.addressed', top: 'true', distribution },
+                ],
+                model: 'stub',
+                createdAt: expect.any(Date),
+            });
+
+            expect(await db.query('select 1 from audio_assessments')).toHaveLength(1);
+            expect(await spaced().delete(TENANT, SPACE_URI)).toBe(true);
+            expect(await db.query('select 1 from audio_assessments')).toEqual([]);
         });
 
         it('lists a space as due once its oldest check is old enough, fetched spaces only', async () => {

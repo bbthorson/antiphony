@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
+import { resolveQuestionSets } from '@antiphony/core/assess/question-sets';
 import {
     assertProcessingProfileConfig,
     parseProcessingProfiles,
@@ -38,9 +40,41 @@ describe('parseProcessingProfiles', () => {
         ['an unknown stage', JSON.stringify({ default: { transcode: {} } }), /invalid/],
         ['a model on a stage with no models', JSON.stringify({ default: { denoise: { model: 'x' } } }), /invalid/],
         ['an empty provider list', JSON.stringify({ default: { trim: { providers: [] } } }), /invalid/],
+        [
+            'an unknown question set',
+            JSON.stringify({ tenants: { [VOXPOP]: { assess: { params: { sets: ['intnet'] } } } } }),
+            /question sets are quality, relevance, intent/,
+        ],
         ['a bad provider name', JSON.stringify({ default: { trim: { providers: ['two words'] } } }), /lowercase letters/],
     ])('refuses %s', (_label, raw, message) => {
         expect(() => parseProcessingProfiles(raw)).toThrow(message);
+    });
+});
+
+describe("production's profile (wrangler.jsonc)", () => {
+    const TAKES = 'did:web:takes.phonicfactory.com';
+    const wrangler = readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8');
+    const literal = new RegExp(`"${PROFILE_VAR}":\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(wrangler)?.[1];
+    const setsFor = (did: string) =>
+        resolveQuestionSets(resolveStage('assess', did).sets).map((set) => set.name);
+
+    it('starts, and gives Takes only `intent`', () => {
+        const raw = JSON.parse(literal!) as string;
+        expect(() => assertProcessingProfileConfig({ [PROFILE_VAR]: raw })).not.toThrow();
+        vi.stubEnv(PROFILE_VAR, raw);
+        expect(setsFor(TAKES)).toEqual(['intent']);
+    });
+
+    it('resolves every stage of Vox Pop and Bardcast as an empty profile would', () => {
+        const stages = ['transcribe', 'denoise', 'trim', 'waveform', 'assess'] as const;
+        const others = [VOXPOP, 'did:web:did.bardcast.app', 'did:web:bardcast.app'];
+        const resolved = () => others.map((did) => [setsFor(did), ...stages.map((stage) => resolveStage(stage, did))]);
+
+        vi.stubEnv(PROFILE_VAR, JSON.parse(literal!) as string);
+        const live = resolved();
+        vi.stubEnv(PROFILE_VAR, '{}');
+        expect(live).toEqual(resolved());
+        expect(setsFor(VOXPOP)).toEqual(['quality']);
     });
 });
 

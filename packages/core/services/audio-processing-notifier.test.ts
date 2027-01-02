@@ -14,7 +14,7 @@ import type {
  * These pin the FIRE behaviour that every dispatcher inherits from `process()`:
  * one event per stage that reaches a terminal state, carrying exactly
  * `{postId, stage, status}`; a `pending` transition never fires; a rejected
- * `notify` never fails the pass. The HTTP + HMAC transport is covered by the
+ * `notify` never fails the pass. The HTTP + ES256 transport is covered by the
  * adapter's own suite — here the notifier is a fake that records events.
  */
 

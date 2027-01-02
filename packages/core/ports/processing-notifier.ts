@@ -12,7 +12,7 @@ import type { ProcessingStage, ProcessingStageStatus } from 'shared/types/proces
  * dispatcher — inline, Cloud Tasks, future Cloudflare — inherits it, exactly as
  * the lease does; the hazard-and-signal belongs to `process()`, not a transport.
  *
- * **Vendor-free, like every other port here.** The concrete HTTP + HMAC
+ * **Vendor-free, like every other port here.** The concrete HTTP + ES256
  * adapter lives in `apps/core-api/src/adapters/outbound/webhook/`; a deployment
  * with no notifier wired passes a noop and nothing changes.
  *
