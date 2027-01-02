@@ -1,3 +1,4 @@
+import { isQuestionSetName } from '@antiphony/core/assess/question-sets';
 import { logger } from './logger.js';
 
 /**
@@ -76,7 +77,6 @@ export function legacyProfileSources(env: NodeJS.ProcessEnv): string[] {
 const PROVIDER_NAME = /^[a-z0-9-]{1,32}$/;
 const TENANT_DID = /^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/;
 const MAX_MODEL_CHARS = 200;
-const SET_NAME = /^[a-z0-9-]{1,32}$/;
 
 /** A stage's translated settings: the profile's stage shape, as plain data. */
 interface LegacyStage {
@@ -130,7 +130,16 @@ export function readLegacyProfile(env: NodeJS.ProcessEnv): LegacyProfile {
         const sets = value
             .split('+')
             .map((set) => set.trim().toLowerCase())
-            .filter((set) => SET_NAME.test(set))
+            .filter((set) => {
+                if (isQuestionSetName(set)) return true;
+                if (set) {
+                    logger.error(
+                        { variable: TENANT_ASSESS_SETS_VAR, tenant: did, set: set.slice(0, 32) },
+                        '[tenant-provider-config] unknown question set; ignoring',
+                    );
+                }
+                return false;
+            })
             .slice(0, 8);
         if (sets.length > 0) tenantStage(did, 'assess').params = { sets };
     }

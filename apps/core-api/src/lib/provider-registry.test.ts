@@ -183,7 +183,7 @@ describe('assessor selection', () => {
     it('selects workers-ai when AI binding is present and honors per-tenant model pin', async () => {
         const ai = {
             run: vi.fn().mockResolvedValue({
-                answers: { 'quality.speech': { probability: 0.9 } },
+                answers: { 'quality.speech': { type: 'noul', noul: 0.9 } },
             }),
         };
         setWorkersAiForTest(ai);

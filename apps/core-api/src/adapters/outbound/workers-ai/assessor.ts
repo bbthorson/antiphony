@@ -53,12 +53,29 @@ export function workersAiAssessor(modelOverride?: string): AssessorPort {
             }
 
             const questions = toClefQuestions(input.questions);
-            const raw = await ai.run(model, { state, questions });
+            let raw: unknown;
+            try {
+                // The body's `model` is Clef's own selector, documented as
+                // required: the last segment of the Workers AI model id.
+                raw = await ai.run(model, { model: model.split('/').pop(), state, questions });
+            } catch (err) {
+                throw callFailed(model, err);
+            }
             const answers = parseClefResponse(raw, input.questions, model);
 
             return { answers, model };
         },
     };
+}
+
+/**
+ * A failed call, without the provider's message: the message is logged and
+ * stored on the post, and a validation error could quote the transcript back.
+ * The numeric code (`3030`) is enough to look the cause up.
+ */
+function callFailed(model: string, err: unknown): Error {
+    const code = err instanceof Error ? /^\D{0,40}(\d{4})\b/.exec(err.message)?.[1] : undefined;
+    return new Error(`Workers AI ${model} call failed${code ? ` (code ${code})` : ''}`);
 }
 
 /** Exported for tests. Formats transcript (+ optional parent context) into Clef `state`. */
@@ -154,74 +171,42 @@ function isPlainRecord(x: unknown): x is Record<string, unknown> {
     return typeof x === 'object' && x !== null && !Array.isArray(x);
 }
 
+/**
+ * One answer's probabilities, keyed by our option keys. The shapes are the ones
+ * the live model returns (recorded in `assessor.test.ts`):
+ *
+ *   - noul:   `{ type, noul: 0.88 }`, the probability of yes
+ *   - choice: `{ type, choice, probabilities: { <option>: p } }`
+ *   - score:  `{ type, score, legend, probabilities: { "0": p, "1": p, … } }`,
+ *             keyed by the level's 0-based INDEX in `criteria`, not its label
+ */
 function extractDistribution(
     entry: unknown,
     question: AssessQuestion,
     model: string,
 ): Record<string, number> {
-    const keys = optionKeysOf(question);
+    const invalid = (): Error =>
+        new Error(`Workers AI ${model} returned invalid ${question.kind} answer for "${question.id}"`);
+    if (!isPlainRecord(entry)) throw invalid();
 
     if (question.kind === 'boolean') {
-        if (typeof entry === 'number' && Number.isFinite(entry)) {
-            const p = clamp01(entry);
-            return { true: p, false: 1 - p };
-        }
-        if (isPlainRecord(entry)) {
-            if (typeof entry.probability === 'number' && Number.isFinite(entry.probability)) {
-                const p = clamp01(entry.probability);
-                return { true: p, false: 1 - p };
-            }
-            const map = isPlainRecord(entry.probabilities)
-                ? entry.probabilities
-                : isPlainRecord(entry.distribution)
-                    ? entry.distribution
-                    : undefined;
-            if (map) {
-                const pTrue = readNumber(map.true ?? map.yes);
-                const pFalse = readNumber(map.false ?? map.no);
-                if (pTrue !== undefined && pFalse !== undefined) {
-                    return { true: clamp01(pTrue), false: clamp01(pFalse) };
-                }
-                if (pTrue !== undefined) {
-                    const p = clamp01(pTrue);
-                    return { true: p, false: 1 - p };
-                }
-            }
-        }
-        throw new Error(`Workers AI ${model} returned invalid noul answer for "${question.id}"`);
+        const yes = readNumber(entry.noul);
+        if (yes === undefined) throw invalid();
+        const p = clamp01(yes);
+        return { true: p, false: 1 - p };
     }
 
-    if (isPlainRecord(entry)) {
-        const probs = entry.probabilities ?? entry.distribution;
-        if (Array.isArray(probs) && probs.length === keys.length) {
-            const dist: Record<string, number> = {};
-            for (let i = 0; i < keys.length; i++) {
-                const n = readNumber(probs[i]);
-                if (n === undefined) {
-                    throw new Error(
-                        `Workers AI ${model} returned non-numeric probability for "${question.id}"`,
-                    );
-                }
-                dist[keys[i]!] = clamp01(n);
-            }
-            return dist;
+    const probabilities = entry.probabilities;
+    if (!isPlainRecord(probabilities)) throw invalid();
+    const distribution: Record<string, number> = {};
+    for (const [index, key] of optionKeysOf(question).entries()) {
+        const n = readNumber(probabilities[question.kind === 'score' ? String(index) : key]);
+        if (n === undefined) {
+            throw new Error(`Workers AI ${model} omitted option "${key}" for "${question.id}"`);
         }
-        if (isPlainRecord(probs)) {
-            const dist: Record<string, number> = {};
-            for (const key of keys) {
-                const n = readNumber(probs[key]);
-                if (n === undefined) {
-                    throw new Error(
-                        `Workers AI ${model} omitted option "${key}" for "${question.id}"`,
-                    );
-                }
-                dist[key] = clamp01(n);
-            }
-            return dist;
-        }
+        distribution[key] = clamp01(n);
     }
-
-    throw new Error(`Workers AI ${model} returned invalid ${question.kind} answer for "${question.id}"`);
+    return distribution;
 }
 
 function readNumber(x: unknown): number | undefined {

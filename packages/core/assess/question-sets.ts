@@ -77,10 +77,39 @@ export const RELEVANCE_SET: AssessQuestionSet = {
     ],
 };
 
+/**
+ * What the speaker seems to want done with a recording. Two independent
+ * questions, not one choice: "Sam, can you book the room?" is both.
+ */
+export const INTENT_SET: AssessQuestionSet = {
+    name: 'intent',
+    version: 1,
+    questions: [
+        {
+            id: 'intent.todo',
+            prompt: 'Does the speaker mention something that still needs to be done, by themselves or by someone else?',
+            kind: 'boolean',
+            appliesTo: 'any',
+        },
+        {
+            id: 'intent.addressed',
+            prompt: 'Is the speaker talking directly to a particular person or group, as in a voice message, rather than making a note for themselves? Only mentioning someone does not count.',
+            kind: 'boolean',
+            appliesTo: 'any',
+        },
+    ],
+};
+
 export const ASSESS_QUESTION_SETS: Readonly<Record<string, AssessQuestionSet>> = {
     quality: QUALITY_SET,
     relevance: RELEVANCE_SET,
+    intent: INTENT_SET,
 };
+
+/** Whether `name` is a set defined here. Config loaders refuse names that are not. */
+export function isQuestionSetName(name: string): boolean {
+    return Object.keys(ASSESS_QUESTION_SETS).includes(name);
+}
 
 /**
  * Resolve operator-configured set names to `AssessQuestionSet[]`.
@@ -88,7 +117,7 @@ export const ASSESS_QUESTION_SETS: Readonly<Record<string, AssessQuestionSet>> =
  * Per `specs/assess-stage.md` §2.1:
  *  - Default is `['quality']`.
  *  - A tenant pinned to `relevance` gets `quality` too.
- *  - Unknown names are ignored (caller logs at config parse time).
+ *  - Unknown names are ignored here; the processing profile refuses them at startup.
  */
 export function resolveQuestionSets(names: readonly string[] | undefined): AssessQuestionSet[] {
     const resolved: AssessQuestionSet[] = [];

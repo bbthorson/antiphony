@@ -35,6 +35,12 @@ describe('readLegacyProfile', () => {
         });
     });
 
+    it('drops an unknown question set, which the profile schema would refuse', () => {
+        expect(
+            readLegacyProfile({ ANTIPHONY_APP_ASSESS_SETS: `${VOXPOP}=intnet+relevance,did:web:x.example=intnet` }).tenants,
+        ).toEqual({ [VOXPOP]: { assess: { params: { sets: ['relevance'] } } } });
+    });
+
     it('drops keys that are not DIDs, which match no tenant', () => {
         // `voxpop` is the pre-#279 slug; `did:web:…:rnnoise` without `=` splits
         // on its first colon, giving the key `did`. Neither is a tenant.

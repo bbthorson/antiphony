@@ -113,7 +113,7 @@ To choose differently, set **`ANTIPHONY_PROCESSING_PROFILES`** to a JSON object 
 |---|---|---|
 | `providers` | all | Providers to try, in order. Replaces the default order; a tenant's list replaces the `default`'s, never adds to it |
 | `model` | `transcribe`, `assess` | The model for the first listed provider that takes one. Other stages have no model to set, and the profile is refused if one is given |
-| `params.sets` | `assess` | Named question sets (default `quality`; `relevance` always includes `quality` and applies its questions to replies only) |
+| `params.sets` | `assess` | Named question sets (default `quality`; `relevance` always includes `quality` and applies its questions to replies only; `intent` asks whether something still needs doing and whether the speaker is addressing someone). An unknown name stops the deployment |
 | `params.vocabulary` | `transcribe` | Words every post from this tenant may contain, such as show names: up to 50, each up to 64 characters. Sent to the transcriber after the app's per-post `transcribeHints` and the post's text. Whisper on Workers AI uses them; ElevenLabs ignores them for now. A tenant's list replaces the `default`'s |
 
 A tenant's settings are laid over the `default`'s field by field: a tenant that sets only `model` keeps the default's providers.

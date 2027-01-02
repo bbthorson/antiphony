@@ -8,6 +8,30 @@ major (`/api/v1/`) is unchanged; these are in-place `0.x` revisions.
 
 The format is loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.12.13] — 2027-01-02
+
+### Added
+
+- **Operator:** a third `assess` question set, `intent`, for `assess.params.sets` in
+  `ANTIPHONY_PROCESSING_PROFILES`: `intent.todo` (something still needs to be done) and
+  `intent.addressed` (the speaker is talking to a particular person or group). Both are yes/no and
+  independent. It arrives in the existing `embed.assessment`, with no new fields.
+
+### Changed
+
+- **Operator:** an unknown question set name in `ANTIPHONY_PROCESSING_PROFILES` stops the
+  deployment. It used to be ignored, which ran `quality` instead.
+
+### Fixed
+
+- **`assess` settled `failed` for every post that asked a yes/no or score question**, which is every
+  built-in set: the adapter did not read the answer shapes Clef returns. Posts that failed this way
+  can be run again with `dev.antiphony.tenant.redriveProcessing`.
+- A failed `assess` call no longer stores or logs the provider's own message, which could quote the
+  transcript. It keeps the provider's error code.
+
+A fix and an operator option, so patch.
+
 ## [0.12.12] — 2027-01-01
 
 ### Added
